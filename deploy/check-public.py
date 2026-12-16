@@ -92,6 +92,11 @@ def main():
         code, metrics, _ = request("/api/discovery/traffic?days=7", authenticated=True)
         assert code == 200 and len(metrics["daily"]) == 7, "Owner traffic unavailable"
         assert metrics["totals"]["engaged"] <= metrics["totals"]["visitors"]
+        assert metrics["audienceStartedAt"] and set(metrics["audience"]) == {"region", "device", "browser"}
+        for rows in metrics["audience"].values():
+            assert all(set(row) == {"label", "visitors", "engaged", "views"}
+                       and 0 <= row["engaged"] <= row["visitors"] for row in rows)
+            assert sum(row["views"] for row in rows) <= metrics["totals"]["views"]
         code, candidates, _ = request("/api/discovery/candidates", authenticated=True)
         assert code == 200 and isinstance(candidates.get("items"), list), "Owner candidate access failed"
         code, error, _ = request("/api/discovery/settings", {"threshold": 101}, True, args.url)

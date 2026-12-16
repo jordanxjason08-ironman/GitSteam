@@ -42,6 +42,10 @@ Administrators can view activity for today, the last 7 days, or the last 30 days
 
 Counting starts when analytics is enabled. The site respects GPC and Do Not Track signals. Each participating browser gets a random identifier. Switching devices or clearing local data can increase the count. People sharing a browser may count as one. The analytics database aggregates activity by day and stores a digest of the identifier. It keeps no account links, project names or IDs, search terms, or raw URLs. Source counts are deduplicated separately, so one visitor can appear under more than one source.
 
+In the admin panel, use Audience to group visitors, engaged visitors and views by source, region, device or browser. The page sends coarse device and browser categories. The server estimates country, state or province and city offline. The analytics database stores neither IP addresses nor raw user agents. Proxies and desktop mode can affect estimates. Totals include earlier views that lack these details.
+
+For self-hosting, place the verified `ip2region_v4.xdb` and `ip2region_v6.xdb` files and their license from the [ip2region package](https://www.npmjs.com/package/ip2region/v/4.0.1) in `.work/geo/` (five-field XDB v3). Only production mode uses the peer address supplied by the site's reverse proxy. Local previews, missing files and unmatched addresses show “Unknown”. There is no external lookup.
+
 ## Save projects
 
 The sign-in prompt appears once per tab for guests. Browser-only stars stay separate from your account. GitHub sign-in and starring on GitHub are disabled. Personal accounts have no administrative privileges.

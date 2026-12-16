@@ -69,6 +69,50 @@ class TrafficTests(unittest.TestCase):
         self.assertEqual(self.store.summary(7)["totals"], today)
         self.assertEqual(self.store.summary(30)["totals"], summary["totals"])
 
+    def test_audience_deduplicates_per_label_across_sources_days_and_retries(self):
+        tablet = {"device": "tablet", "browser": "safari"}
+        event = dict(self.event(), **tablet)
+        self.store.record(event, region="A")
+        self.store.record(dict(self.event("project", "github"), **tablet), region="A")
+        self.store.record(dict(self.event("view", "search"), **tablet), region="A")
+        self.now += 1  # Beijing midnight
+        self.store.record(dict(event, device="desktop", browser="edge"), region="B")
+        self.store.record(dict(self.event(), **tablet), region="B")
+        self.store.record(dict(self.event("download"), **tablet), region="B")
+        self.store.record(dict(self.event(visitor=uuid4().hex), device="phone", browser="safari"), region="A")
+        self.assertEqual(self.store.summary(7)["audience"], {
+            "region": [dict(label="A", visitors=2, engaged=1, views=3),
+                       dict(label="B", visitors=1, engaged=1, views=1)],
+            "device": [dict(label="tablet", visitors=1, engaged=1, views=3),
+                       dict(label="phone", visitors=1, engaged=0, views=1)],
+            "browser": [dict(label="safari", visitors=2, engaged=1, views=4)],
+        })
+        self.assertEqual(self.store.summary(1)["audience"]["browser"],
+                         [dict(label="safari", visitors=2, engaged=1, views=2)])
+
+    def test_upgrade_preserves_old_totals_without_assigning_new_labels_to_old_views(self):
+        first = self.event()
+        self.store.record(first)
+        # Recreate the pre-audience database, including its original receipt.
+        with closing(sqlite3.connect(self.path)) as db:
+            db.executescript("DROP TABLE audience; DROP TABLE audience_tracking;")
+        self.now += 1
+        upgraded = TrafficStore(self.path, clock=lambda: self.now)
+        upgraded.record(dict(first, device="phone", browser="wechat"), region="A")
+        self.assertEqual(upgraded.summary()["audience"], {"region": [], "device": [], "browser": []})
+        upgraded.record(self.event(), region="A")  # old client with no device or browser fields
+        upgraded.record(dict(self.event(), device="phone", browser="wechat"), region="A")
+        self.now += DAY
+        report = TrafficStore(self.path, clock=lambda: self.now).summary()
+        self.assertEqual(report["startedAt"], "2026-12-31T23:59:59+08:00")
+        self.assertEqual(report["audienceStartedAt"], "2027-01-01T00:00:00+08:00")
+        self.assertEqual(report["totals"], dict(ZERO, visitors=1, views=3))
+        self.assertEqual(report["audience"], {
+            "region": [dict(label="A", visitors=1, engaged=0, views=2)],
+            "device": [dict(label="phone", visitors=1, engaged=0, views=1)],
+            "browser": [dict(label="wechat", visitors=1, engaged=0, views=1)],
+        })
+
     def test_private_storage_and_retries_across_midnight(self):
         event = self.event("project", "search")
         self.assertEqual(self.store.record(event), {"ok": True})
@@ -97,6 +141,9 @@ class TrafficTests(unittest.TestCase):
             ({"kind": ["view"]}, "kind", "事件类型", "view"),
             ({"kind": "login"}, "kind", "事件类型", "view"),
             ({"source": "private"}, "source", "来源分类", "direct"),
+            ({"region": "private"}, "event", "不支持的字段", "只提交"),
+            ({"device": ["desktop"]}, "device", "设备分类", "unknown"),
+            ({"browser": "private"}, "browser", "浏览器分类", "unknown"),
         ]:
             with self.subTest(field=field), self.assertRaises(DiscoveryError) as caught:
                 self.store.record(dict(self.event(), **change))
@@ -133,6 +180,21 @@ class TrafficTests(unittest.TestCase):
         self.store.record(event)
         self.assertEqual(self.store.summary()["totals"], dict(ZERO, visitors=1, views=1))
 
+    def test_partial_audience_failure_rolls_back_all_counters_and_receipt(self):
+        event = dict(self.event(), device="desktop", browser="edge")
+        with closing(sqlite3.connect(self.path)) as db:
+            db.execute("""CREATE TRIGGER stop_dimension BEFORE INSERT ON audience
+                          WHEN NEW.dimension='browser' BEGIN SELECT RAISE(ABORT, 'offline'); END""")
+            with self.assertRaises(DiscoveryError) as caught:
+                self.store.record(event)
+            self.assertEqual(caught.exception.status, 503)
+            for table in ("traffic", "receipts", "audience"):
+                self.assertEqual(db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0], 0)
+            db.execute("DROP TRIGGER stop_dimension")
+        self.store.record(event)
+        self.assertEqual(self.store.summary()["audience"]["browser"],
+                         [dict(label="edge", visitors=1, engaged=0, views=1)])
+
     def test_thirty_calendar_days_and_prune_on_activity(self):
         self.store.record(self.event())
         self.now += 29 * DAY
@@ -141,7 +203,7 @@ class TrafficTests(unittest.TestCase):
         self.assertEqual(self.store.summary(30)["totals"], ZERO)
         self.store.record(self.event("project"))
         with closing(sqlite3.connect(self.path)) as db:
-            for table in ("receipts", "traffic"):
+            for table in ("receipts", "traffic", "audience"):
                 self.assertEqual(db.execute(f"SELECT day FROM {table}").fetchall(), [("2027-01-30",)])
             self.assertEqual(db.execute("PRAGMA quick_check").fetchone()[0], "ok")
 

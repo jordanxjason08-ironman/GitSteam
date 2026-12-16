@@ -15,6 +15,7 @@ from .github_account import CALLBACK, FLOW_TTL, GitHubAccess
 from .errors import DiscoveryError
 from . import seo
 from .traffic import TrafficStore
+from .traffic_geo import RegionLookup
 
 
 class LocalHTTPServer(ThreadingHTTPServer):
@@ -221,7 +222,15 @@ class AtlasHandler(SimpleHTTPRequestHandler):
                 or self.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin"):
             raise DiscoveryError("traffic_origin", "统计请求未通过本站来源校验。",
                                  "请在本站页面正常浏览，无需手动重试。", status=403)
-        return self._json(200, self._traffic().record(self._read_json(limit=512)))
+        store = self._traffic()
+        payload = self._read_json(limit=512)
+        # Only the production proxy replaces X-Real-IP with its direct peer.
+        ips = self.headers.get_all("X-Real-IP", [])
+        region = ""
+        if (self.server.owner_key is not None and len(ips) == 1
+                and self.headers.get_all("X-Forwarded-Proto") == ["https"]):
+            region = self.server.regions.lookup(ips[0])
+        return self._json(200, store.record(payload, region=region))
 
     def _public_page(self, path, head):
         catalog = {} if path == "/robots.txt" else self.service.catalog()
@@ -356,5 +365,6 @@ def make_server(service, host="127.0.0.1", port=4183, *, owner_key=None):
         print("traffic unavailable", type(exc).__name__, file=sys.stderr)
         server.traffic = None
     server.accounts = accounts
+    server.regions = RegionLookup(service.config.database_path.parent / "geo")
     server.owner_key = owner_key
     return server

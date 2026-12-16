@@ -32,8 +32,30 @@ test('delayed catalog results count once, and individual browsing details stay l
   assert.equal(new Set(b.events.map(e=>e.data.eventId)).size,6);
   for(const e of b.events) {
     assert.equal(e.credentials,'omit');assert.equal(e.url,'/api/traffic');assert.equal(e.data.source,'ai');
-    assert.deepEqual(Object.keys(e.data).sort(),['eventId','kind','source','visitorId']);
+    assert.deepEqual(Object.keys(e.data).sort(),['browser','device','eventId','kind','source','visitorId']);
     assert.doesNotMatch(e.body,/kurocat|private/);
+  }
+});
+test('only coarse device and browser families are sent, including iPad desktop mode and embedded browsers',()=>{
+  for (const [userAgent,device,family,touch=0] of [
+    ['Windows NT 10.0 Chrome/128 Safari/537.36 Edg/128','desktop','edge'],
+    ['Linux Android 14 Mobile Chrome/120 MicroMessenger/8.0.1','phone','wechat'],
+    ['iPhone CriOS/120.0 Mobile Safari/605','phone','chrome'],
+    ['iPhone FxiOS/121.2 Mobile Safari/605','phone','firefox'],
+    ['iPad Version/17 Mobile Safari/605','tablet','safari'],
+    ['Macintosh Version/18 Safari/605','tablet','safari',5],
+    ['Macintosh Version/18 Safari/605','desktop','safari'],
+    ['Linux Android 13 SM-X810 SamsungBrowser/24 Chrome/120','tablet','samsung'],
+    ['Linux Android 13 Chrome/120 Safari/537.36','tablet','chrome'],
+    ['Android 12; wv) Mobile Chrome/120','phone','webview'],
+    ['X11 Linux Chrome/120 OPR/8.0','desktop','opera'],
+    ['Windows NT 10.0 Chrome/120','desktop','chrome'],
+    ['Unfamiliar Browser','unknown','other'],['','unknown','unknown']
+  ]) {
+    const b=browser({privacy:{userAgent,maxTouchPoints:touch}});
+    b.visit('charts',false);
+    assert.deepEqual([b.events[0].data.device,b.events[0].data.browser],[device,family],userAgent);
+    if (userAgent) assert.equal(b.events[0].body.includes(userAgent),false);
   }
 });
 test('source categories handle domain boundaries and known search and GitHub referrals',()=>{

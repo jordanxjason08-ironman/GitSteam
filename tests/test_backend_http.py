@@ -5,6 +5,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest.mock import Mock
 
 from test_backend_content import backend_module
 from test_backend_service import FakeGitHub
@@ -143,6 +144,40 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(self.request("GET", path, headers=owner)[0], 503)
         self.assertEqual(self.request("POST", "/api/traffic", payload, client)[0], 503)
         self.assertEqual(self.request("GET", "/api/catalog")[0], 200)
+
+    def test_traffic_uses_only_production_proxy_for_region_and_keeps_addresses_private(self):
+        lookup = self.server.regions.lookup = Mock(return_value="中国 · 浙江省 · 杭州市")
+        address = "192.0.2.5"
+        headers = {"X-Atlas-Client": "web", "X-Real-IP": address, "X-Forwarded-Proto": "https",
+                   "X-Forwarded-For": "192.0.2.6", "User-Agent": "PrivateAgent/1.0"}
+        visitor = secrets.token_hex(16)
+
+        def post(client):
+            data = dict(visitorId=visitor, eventId=secrets.token_hex(16), kind="view", source="direct",
+                        device="phone", browser="wechat")
+            self.assertEqual(self.request("POST", "/api/traffic", data, client), (200, {"ok": True}))
+
+        post(headers)  # Untrusted headers on a preview server.
+        self.server.owner_key = secrets.token_hex(32).encode()
+        post({**headers, "X-Forwarded-Proto": "http"})
+        post({k: v for k, v in headers.items() if k != "X-Real-IP"})
+        lookup.assert_not_called()
+        post(headers)
+        lookup.assert_called_once_with(address)
+        path = "/api/discovery/traffic"
+        self.assertEqual(self.request("GET", path, headers=headers)[0], 403)
+        owner = {"X-Atlas-Management": self.server.owner_key.decode()}
+        code, summary = self.request("GET", path, headers=owner)
+        self.assertEqual(code, 200)
+        self.assertEqual(summary["audience"], {
+            "region": [dict(label="", visitors=1, engaged=0, views=3),
+                       dict(label="中国 · 浙江省 · 杭州市", visitors=1, engaged=0, views=1)],
+            "device": [dict(label="phone", visitors=1, engaged=0, views=4)],
+            "browser": [dict(label="wechat", visitors=1, engaged=0, views=4)],
+        })
+        for private in (address, headers["X-Forwarded-For"], headers["User-Agent"], visitor):
+            self.assertNotIn(private, json.dumps(summary))
+            self.assertNotIn(private.encode(), self.server.traffic.path.read_bytes())
 
     def test_production_public_documents_work_for_inbound_links_only(self):
         self.server.template = (Path(__file__).resolve().parents[1] / "dist/index.html").read_text()

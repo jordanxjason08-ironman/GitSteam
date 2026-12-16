@@ -30,7 +30,15 @@ html[data-variant="gallery"] .updates-message.is-error{background:#382522;color:
 .traffic-totals div:nth-child(-n+2) dd{color:var(--primary)}
 #site-traffic .traffic-caption{font-size:13px;line-height:1.65;margin:10px 0 18px}
 .traffic-breakdown{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 40px;border-top:1px solid var(--line);padding:18px 0 20px}
-.traffic-breakdown h3{margin:0 0 6px;font-weight:600;font-size:16px}
+.traffic-breakdown h3{display:flex;align-items:center;min-height:42px;margin:0 0 6px;font-weight:600;font-size:16px}
+.traffic-audience .traffic-head{gap:0 8px;margin-bottom:6px}
+.traffic-audience .traffic-head h3{margin:0}
+.traffic-audience .traffic-controls{gap:2px}
+.traffic-audience button{padding-inline:9px}
+.traffic-audience th[scope=row]{white-space:normal;overflow-wrap:anywhere;line-height:1.45}
+.traffic-audience thead th{white-space:nowrap}
+.traffic-audience th:not(:first-child){min-width:3em}
+#site-traffic .traffic-audience .traffic-caption{margin:10px 0 0}
 .traffic-scroll{max-height:274px;overflow:auto;scrollbar-width:thin}
 .traffic-breakdown table{border-spacing:0;width:100%;font-size:14px;white-space:nowrap;color:var(--text)}
 .traffic-breakdown th,.traffic-breakdown td{text-align:right;padding:5px 4px;font-weight:500}
@@ -78,4 +86,5 @@ html[data-variant="gallery"] .updates-message.is-error{background:#382522;color:
   .traffic-controls button{padding-inline:4px}
   .traffic-breakdown table{white-space:normal;font-size:12px}
   .traffic-breakdown th,.traffic-breakdown td{padding-inline:2px}
+  .traffic-audience th:not(:first-child){padding-left:5px}
 }
