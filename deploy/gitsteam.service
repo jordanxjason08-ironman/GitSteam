@@ -1,0 +1,38 @@
+[Unit]
+Description=GitSteam GitHub inspiration catalog
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=gitsteam
+Group=gitsteam
+WorkingDirectory=/opt/gitsteam/current
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+EnvironmentFile=-/etc/gitsteam/environment
+LoadCredential=atlas-owner:/etc/gitsteam/owner.key
+ExecStart=/usr/bin/python3 -m backend --host 127.0.0.1 --port 4183 --production
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=25
+UMask=0027
+CapabilityBoundingSet=
+RestrictSUIDSGID=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=true
+RestrictRealtime=true
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/gitsteam/shared
+MemoryMax=256M
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target

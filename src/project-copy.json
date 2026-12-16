@@ -1,0 +1,309 @@
+[
+  {
+    "id": "kurocat",
+    "name": "KuroCat",
+    "subtitle": "会跟着键鼠活动，还能钓鱼喂养的桌面小猫。",
+    "tags": [
+      "桌面陪伴",
+      "行为养成"
+    ],
+    "steps": [
+      "打开官网试玩，敲键盘、移动鼠标或摸猫头，看小猫回应。",
+      "桌面版里，打字积累鱼竿，再开船钓鱼、把鱼喂给小猫。",
+      "到角色广场选皮肤；连接 AI 编程工具后，还能看任务进度。"
+    ],
+    "watch": "先看「桌面帆船钓鱼」18 秒演示：抛竿、拉鱼、喂猫接成一套玩法。再看「AI 编程伴侣」里的任务提示。",
+    "learn": "做专注工具时，可让完成一次任务换成一次喂食；等待任务结束时，让桌宠用动作提示状态。",
+    "featuredPattern": "fishing-v519",
+    "mediaIntro": "收集官方原片、桌面演示、角色展示与声音样例。",
+    "repo": "https://github.com/qianyiai/KuroCat",
+    "readme": "https://github.com/qianyiai/KuroCat/blob/main/README.md"
+  },
+  {
+    "id": "g1-racer",
+    "name": "G1 Racer",
+    "subtitle": "用键盘操控 G1 机器人，体验六台机器人同场竞速。",
+    "tags": [
+      "机器人竞技",
+      "官方预览"
+    ],
+    "steps": [
+      "从官方 G1 Racer 入口打开浏览器赛道预览。",
+      "用方向键或 WASD 驾驶，空格跳跃，Q 使用道具。",
+      "再看 Metatron 的运动与实机演示，了解赛车背后的机器人能力。"
+    ],
+    "watch": "先看「六机器人赛车演示动图」，留意跳跃和道具如何影响比赛；实机视频用于看底层机器人的运动能力。",
+    "learn": "展示机器人或仿真技术时，可以设计一个短赛道，让用户通过转弯、跳跃和排名直接感受差异。",
+    "boundary": "官方预览。赛车以外的训练、运动和实机视频是底层框架补充，标题已分别标明。",
+    "featuredPattern": "/racer.gif",
+    "mediaIntro": "G1 Racer 动图与 ProtoMotions / Metatron 官方补充演示。",
+    "repo": "https://github.com/NVlabs/ProtoMotions",
+    "readme": "https://github.com/NVlabs/ProtoMotions/blob/main/README.md"
+  },
+  {
+    "id": "aora-bot",
+    "name": "Aora Bot",
+    "subtitle": "为聊天和 AI 任务配置会变表情、会动的角色。",
+    "tags": [
+      "程序化角色",
+      "交互反馈"
+    ],
+    "steps": [
+      "打开官方角色控制台，选择角色、画风和五官。",
+      "切换思考、入睡、庆祝等状态，观察表情与动作。",
+      "打开对话流、智能体名册或主题展，看角色放进界面后的效果。"
+    ],
+    "watch": "先看「六个 Aora Bot 角色」动图，再在控制台切换思考和庆祝等状态，对照表情与动作的变化。",
+    "learn": "做 AI 助手时，可把「正在处理」「已完成」分别对应思考和庆祝动作，让用户一眼看出任务状态。",
+    "boundary": "这是角色引擎；任务、成长和奖励规则可在它的基础上自行设计。",
+    "featuredPattern": "hero.gif",
+    "repo": "https://github.com/sam70361/aora-bot",
+    "readme": "https://github.com/sam70361/aora-bot/blob/main/README.md"
+  },
+  {
+    "id": "clawra",
+    "name": "Clawra",
+    "subtitle": "给 OpenClaw 角色生成保持同一形象的场景自拍。",
+    "tags": [
+      "角色陪伴",
+      "视觉身份"
+    ],
+    "steps": [
+      "先看参考形象和 README；本项目没有公开在线试玩。",
+      "在 OpenClaw 中配置该技能与图像服务，再描述服装、地点或动作。",
+      "在已连接的聊天平台里索要照片，查看同一角色在不同场景的自拍。"
+    ],
+    "watch": "先看「自拍一致性参考形象」，它是生成时使用的底图。想看不同服装或地点的结果，需要按官方说明自行运行。",
+    "learn": "做虚拟角色时，可固定一张参考形象，再用「今天在咖啡店」这类场景生成照片，让多轮对话里的角色更容易被认出。",
+    "boundary": "现有展示聚焦一致形象与场景自拍；持续生活和养成机制需要另行设计。",
+    "repo": "https://github.com/sumelabs/clawra",
+    "readme": "https://github.com/sumelabs/clawra/blob/main/README.md"
+  },
+  {
+    "id": "stackchan",
+    "name": "StackChan",
+    "subtitle": "能转头、发声、显示表情的桌面机器人。",
+    "tags": [
+      "桌面机器人",
+      "具身陪伴"
+    ],
+    "steps": [
+      "先看官方产品图和操作动图，了解机器人如何发声、转头和显示表情。",
+      "观察触摸、视线与转头反应，再对照官方示例中的控制方式。",
+      "如要亲自体验，按官方说明准备硬件，再试声音、表情和头部动作。"
+    ],
+    "watch": "先看操作动图，再看「硬件与能力总览」，对照说话时的表情、头部转向和等待姿态。",
+    "learn": "做桌面助手时，可在收到指令时转向用户、等待时眨眼、完成时点头，用小动作提示当前状态。",
+    "boundary": "实际使用需要对应硬件。图库同时包含外观、结构和官方功能展示。",
+    "repo": "https://github.com/m5stack/StackChan",
+    "readme": "https://github.com/m5stack/StackChan/blob/main/README.md"
+  },
+  {
+    "id": "mirofish",
+    "name": "MiroFish",
+    "subtitle": "用材料建立多角色模拟，观察讨论并生成报告。",
+    "tags": [
+      "多角色模拟",
+      "数字社会"
+    ],
+    "steps": [
+      "先打开官方准备好的舆情示例，查看角色、关系和讨论。",
+      "要推演自己的情境，可自行运行项目，提供材料并描述想观察的问题。",
+      "看角色怎样互相回应，再读报告并回查推演记录。"
+    ],
+    "watch": "先看「武大舆情推演」或「红楼梦结局推演」，按材料输入、角色讨论、报告三个环节看一遍。",
+    "learn": "做方案评估工具时，可让不同角色分别提出支持、反对和使用顾虑，再把各自理由并排呈现。",
+    "boundary": "模拟结果的现实预测有效性需要独立验证。",
+    "featuredPattern": "bilibili",
+    "repo": "https://github.com/666ghj/MiroFish",
+    "readme": "https://github.com/666ghj/MiroFish/blob/main/README.md"
+  },
+  {
+    "id": "anatomy",
+    "name": "Anatomy",
+    "subtitle": "拖动交互模型，观察机械和计算机原理怎么工作。",
+    "tags": [
+      "交互解释",
+      "机械隐喻"
+    ],
+    "steps": [
+      "从官方作品集选火箭发动机、哈希表或二分查找等作品。",
+      "在作品内拖动、点击或调参数，观察部件、连线与数值的变化。",
+      "一次只改一个条件，再对照说明，看看它改变了哪一步。"
+    ],
+    "watch": "先看火箭发动机点火和拆解展示，再打开「Hash map collisions」，观察哈希表里的冲突怎样被画出来。",
+    "learn": "讲解复杂原理时，可把一个变量做成滑块，把受它影响的部件放在同一画面，让用户改一次就看到结果。",
+    "featuredPattern": "raptor-engine-firing",
+    "repo": "https://github.com/wheresryan22/anatomy",
+    "readme": "https://github.com/wheresryan22/anatomy/blob/main/README.md"
+  },
+  {
+    "id": "aetherviz",
+    "name": "AetherViz",
+    "subtitle": "输入教学主题，生成带三维模型和参数控制的网页。",
+    "tags": [
+      "三维教学",
+      "互动网页"
+    ],
+    "steps": [
+      "先看 README 演示图，了解课件的模型、图表和控制面板。",
+      "按官方技能说明输入教学主题，例如「匀速运动」，生成 HTML 课件。",
+      "在浏览器打开生成的页面，旋转模型、调参数，并核对讲解与结果。"
+    ],
+    "watch": "先看 README 的演示总览，找出三维画面、参数面板和文字说明的位置；仓库当前没有公开在线试玩。",
+    "learn": "做物理课件时，可把速度做成滑块，让小球运动和位移图同步变化，学生调一次就能对照两个结果。",
+    "boundary": "这里收录官方公开展示；具体生成质量取决于题目、模型与后续检查。",
+    "repo": "https://github.com/andyhuo520/aetherviz-master",
+    "readme": "https://github.com/andyhuo520/aetherviz-master/blob/master/README.md"
+  },
+  {
+    "id": "openmaic",
+    "name": "OpenMAIC",
+    "subtitle": "用主题或资料生成课程，在 AI 课堂里提问和练习。",
+    "tags": [
+      "互动课堂",
+      "项目式学习"
+    ],
+    "steps": [
+      "打开官方在线课堂体验课程，或用自己的主题和资料生成课程。",
+      "围绕课件提问，看 AI 教师与其他角色如何参与讨论。",
+      "动手操作交互课件或完成项目任务，再根据反馈继续修改。"
+    ],
+    "watch": "先看「3D 交互课件」「在线编程交互课件」和「AI 教师操作与引导」，关注讲解、提问和动手练习怎样接起来。",
+    "learn": "做学习产品时，可让用户先看一个例子，再改一个参数，最后完成一个小任务，让每一步都有可检查的结果。",
+    "repo": "https://github.com/THU-MAIC/OpenMAIC",
+    "readme": "https://github.com/THU-MAIC/OpenMAIC/blob/main/README.md"
+  },
+  {
+    "id": "cowart",
+    "name": "Cowart",
+    "subtitle": "在无限画布上放素材、做标注，让 AI 按位置修改。",
+    "tags": [
+      "无限画布",
+      "共同创作"
+    ],
+    "steps": [
+      "打开 Cowart 网页版，在画布上放入图片、参考或创作要求。",
+      "圈出要改的区域并写明要求，让 AI 生成图片或修改 HTML。",
+      "把结果留在画布里继续比较；也可查看影片与幻灯片的演示。"
+    ],
+    "watch": "先看「根据 Cowart 标注截图生成修订图」，再看 HTML 编辑和影片演示，关注标注如何指向具体修改位置。",
+    "learn": "做 AI 图片编辑时，可让用户直接圈出「把这扇窗改大」，把参考图和新结果放在旁边，减少反复解释。",
+    "repo": "https://github.com/zhongerxin/Cowart",
+    "readme": "https://github.com/zhongerxin/Cowart/blob/main/README.md"
+  },
+  {
+    "id": "image-blaster",
+    "name": "image-blaster",
+    "subtitle": "从一张图生成三维环境、物件模型和配套音效。",
+    "tags": [
+      "场景生成",
+      "跨媒介组合"
+    ],
+    "steps": [
+      "先看官方动图，了解从图片到三维场景的过程。",
+      "自行运行时，先配置 World Labs 与 FAL，把场景图片放入输入目录。",
+      "分别生成静态环境、动态物件模型和音效，再导入三维软件或游戏引擎编辑。"
+    ],
+    "watch": "先看「从单图到可探索 3D 场景」动图，分清作为背景的环境和能单独编辑的物件，再对照 README 的三类输出。",
+    "learn": "做场景创作工具时，可把背景、可移动物件和声音分开生成，让用户只重做不满意的一部分。",
+    "boundary": "这是多服务组合工作流；几何、材质和音画关系仍需检查。",
+    "repo": "https://github.com/neilsonnn/image-blaster",
+    "readme": "https://github.com/neilsonnn/image-blaster/blob/main/README.md"
+  },
+  {
+    "id": "camera-to-blender",
+    "name": "Camera to Blender",
+    "subtitle": "用手机拍一张实物照片，把生成的模型送进 Blender。",
+    "tags": [
+      "现实转三维",
+      "创作入口"
+    ],
+    "steps": [
+      "先从作者原帖看完整演示，了解手机与 Blender 如何配合。",
+      "亲自体验前，在运行 Blender 的电脑上启动服务并连接插件。",
+      "用手机网页拍照，按需去背景；模型生成后点 Send to Blender 导入。"
+    ],
+    "watch": "重点看手机拍照、生成模型、发送到 Blender 这三步，观察用户何时需要确认，何时只需等待。",
+    "learn": "做跨设备创作工具时，可让手机只负责拍摄和确认，把生成与编辑留在电脑上，让用户少传一次文件。",
+    "boundary": "实际制作需要桌面 Blender 和相应模型服务。",
+    "repo": "https://github.com/ahujasid/camera-to-blender",
+    "readme": "https://github.com/ahujasid/camera-to-blender/blob/main/README.md"
+  },
+  {
+    "id": "earshot",
+    "name": "earshot",
+    "subtitle": "用文字找音效、生成新版本，也能组合录音制作声音。",
+    "tags": [
+      "音效创作",
+      "可组合素材"
+    ],
+    "steps": [
+      "先打开官方试听库，搜索 door（门）或 footsteps（脚步）并试听。",
+      "要生成素材，可在本地用文字描述声音，选择已有声音并生成不同版本。",
+      "目录没有合适声音时，可组合多个录音片段制作音效，再试听、调整并用于作品。"
+    ],
+    "watch": "先试听门关闭、木地板脚步和翻书样例，比较力度、持续时间和余音，再看发布影片中的制作流程。",
+    "learn": "做游戏或交互原型时，可先给点击、成功、警告各配一个短音效，再在真实操作里试听，检查是否容易分辨。",
+    "mediaIntro": "此项目以声音为主，保留官方音效目录、试听与公开视觉展示。",
+    "repo": "https://github.com/Leonxlnx/earshot",
+    "readme": "https://github.com/Leonxlnx/earshot/blob/main/README.md"
+  },
+  {
+    "id": "geo-sleuth",
+    "name": "geo-sleuth",
+    "subtitle": "从照片里的地形和建筑找线索，推理拍摄地点。",
+    "tags": [
+      "视觉解谜",
+      "证据链"
+    ],
+    "steps": [
+      "先选稻田、高架桥或沙漠山脊案例，对照原始照片与分析图。",
+      "看桥墩、山形、阴影等线索怎样用于测量，并与地图核对。",
+      "最后看候选地点和定位证据，检查哪些线索支持结论。"
+    ],
+    "watch": "先看「完整定位过程」动图，再看稻田案例的桥墩测量、天际线叠合和拍摄点证据，跟着它逐步排除地点。",
+    "learn": "做识别或推荐工具时，可把每个候选的支持证据并排显示，保留原图与推理步骤，方便用户复核。",
+    "featuredPattern": "hero.gif",
+    "repo": "https://github.com/Oldcircle/geo-sleuth",
+    "readme": "https://github.com/Oldcircle/geo-sleuth/blob/main/README.md"
+  },
+  {
+    "id": "joyai-echo",
+    "name": "JoyAI-Echo",
+    "subtitle": "生成带声音的长视频，或根据操作继续生成虚拟场景。",
+    "tags": [
+      "视听世界",
+      "研究模型"
+    ],
+    "steps": [
+      "从 Echo-LongVideo 作品开始，观察同一角色与场景能否跨镜头保持一致。",
+      "再打开 Echo-WM 世界模型画廊，看画面如何响应导航和交互输入。",
+      "同时听环境声、音乐和语音，检查它们是否跟随画面变化。"
+    ],
+    "watch": "先选一部长视频看角色与镜头衔接，再看世界模型的导航演示，分清「生成一段影片」和「根据操作继续生成画面」。",
+    "learn": "做互动故事时，可先固定角色外观和场景设定，再让用户的一次选择改变下一幕，同时保留前面发生的事。",
+    "boundary": "属于研究与推理系统展示，需要相应模型、环境和算力。",
+    "repo": "https://github.com/jd-opensource/JoyAI-Echo",
+    "readme": "https://github.com/jd-opensource/JoyAI-Echo/blob/main/README.md"
+  },
+  {
+    "id": "ruview",
+    "name": "RuView",
+    "subtitle": "面向 WiFi 人体感知的研究项目，含模拟数据演示。",
+    "tags": [
+      "空间感知",
+      "研究演示"
+    ],
+    "steps": [
+      "了解无线信号随人员活动变化的思路，再看存在、运动、呼吸和姿态相关说明。",
+      "打开 Observatory 和点云演示，先确认页面当前使用的数据源。",
+      "查看硬件与融合输入说明；亲自做感知实验需要相应传感器和后端。"
+    ],
+    "watch": "先看「存在与运动感知」说明，再打开 Observatory 看数据源；默认 Demo Generator 和合成点云不能当作传感器实测结果。",
+    "learn": "做传感器产品时，可把「实测」「模拟」「离线」直接标在数据旁，并让用户看到输入来源，方便判断结果是否可信。",
+    "boundary": "部分官方页面默认使用演示或合成数据。真实感知需要相应传感硬件；姿态等能力仍有运行和验证限制。",
+    "repo": "https://github.com/ruvnet/RuView",
+    "readme": "https://github.com/ruvnet/RuView/blob/main/README.md"
+  }
+]

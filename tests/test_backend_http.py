@@ -1,0 +1,165 @@
+import http.client
+import json
+import secrets
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+
+from test_backend_content import backend_module
+from test_backend_service import FakeGitHub
+
+
+class HttpTests(unittest.TestCase):
+    def setUp(self):
+        self.http = backend_module(self, "httpd")
+        from backend.config import Config
+        from backend.service import DiscoveryService
+        self.folder = tempfile.TemporaryDirectory()
+        self.root = Path(self.folder.name)
+        (self.root / "dist").mkdir()
+        (self.root / "dist" / "projects.js").write_text("window.ATLAS_PROJECTS = [];", encoding="utf-8")
+        (self.root / "dist" / "index.html").write_text("<h1>Atlas</h1>", encoding="utf-8")
+        self.service = DiscoveryService(Config(self.root), github=FakeGitHub())
+        self.server = self.http.make_server(self.service, "127.0.0.1", 0)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.host = "127.0.0.1:%s" % self.server.server_port
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=2)
+        self.service.close()
+        self.folder.cleanup()
+
+    def request(self, method, path, body=None, headers=None):
+        connection = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=3)
+        given = {"Content-Type": "application/json", "Origin": "http://" + self.host}
+        given.update(headers or {})
+        if body is not None and not isinstance(body, str):
+            body = json.dumps(body)
+        connection.request(method, path, body=body, headers=given)
+        response = connection.getresponse()
+        self.last_response_headers = dict(response.getheaders())
+        raw = response.read()
+        connection.close()
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            data = raw.decode()
+        return response.status, data
+
+    def test_download_metadata_only_looks_up_a_published_id(self):
+        calls = []
+        self.service.releases.lookup = lambda repo: calls.append(repo) or {"repo": repo, "packages": [], "tag": None}
+        for status in ("published", "candidate", "dismissed"):
+            self.service.store.upsert_result({"id": status, "discoveredAt": "2026-12-15"},
+                                             {"fullName": "Owner/" + status}, {"decision": status})
+        for query in ("", "https%3A%2F%2Fother.invalid", "a&downloads=published"):
+            code, body = self.request("GET", "/api/catalog?downloads=" + query)
+            self.assertEqual(code, 400)
+            self.assertEqual(body["error"]["field"], "downloads")
+            self.assertIn("项目编号", body["error"]["message"])
+            self.assertIn("项目详情", body["error"]["action"])
+        for project in ("candidate", "dismissed", "unknown"):
+            code, body = self.request("GET", "/api/catalog?downloads=" + project)
+            self.assertEqual((code, body["error"]["code"]), (404, "project_not_found"))
+        self.assertEqual(calls, [])
+        code, body = self.request("GET", "/api/catalog?downloads=published")
+        self.assertEqual((code, body["repo"]), (200, "owner/published"))
+        self.assertEqual(calls, ["owner/published"])
+
+    def test_catalog_static_and_status_contracts(self):
+        status, data = self.request("GET", "/api/catalog")
+        self.assertEqual(status, 200)
+        self.assertEqual(set(data), {"projects", "repositories", "checkedAt", "catalogVersion"})
+        self.assertEqual(self.request("GET", "/")[1], "<h1>Atlas</h1>")
+        self.assertEqual(self.last_response_headers.get("Cache-Control"), "no-store")
+        status, data = self.request("GET", "/api/discovery/status")
+        self.assertEqual(status, 200)
+        self.assertEqual(data, {"catalogVersion": self.service.status()["catalogVersion"]})
+        status, data = self.request("GET", "/api/discovery/management")
+        self.assertEqual(status, 200)
+        self.assertEqual(set(data), {"settings", "nextRunAt", "lastRunAt", "activeJob", "lastJob", "catalogVersion", "githubTokenConfigured", "modelConfigured", "scoringMode", "translations"})
+        self.assertEqual(data["translations"], {"enabled": False})
+        self.assertIsNone(data["lastJob"])
+        self.assertGreaterEqual(data["catalogVersion"], 1)
+
+    def test_management_channel_is_required_before_any_production_discovery_action(self):
+        with self.assertRaisesRegex(ValueError, "管理通道"):
+            self.http.make_server(self.service, port=0, owner_key=b"")
+        self.server.owner_key = secrets.token_hex(32).encode()
+        owner = {"X-Atlas-Management": self.server.owner_key.decode()}
+        headers = {**owner, "X-Atlas-Client": "web"}
+        self.assertEqual(self.request("GET", "/")[0], 404)
+        for method, route in [("GET", "management"), ("GET", "jobs/sample"), ("GET", "candidates"),
+                              ("POST", "settings"), ("POST", "run"), ("POST", "candidates/sample/publish")]:
+            code, body = self.request(method, "/api/discovery/" + route, {} if method == "POST" else None)
+            self.assertEqual(code, 403)
+            self.assertEqual(body["error"]["code"], "management_required")
+            self.assertIn("管理入口", body["error"]["action"])
+        for missing in [owner, {**headers, "Sec-Fetch-Site": "same-site"}]:
+            code, body = self.request("POST", "/api/discovery/settings", {"threshold": 85}, missing)
+            self.assertEqual(code, 403)
+            self.assertEqual(body["error"]["code"], "management_origin")
+        self.assertEqual(self.service.status()["settings"]["threshold"], 70)
+        self.assertIsNone(self.service.status()["activeJob"])
+        self.assertEqual(self.request("POST", "/api/discovery/settings", {"threshold": 85}, headers)[0], 200)
+        status = self.request("GET", "/api/discovery/management", headers=owner)[1]
+        self.assertEqual(status["settings"]["threshold"], 85)
+        self.assertEqual(self.request("GET", "/api/discovery/status")[1], {"catalogVersion":status["catalogVersion"]})
+        self.assertEqual(self.request("GET", "/api/account/session")[0], 403)
+
+    def test_external_origin_and_nonlocal_host_cannot_trigger_job(self):
+        for headers in [{"Origin": "https://evil.example"}, {"Origin": "null"}, {"Host": "evil.example", "Origin": "http://evil.example"}, {"Host": "127.0.0.1:9999"}]:
+            with self.subTest(headers=headers):
+                status, data = self.request("POST", "/api/discovery/run", {}, headers)
+                self.assertEqual(status, 403)
+                self.assertIn("requestId", data["error"])
+        self.assertIsNone(self.service.status()["activeJob"])
+
+    def test_http_errors_identify_field_reason_action_and_preserve_settings(self):
+        status, data = self.request("POST", "/api/discovery/settings", {"maxRepos": 0})
+        self.assertEqual(status, 400)
+        self.assertEqual(data["error"]["field"], "maxRepos")
+        self.assertIn("1 至 12", data["error"]["message"])
+        self.assertIn("缩小批量", data["error"]["action"])
+        self.assertEqual(self.service.status()["settings"]["maxRepos"], 8)
+        status, data = self.request("POST", "/api/discovery/run", {"repositories": ["https://github.com/o/r/tree/main"]})
+        self.assertEqual(status, 400)
+        self.assertEqual(data["error"]["field"], "repositories")
+        self.assertIn("owner/repo", data["error"]["action"])
+
+    def test_post_requires_json_and_rejects_malformed_or_ambiguous_json(self):
+        for body, headers in [("{}", {"Content-Type": "text/plain"}), ("{bad", {}), ('{"threshold":10,"threshold":90}', {}), ('{"threshold":NaN}', {})]:
+            with self.subTest(body=body):
+                status, data = self.request("POST", "/api/discovery/settings", body, headers)
+                self.assertIn(status, (400, 415))
+                self.assertIn("action", data["error"])
+
+    def test_run_reuses_activity_and_candidate_publish_routes_are_idempotent(self):
+        status, data = self.request("POST", "/api/discovery/settings", {"threshold": 100})
+        self.assertEqual(status, 200)
+        self.assertEqual(data["settings"]["threshold"], 100)
+        status, first = self.request("POST", "/api/discovery/run", {"repositories": ["studio/puppet"]}, {"Idempotency-Key": "ui-click"})
+        self.assertEqual(status, 202)
+        status, again = self.request("POST", "/api/discovery/run", {}, {"Idempotency-Key": "another-click"})
+        self.assertEqual(status, 200)
+        self.assertEqual(first["job"]["id"], again["job"]["id"])
+        self.service.execute(first["job"]["id"])
+        self.assertEqual(self.request("GET", "/api/discovery/jobs/" + first["job"]["id"])[1]["job"]["state"], "completed")
+        candidate = self.request("GET", "/api/discovery/candidates")[1]["items"][0]
+        path = "/api/discovery/candidates/" + candidate["id"]
+        self.assertEqual(self.request("POST", path + "/dismiss", {})[1]["status"], "dismissed")
+        self.assertEqual(self.request("POST", path + "/publish", {})[1]["project"]["id"], candidate["id"])
+        self.assertEqual(self.request("POST", path + "/publish", {})[0], 200)
+        self.assertEqual(len(self.request("GET", "/api/catalog")[1]["projects"]), 1)
+
+    def test_service_refuses_non_loopback_bind(self):
+        with self.assertRaises(ValueError):
+            self.http.make_server(self.service, "0.0.0.0", 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

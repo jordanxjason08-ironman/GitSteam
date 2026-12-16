@@ -1,0 +1,302 @@
+import functools
+import hmac
+import ipaddress
+import json
+import re
+import socket
+import sys
+import uuid
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+from .accounts import Accounts, LIFETIME
+from .github_account import CALLBACK, FLOW_TTL, GitHubAccess
+from .errors import DiscoveryError
+
+
+class LocalHTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+class AtlasHandler(SimpleHTTPRequestHandler):
+    server_version = "CreativeAtlasLocal/1.0"
+
+    def __init__(self, *args, service=None, **kwargs):
+        self.service = service
+        super().__init__(*args, directory=str(service.config.root / "dist"), **kwargs)
+
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(10)
+
+    def log_message(self, format, *args):
+        # Request payloads, URLs, headers and errors may contain credentials.
+        # The HTTP result is visible in the UI; never echo those values here.
+        pass
+
+    def end_headers(self):
+        if hasattr(self, "_account_cookie"):
+            self.send_header("Set-Cookie", self._account_cookie)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        super().end_headers()
+
+    def _check_local_request(self):
+        hosts = self.headers.get_all("Host", [])
+        try:
+            if len(hosts) != 1:
+                raise ValueError()
+            host = hosts[0]
+            parsed = urlsplit("http://" + host)
+            if (parsed.hostname not in ("127.0.0.1", "localhost", "::1") or parsed.username or parsed.password
+                    or parsed.path or parsed.query or parsed.fragment
+                    or (parsed.port or 80) != self.server.server_port):
+                raise ValueError()
+        except ValueError:
+            raise DiscoveryError("external_host", "后台只接受当前本机预览地址的请求。", "请通过本机 127.0.0.1 或 localhost 预览入口操作。", status=403) from None
+        origins = self.headers.get_all("Origin", [])
+        if origins and origins != ["http://" + host]:
+            raise DiscoveryError("external_origin", "来自其他网页的请求已被拒绝。", "请回到当前本机预览页重新操作。", status=403)
+        if (self.headers.get("Sec-Fetch-Site", "").lower() == "cross-site"
+                and not (self.command == "GET" and self.path.partition("?")[0] == CALLBACK)):
+            raise DiscoveryError("external_origin", "来自其他网页的请求已被拒绝。", "请回到当前本机预览页重新操作。", status=403)
+        if not self.path.startswith("/") or self.path.startswith("//"):
+            raise DiscoveryError("invalid_path", "请求路径不正确。", "请刷新当前预览页后重试。", status=400)
+
+    def _json(self, status, value, head=False):
+        raw = json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        if not head:
+            self.wfile.write(raw)
+
+    def _require_management(self):
+        # Only the authenticated Nginx management location can supply this value.
+        key = self.server.owner_key
+        if key is not None:
+            supplied = self.headers.get_all("X-Atlas-Management", [])
+            if len(supplied) != 1 or not hmac.compare_digest(supplied[0].encode("latin-1"), key):
+                raise DiscoveryError("management_required", "此操作需要站点管理权限。",
+                                     "请使用管理入口登录。", status=403)
+        if self.command == "POST" and (not self.headers.get("Origin")
+                or self.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin"
+                or (key is not None and self.headers.get_all("X-Atlas-Client") != ["web"])):
+            raise DiscoveryError("management_origin", "未能确认管理操作来自本站。",
+                                 "请刷新管理页面后重新提交。", status=403)
+
+    def list_directory(self, path):
+        self.send_error(404, "File not found")
+
+    def _error(self, exc, head=False):
+        if not isinstance(exc, DiscoveryError):
+            if self.path.startswith("/api/account/"):
+                ref = uuid.uuid4().hex[:12]
+                print("account request failed", ref, type(exc).__name__, file=sys.stderr)
+                error = DiscoveryError("account_unavailable", "暂时无法确认账号操作结果。",
+                                       "请刷新页面核对。如仍有问题，请向站点管理员提供编号 " + ref + "。", status=503)
+                return self._json(503, {"error": error.as_dict(ref)}, head=head)
+            ref = uuid.uuid4().hex[:12]
+            print("catalog request failed", ref, type(exc).__name__, file=sys.stderr)
+            error = DiscoveryError("local_server_error", "暂时无法确认本次操作结果。",
+                                   "请保留输入并刷新核对。若仍有问题，请向管理员提供问题编号。", status=500)
+            return self._json(500, {"error": error.as_dict(ref)}, head=head)
+        self._json(exc.status, {"error": exc.as_dict()}, head=head)
+
+    def _read_json(self, limit=65536):
+        content_type = self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
+        if content_type != "application/json":
+            raise DiscoveryError("json_required", "写入请求必须使用 application/json。", "请从内容更新页重新提交，已有输入仍保留。", status=415)
+        if self.headers.get("Transfer-Encoding"):
+            raise DiscoveryError("invalid_body", "不支持分块请求正文。", "请使用带 Content-Length 的 JSON 请求重试。")
+        lengths = self.headers.get_all("Content-Length", [])
+        if len(lengths) != 1 or not lengths[0].isdigit():
+            raise DiscoveryError("invalid_body_length", "请求缺少正确的 JSON 正文长度。", "请重新提交本次操作。", status=411)
+        length = int(lengths[0])
+        if not 0 < length <= limit:
+            raise DiscoveryError("body_too_large", "JSON 请求正文需要 1 至 %s 字节。" % limit, "请缩小本批输入后重试。", status=413)
+        raw = self.rfile.read(length)
+        if len(raw) != length:
+            raise DiscoveryError("incomplete_body", "JSON 请求没有完整传输。", "请检查连接并重新提交，已有内容已保留。")
+
+        def pairs(items):
+            result = {}
+            for key, value in items:
+                if key in result:
+                    raise ValueError("duplicate JSON key")
+                result[key] = value
+            return result
+
+        def invalid_constant(value):
+            raise ValueError("non-finite JSON number")
+
+        try:
+            result = json.loads(raw.decode("utf-8"), object_pairs_hook=pairs, parse_constant=invalid_constant)
+        except (ValueError, UnicodeDecodeError, RecursionError):
+            raise DiscoveryError("invalid_json", "请求正文不是完整、无重复字段的 JSON。", "请检查输入格式后重新提交，已有内容尚未改动。") from None
+        if not isinstance(result, dict):
+            raise DiscoveryError("invalid_json_object", "请求正文必须是 JSON 对象。", "请用对象形式提交本次设置或仓库列表。")
+        return result
+
+    def _account(self, path, head=False):
+        # Only our loopback reverse proxy provides the sanitized pair of headers.
+        secure = self.server.owner_key is not None or "X-Forwarded-Proto" in self.headers or "X-Real-IP" in self.headers
+        address = self.client_address[0]
+        if secure:
+            if self.headers.get_all("X-Forwarded-Proto") != ["https"] or not self.headers.get("X-Real-IP"):
+                raise DiscoveryError("https_required", "账号服务需要安全连接。", "请通过 HTTPS 访问本站。", status=403)
+            ip = ipaddress.ip_address(self.headers["X-Real-IP"])
+            address = str(ip if ip.version == 4 else ipaddress.ip_network((ip, 64), strict=False))
+        name = "__Host-atlas" if secure else "atlas-local-" + str(self.server.server_port)
+        if self.command == "GET" and path == CALLBACK:
+            self.server.accounts.require_github()
+            # External navigation receives a static document. Only its same-origin POST
+            # gets Strict cookies. No interpolated query data or third-party scripts.
+            page = """<!doctype html><html lang="zh-CN" data-region="auto"><meta charset="utf-8">
+                <meta name="referrer" content="no-referrer"><meta name="color-scheme" content="dark">
+                <meta name="viewport" content="width=device-width,initial-scale=1">
+                <title data-en="Sign in with GitHub · GitSteam">GitHub 登录 · GitSteam</title><link rel="stylesheet" href="/account.css?v=20261216-lang1">
+                <body class="github-callback"><main><h1>GitSteam</h1>
+                <p id="github-result" role="status" data-en="Checking GitHub authorization…">正在确认 GitHub 授权…</p><a href="/" data-en="Back to GitSteam">返回 GitSteam</a></main>
+                <script src="/i18n.js?v=20261216-lang1" defer></script>
+                <script src="/account.js?v=20261216-lang1" defer></script></body></html>""".encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(page)))
+            self.end_headers()
+            return self.wfile.write(page)
+
+        def read_cookie(key):
+            values = [part.strip()[len(key)+1:] for header in self.headers.get_all("Cookie", [])
+                      for part in header.split(";") if part.strip().startswith(key + "=")]
+            return values[0] if len(values) == 1 and re.fullmatch(r"[\w-]{43}", values[0], re.ASCII) else ""
+
+        token = read_cookie(name)
+        if "?" in self.path or "#" in self.path:
+            raise DiscoveryError("invalid_query", "账号操作不接受网址参数。", "请在页面表单中提交。")
+        if self.command != "POST":
+            if path != "/api/account/session":
+                raise DiscoveryError("account_method", "请使用表单提交账号操作。", "请返回网站重试。", status=405)
+            return self._json(200, self.server.accounts.session(token), head=head)
+        if (not self.headers.get("Origin") or self.headers.get_all("X-Atlas-Client") != ["web"]
+                or self.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin"):
+            raise DiscoveryError("account_origin", "账号请求没有通过本站来源校验。", "请刷新本站页面后再试。", status=403)
+        stamp = self.headers.get("X-Atlas-Context", "")
+        if not re.fullmatch(r"[a-f0-9]{64}", stamp):
+            stamp = ""
+        data = self._read_json(limit=4096)
+        action = path[len("/api/account/"):]
+        lifetime = LIFETIME
+        if action == "github/start":
+            state, cookie = self.server.accounts.begin_github(data, token, stamp, address)
+            name += "-gh"
+            lifetime = FLOW_TTL
+        elif action == "github/finish":
+            state, cookie = self.server.accounts.finish_github(data, token, read_cookie(name + "-gh"))
+        else:
+            state, cookie = self.server.accounts.post(action, data, token, stamp, address)
+        if cookie is not None:
+            self._account_cookie = ("%s=%s; Path=/; Max-Age=%d; HttpOnly; SameSite=Strict%s" %
+                                    (name, cookie, lifetime if cookie else 0, "; Secure" if secure else ""))
+        return self._json(200, state)
+
+    def _get(self, head=False):
+        try:
+            self._check_local_request()
+            path = urlsplit(self.path).path
+            if path.startswith("/api/account/"):
+                return self._account(path, head)
+            if path == "/api/catalog":
+                query = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
+                if "downloads" in query:
+                    ids = query["downloads"]
+                    if len(ids) != 1 or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", ids[0]):
+                        raise DiscoveryError("invalid_project", "下载请求缺少有效的项目编号。", "请从项目详情重新打开下载窗口。", field="downloads")
+                    return self._json(200, self.service.downloads(ids[0]), head=head)
+                return self._json(200, self.service.catalog(), head=head)
+            if path == "/api/discovery/status":
+                return self._json(200, {"catalogVersion": self.service.store.get_meta("catalogVersion", 1)}, head=head)
+            if path.startswith("/api/discovery/"):
+                self._require_management()
+            if path == "/api/discovery/management":
+                return self._json(200, self.service.status(), head=head)
+            if path == "/api/discovery/candidates":
+                return self._json(200, self.service.candidates(), head=head)
+            match = re.fullmatch(r"/api/discovery/jobs/([A-Za-z0-9_-]+)", path)
+            if match:
+                return self._json(200, {"job": self.service.get_job(match.group(1))}, head=head)
+            if path.startswith("/api/") or self.server.owner_key is not None:
+                raise DiscoveryError("api_not_found", "没有这个后台接口。", "请刷新预览页，确认页面与后台版本一致。", status=404)
+            # Do not follow a dist symlink outside the served directory.
+            root = Path(self.directory).resolve()
+            candidate = Path(super().translate_path(self.path)).resolve()
+            try:
+                candidate.relative_to(root)
+            except ValueError:
+                raise DiscoveryError("invalid_static_path", "无法读取这个页面路径。", "请返回预览首页。", status=404)
+            return super().do_HEAD() if head else super().do_GET()
+        except (BrokenPipeError, ConnectionResetError):
+            return
+        except Exception as exc:
+            return self._error(exc, head=head)
+
+    def do_GET(self):
+        self._get()
+
+    def do_HEAD(self):
+        self._get(head=True)
+
+    def do_POST(self):
+        try:
+            self._check_local_request()
+            path = urlsplit(self.path).path
+            if path.startswith("/api/account/"):
+                return self._account(path)
+            self._require_management()
+            data = self._read_json()
+            if path == "/api/discovery/settings":
+                return self._json(200, self.service.update_settings(data))
+            if path == "/api/discovery/run":
+                keys = self.headers.get_all("Idempotency-Key", [])
+                if len(keys) > 1:
+                    raise DiscoveryError("invalid_idempotency_key", "请求编号不能重复出现。", "请重新生成一个请求编号后提交。", field="Idempotency-Key")
+                job, created = self.service.submit(data, keys[0] if keys else None)
+                return self._json(202 if created else 200, {"job": job})
+            match = re.fullmatch(r"/api/discovery/candidates/([A-Za-z0-9_-]+)/(publish|dismiss)", path)
+            if match:
+                if data:
+                    raise DiscoveryError("unexpected_fields", "候选操作不需要额外输入字段。", "请刷新候选列表后重新点击操作。")
+                if match.group(2) == "publish":
+                    return self._json(200, {"project": self.service.publish(match.group(1))})
+                return self._json(200, self.service.dismiss(match.group(1)))
+            raise DiscoveryError("api_not_found", "没有这个后台接口。", "请刷新预览页，确认页面与后台版本一致。", status=404)
+        except (BrokenPipeError, ConnectionResetError):
+            return
+        except Exception as exc:
+            return self._error(exc)
+
+    def do_OPTIONS(self):
+        self._error(DiscoveryError("cors_not_allowed", "后台不接受跨站预检请求。", "请从当前本机预览页操作。", status=403))
+
+
+def make_server(service, host="127.0.0.1", port=4183, *, owner_key=None):
+    if owner_key is not None and not re.fullmatch(rb"[0-9a-f]{64}", owner_key):
+        raise ValueError("生产管理通道配置无效。")
+    if host not in ("127.0.0.1", "localhost", "::1"):
+        raise ValueError("本机后台只允许绑定 127.0.0.1、localhost 或 ::1。")
+    if type(port) is not int or not 0 <= port <= 65535:
+        raise ValueError("端口必须是 0 至 65535 的整数。")
+    server_class = LocalHTTPServer
+    if host == "::1":
+        class IPv6LocalHTTPServer(LocalHTTPServer):
+            address_family = socket.AF_INET6
+        server_class = IPv6LocalHTTPServer
+    accounts = Accounts(service, github=GitHubAccess.configured() if owner_key is not None else None)
+    server = server_class((host, port), functools.partial(AtlasHandler, service=service))
+    server.accounts = accounts
+    server.owner_key = owner_key
+    return server

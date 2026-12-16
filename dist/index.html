@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="zh-CN" data-region="auto" data-type="software" data-variant="gallery">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101115">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="page-type" content="software">
+  <meta name="site-kind" content="software">
+  <meta name="description" content="在 GitSteam 看 GitHub 项目演示，读中文玩法，找到适合自己设备的安装包。" data-en-content="Explore GitHub projects on GitSteam. Watch demos, follow setup guides and find downloads for your device.">
+  <title data-en="Discover · GitSteam">发现灵感 · GitSteam</title>
+  <link rel="icon" href="icon.svg?v=20261214-theater1" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css?v=20261214-theater1">
+  <link rel="stylesheet" href="discovery.css?v=20261216-lang1">
+  <link rel="stylesheet" href="updates.css?v=20261214-theater1">
+  <link rel="stylesheet" href="account.css?v=20261216-lang1">
+  <script src="i18n.js?v=20261216-lang1" defer></script>
+  <script src="projects.js?v=20261214-theater1" defer></script>
+  <script src="repository-snapshot.js?v=20261214-theater1" defer></script>
+  <script src="project-en.js?v=20261216-lang1" defer></script>
+  <script src="search.js?v=20261216-lang1" defer></script>
+  <script src="catalog.js?v=20261216-lang1" defer></script>
+  <script src="updates.js?v=20261216-lang1" defer></script>
+  <script src="account.js?v=20261216-lang1" defer></script>
+  <script src="discovery.js?v=20261216-lang1" defer></script>
+  <script src="app.js?v=20261216-lang1" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#project-content" data-en="Skip to projects">跳到项目内容</a>
+  <nav id="theater-rail" aria-label="灵感导航" data-en-aria-label="Main navigation">
+    <a href="#discover" class="theater-logo" aria-label="GitSteam 首页" data-en-aria-label="GitSteam home">
+      <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M4 6q0-3 3-1l12 7-6 4-9-5Zm0 9 8 5-8 5Zm0 14 9-5 6 4-12 7q-3 2-3-1Zm14-9 7-4 6 4-6 4Z"/><path d="M16 5q0-3 3-1l18 12q5 4 0 8L19 36q-3 2-3-1v-5l16-10L16 10Z"/></svg>
+    </a>
+    <a data-main-nav="discover" href="#discover"><span data-icon="discover"></span><span data-en="Discover">发现</span></a>
+    <a data-main-nav="latest" href="#latest"><span data-icon="bolt"></span><span data-en="Latest">新作</span></a>
+    <a data-main-nav="charts" href="#charts"><span data-icon="chart"></span><span data-en="Charts">榜单</span></a>
+    <a data-main-nav="topics" href="#topics"><span data-icon="layers"></span><span data-en="Topics">专题</span></a>
+    <a data-main-nav="saved" href="#saved"><span data-icon="star"></span>Star</a>
+    <a data-main-nav="history" href="#history"><span data-icon="history"></span><span data-en="Recent">最近</span></a>
+  </nav>
+  <button id="nav-backdrop" class="nav-backdrop" type="button" aria-label="关闭项目菜单" data-en-aria-label="Close project menu" tabindex="-1" hidden></button>
+  <aside id="sidebar" class="sidebar" role="dialog" aria-modal="true" aria-labelledby="menu-title" hidden>
+    <div class="nav-heading"><h2 id="menu-title" data-en="More">更多</h2><button id="close-menu" class="icon-button" type="button" aria-label="关闭项目菜单" data-en-aria-label="Close project menu"><span data-icon="close"></span></button></div>
+    <nav aria-label="更多栏目" data-en-aria-label="More sections">
+      <a class="main-nav-link" data-main-nav="all" href="#all"><span data-icon="folder"></span><span data-en="All projects">全部项目</span><span class="nav-count" data-catalog-count>16</span></a>
+      <a class="main-nav-link" data-main-nav="history" href="#history"><span data-icon="history"></span><span data-en="Recently viewed">最近浏览</span></a>
+      <a class="main-nav-link" data-main-nav="saved" href="#saved"><span data-icon="star"></span><span data-en="My Stars">我的 Star</span><span id="saved-count" class="nav-count">0</span></a>
+      <a class="main-nav-link" data-main-nav="updates" href="#updates"><span data-icon="settings"></span><span data-en="Manage">管理后台</span><span id="update-indicator"></span></a>
+    </nav>
+    <details class="project-index" open><summary data-en="Find a project">快速查找项目</summary>
+      <label class="search-field" for="project-search"><input id="project-search" type="search" placeholder="搜索项目名称或用途" data-en-placeholder="Search by name or use" aria-label="搜索项目索引" data-en-aria-label="Search project index" autocomplete="off"></label>
+      <nav id="project-nav" class="project-nav" aria-label="项目索引" data-en-aria-label="Project index"></nav>
+      <p id="nav-empty" class="nav-empty" hidden data-en="No matches. Try another project name or use.">没有匹配的项目，试试项目名称或用途。</p>
+    </details>
+    <div class="sidebar-footer"><span id="visit-progress" data-en="Viewed 0 of 16">已浏览 0 / 16</span></div>
+  </aside>
+  <main id="main" class="main">
+    <header class="discovery-header">
+      <a class="theater-title" href="#discover" id="overview-button">GitSteam</a>
+      <div class="global-search" role="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg><input id="global-search" type="search" aria-keyshortcuts="Meta+k Control+k" placeholder="搜索项目、玩法或灵感" data-en-placeholder="Search projects or ideas" aria-label="搜索项目、玩法或灵感" data-en-aria-label="Search projects or ideas" maxlength="160" autocomplete="off"><kbd id="search-key" aria-hidden="true"></kbd><button id="global-search-clear" type="button" aria-label="清空项目搜索" data-en-aria-label="Clear search" hidden><span data-icon="close"></span></button></div>
+      <button class="shuffle" type="button" data-random aria-label="随便逛逛" data-en-aria-label="Surprise me"><span data-icon="shuffle"></span><span data-en="Surprise me">随便逛逛</span></button>
+      <label data-language></label>
+      <div class="account-links">
+        <button id="account-entry" type="button" aria-haspopup="dialog"><span data-icon="person"></span><span id="account-label" data-en="Sign in">登录</span></button>
+        <button id="register-entry" type="button" aria-haspopup="dialog" data-en="Sign up">注册</button>
+      </div>
+      <button id="menu-toggle" class="icon-button" type="button" aria-label="打开项目菜单" data-en-aria-label="Open project menu" title="更多 · 最近浏览与管理后台" data-en-title="More · Recent projects and management" aria-controls="sidebar" aria-haspopup="dialog" aria-expanded="false"><span data-icon="more"></span></button>
+    </header>
+    <div id="project-content" tabindex="-1"></div>
+    <footer class="site-footer"><span data-en="All media belongs to its creators. Original sources are linked.">官方媒体归原作者所有 · 保留项目原始来源</span><span id="catalog-summary" data-en="GitSteam · 16 projects">GitSteam · 当前 16 个收录项目</span></footer>
+  </main>
+  <div id="announcer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+  <div id="discovery-toast" class="discovery-toast" role="status" hidden></div>
+  <dialog id="account-dialog" aria-labelledby="account-title" aria-describedby="account-note">
+    <label data-language></label>
+    <button id="account-close" class="icon-button" type="button" aria-label="关闭账号窗口" data-en-aria-label="Close account dialog"><span data-icon="close"></span></button>
+    <h2 id="account-title" data-en="Sign in">登录</h2>
+    <p id="account-note"></p>
+    <form id="account-form" method="post" action="/api/account/login" novalidate>
+      <div id="account-name-row">
+        <label for="account-name" data-en="Username">用户名</label>
+        <input id="account-name" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required placeholder="输入用户名" data-en-placeholder="Enter your username">
+        <small id="account-name-rule" hidden data-en="Use 3–24 letters, Chinese characters, numbers, underscores or hyphens.">3–24 个汉字、字母、数字、下划线或短横线</small>
+      </div>
+      <div>
+        <label for="account-pass" id="account-pass-label" data-en="Password">密码</label>
+        <div class="pass-field">
+          <input type="password" id="account-pass" name="password" autocomplete="current-password" required placeholder="输入密码" data-en-placeholder="Enter your password">
+          <button type="button" data-show="account-pass" data-en="Show">显示</button>
+        </div>
+      </div>
+      <div id="account-new-row" hidden>
+        <label for="account-new" data-en="New password">新密码</label>
+        <div class="pass-field">
+          <input type="password" id="account-new" name="newPassword" autocomplete="new-password" required>
+          <button type="button" data-show="account-new" data-en="Show">显示</button>
+        </div>
+      </div>
+      <small id="account-rule" hidden data-en="Use at least 8 characters. Symbols are optional.">至少 8 个字符，不要求特殊符号。</small>
+      <div id="account-confirm-row" hidden>
+        <label for="account-confirm" data-en="Confirm password">确认密码</label>
+        <input type="password" id="account-confirm" autocomplete="new-password" required placeholder="再输入一次密码" data-en-placeholder="Enter your password again">
+      </div>
+    </form>
+    <p id="account-error" role="alert" hidden></p>
+    <button type="submit" id="account-submit" form="account-form" data-en="Sign in">登录</button>
+    <div id="github-options" hidden>
+      <button type="button" id="account-github"><span data-icon="github"></span><span id="github-label"></span></button>
+      <p id="github-note"></p>
+      <button type="button" id="github-unlink" hidden data-en="Disconnect">解除关联</button>
+    </div>
+    <button type="button" id="account-guest" hidden data-en="Keep browsing">先逛逛</button>
+    <button type="button" id="account-switch"></button>
+  </dialog>
+  <dialog id="lightbox" class="lightbox" aria-label="放大查看图片" data-en-aria-label="Enlarged image">
+    <div class="lightbox-toolbar"><p id="lightbox-title"></p><button id="lightbox-close" class="button button-dark" type="button" data-en="Close image">关闭图片</button></div>
+    <div id="lightbox-canvas"></div>
+    <a id="lightbox-original" class="lightbox-original" target="_blank" rel="noopener noreferrer" data-en="Open full image">打开原图</a>
+  </dialog>
+</body>
+</html>

@@ -1,0 +1,29 @@
+.work/
+node_modules/
+.DS_Store
+*.log
+.env
+.env.*
+!.env.example
+
+# Local database copies and SQLite sidecars (including files outside .work/).
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.sqlite3-*
+*.db
+*.db-*
+*.bak
+*.sqlite*.gz
+
+# Operator-only credentials and private keys.
+admin-credentials.json
+*.htpasswd
+*.key
+*.pem
+*.p12
+*.pfx
+
+__pycache__/
+*.py[cod]
+docs/design/screening-room-concept.png

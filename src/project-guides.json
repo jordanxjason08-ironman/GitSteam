@@ -1,0 +1,255 @@
+{
+  "reviewedAt": "2026-12-12",
+  "projects": {
+    "gh-repo-1491146784": {
+      "repository": "flowith-ai/vibe-puppet",
+      "readmeSha256": "502e7610636945104d73ec8618d5a3135037bcd120c879b18af2b8d42c2e7944",
+      "subtitle": "把一张角色立绘做成会说话的虚拟主播，还能用同一个角色做卡片、短片和表情包。",
+      "watch": "角色转头时，头发后面原本看不见的部分从哪来？vibe-puppet 会把原图拆成图层，补出被遮住的区域，再用代码分别控制眼睛、嘴和头发。配上声音，嘴形就能跟着语音变化。",
+      "steps": [
+        "看拆图演示，留意一张立绘如何分成 13 层，再合成一个能动的角色。",
+        "打开角色展厅，向下滚动，比较同一张脸在短片、全息卡和漫画里怎么动。"
+      ],
+      "learn": "先做好一套能反复调用的表情和动作。下次做贴纸或短片，只需换场景和时间安排，角色的长相也能保持一致。",
+      "entry": {
+        "url": "https://flowith-ai.github.io/vibe-puppet/",
+        "title": "看角色展厅"
+      }
+    },
+    "gh-repo-1163370881": {
+      "repository": "ayangabryl/asciify-engine",
+      "readmeSha256": "30c9fc56977c8bdaf7537f96a7664f04f0f9f990433b1ce841b53b4e1da49879",
+      "subtitle": "把照片和视频变成用字符拼出的画面，也能给按钮和页面背景加上字符动画。",
+      "watch": "Asciify 把画面排成一格格文字。字号越小，同一块区域能容纳的字符就越多，能表现的细节也越多。网页组件还会跟随页面配色，并尊重用户减少动画的设置。",
+      "steps": [
+        "在官网找到 Studio，选一张轮廓清楚的照片试做字符画。",
+        "比较不同字号下的效果，再看 Components 里保存按钮如何从加载切换到完成。"
+      ],
+      "learn": "把最有辨识度的动画留给状态变化。比如保存期间让字符流动，成功后停下来，用户不用再看额外的进度条。",
+      "entry": {
+        "url": "https://asciify.org",
+        "title": "打开 Asciify"
+      }
+    },
+    "gh-repo-258967860": {
+      "repository": "GraphiteEditor/Graphite",
+      "readmeSha256": "55e8532fe464ee611eb9803e3f80d87eb9a5dda532142efedac10f2bfcd51866",
+      "subtitle": "用图层和节点做二维设计。改一个参数，就能重新生成整幅图案。",
+      "watch": "Graphite 让你像用绘图软件一样摆放图形，同时用节点记录图形经过了哪些处理。比如先组合两个形状，再填入重复的圆点。之后改动形状，图案可以跟着更新。",
+      "steps": [
+        "从官网进入编辑器，画两个相交的形状，试着合并或相减。",
+        "在节点视图中找到输入图形，改变它的位置，观察最终轮廓如何变化。"
+      ],
+      "learn": "让简单工具和高级编辑共用同一份操作记录。新手先用熟悉的图层，想批量改图时再展开节点。当前版本仍处于早期测试阶段。",
+      "entry": {
+        "url": "https://graphite.art",
+        "title": "打开 Graphite"
+      }
+    },
+    "gh-repo-763195774": {
+      "repository": "litecanvas/game-engine",
+      "imageCorrections": {
+        "https://raw.githubusercontent.com/litecanvas/game-engine/main/The litecanvas color palette": {
+          "url": "https://raw.githubusercontent.com/litecanvas/game-engine/main/.github/_assets/palette.png",
+          "title": "Litecanvas 默认调色板的四种颜色"
+        }
+      },
+      "readmeSha256": "253a7da47a2fe449a91cdbed6a7ed00e00fb4eab22fb5b040cf245077b91454f",
+      "subtitle": "在浏览器里用几行 JavaScript 画出会动的场景，适合快速试做小游戏和交互动画。",
+      "watch": "Litecanvas 管理画布和每一帧的更新。你只要告诉它开始时物体在哪儿、时间往前走时位置怎么变、画面上要画什么，就能看到运动效果。",
+      "steps": [
+        "打开在线编辑器，在 init 里设置小球的位置，在 draw 里画出小球。",
+        "在 update 里让小球随时间移动。改一改速度，再试试让它在边缘折返。"
+      ],
+      "learn": "把初始状态、运动规则和绘制分开。这样，同一套运动规则既能画成小球，也能换成角色或粒子。",
+      "entry": {
+        "url": "https://litecanvas.github.io",
+        "title": "打开在线编辑器"
+      }
+    },
+    "gh-repo-1116340113": {
+      "repository": "TrussC-org/TrussC",
+      "readmeSha256": "fa8bc1a1e95d4ec018b27198cdeb439a3cb4bcd0c12180354d9ad63b4c26ac6f",
+      "subtitle": "用 C++ 写交互图形和动画，同一个创意可以在电脑、手机或网页上运行。",
+      "watch": "TrussC 把建工程、编译和运行集中在一个工具里。做互动装置时，你可以先在电脑上调好画面，再选择要展示的平台。它还支持让兼容的 AI 工具观察和操作运行中的应用。",
+      "steps": [
+        "准备 C++20 开发环境，用项目提供的对应系统构建工具生成 trusscli。",
+        "在 TrussC Hub 点 New project，选择名称和文件夹，再点 RUN 运行第一个窗口。"
+      ],
+      "learn": "把第一次能看见结果的操作做短。图形界面负责新建和运行，熟悉流程后还可以用同一套命令行工具做自动化。"
+    },
+    "gh-repo-1325479147": {
+      "repository": "n1m21n/Infinite",
+      "readmeSha256": "cdfdb5e9b3a9c25769f29e7bb457e4b50eb9eb9eb2cf0f4f11b6c7fc7d7ff054",
+      "subtitle": "把声音、图像和三维效果连在同一张画布上，做出跟着音乐变化的现场视觉。",
+      "watch": "在 Infinite 里，一个方块可以是合成器、一段视频或一个特效。把声音的强弱连到画面参数上，就能让音乐控制画面的变化。调好的效果还能交给旋钮或 MIDI 设备现场控制。",
+      "steps": [
+        "安装桌面版，在 Starters 中打开音乐驱动画面的入门示例。",
+        "沿连线找到声音影响画面的位置，改变调制幅度，听同一段音乐时对比画面的变化。"
+      ],
+      "learn": "一个示例只教一种连接。把解释放在节点旁边，让人一边听、一边调，马上就能知道是哪根线在起作用。",
+      "entry": {
+        "url": "https://infinitedevices.org",
+        "title": "查看桌面版"
+      }
+    },
+    "gh-repo-86194218": {
+      "repository": "noisefactorllc/noisemaker",
+      "readmeSha256": "b6e8810117f88b7c3d381d3018abb712f6a19d2fdf431573aa68780e36bba35a",
+      "subtitle": "把噪声、粒子、滤镜等视觉效果串起来，实时生成动态图案。",
+      "watch": "Noisemaker 提供一百多种可组合的着色器效果。你可以先生成一张纹理，再对它做变形和混合。引擎会把这串操作交给显卡，适合做动态背景、视觉装置和特效编辑器。",
+      "steps": [
+        "打开着色器演示，先挑一个生成纹理的效果，看清原始图案。",
+        "在自己的效果链里接上滤镜或混合器，对比处理前后的纹理和颜色。"
+      ],
+      "learn": "把每个特效设计成既能单独预览，又能接收上一步结果的模块。用户只学会几个模块，也能组合出许多画面。",
+      "entry": {
+        "url": "https://noisemaker.graphics/demo/shaders/",
+        "title": "看着色器演示"
+      }
+    },
+    "gh-repo-451809672": {
+      "repository": "igr/gart",
+      "readmeSha256": "850a84c8943b2d2dc55386bf8d0e27f1edf8b12bf82eabedd0e9d349927a90fb",
+      "subtitle": "用 Kotlin 设定形状、配色和运动规律，批量生成静态海报或短片。",
+      "watch": "gȧrt 把绘图、调色板、物理模拟和视频编码放在同一套创作工具里。你可以用一段程序画出系列作品，也可以让参数随时间变化，把每一帧连成动画。",
+      "steps": [
+        "在本地 Kotlin 环境中从 Example 目录挑一个小作品，先运行原版。",
+        "打开热重载，换一组颜色或修改绘制参数。保存后在同一个窗口比较效果。"
+      ],
+      "learn": "给调色和构图分别留出参数。用同一构图快速试几种配色，挑出满意的一组后，再让它动起来。"
+    },
+    "gh-repo-1188214809": {
+      "repository": "MrityunjayBhardwaj/Stave",
+      "readmeSha256": "be9e83f8b06e3a12e03efc53299237dcb0117e6e32f8c65be5261984ec1d12e0",
+      "subtitle": "用代码写节拍，再用时间线、鼓点网格和混音台把它编成一首歌。",
+      "watch": "Stave 把 Strudel 音乐代码和可视化编曲界面连在一起。你在网格上加一个鼓点，代码也会跟着改。时间线能看出哪一段是主歌、哪一段进入副歌，还能做跟着节拍变化的画面。",
+      "steps": [
+        "打开网页版，选 Full Song，按 Play 播放内置的 48 小节乐曲。",
+        "在 Pattern 里加一个鼓点，对照代码听差别。再到 Timeline 看段落，在 Mixer 调整各轨音量。"
+      ],
+      "learn": "把两种编辑方式放在一起。会编程的人可以直接写，初学者可以先点网格，再从自动改写的代码里学会表达节奏。",
+      "entry": {
+        "url": "https://stave.live",
+        "title": "打开在线编曲台"
+      }
+    },
+    "gh-repo-1226875602": {
+      "repository": "drobins25/craft",
+      "readmeSha256": "9f2605af05e4129b81c1aca7e9298e459dd499f0506f0ab77b5da3dee1b1125f",
+      "subtitle": "在运行中的网页上圈出想改的地方，让 Claude Code 根据批注预览修改。",
+      "watch": "Craft 是 Claude Code 插件。它会先问清产品需求、读取项目，再给出方案。调整界面时可以把意见钉在具体元素上。你先看效果，确认后再让它改项目文件。",
+      "steps": [
+        "安装插件，在项目中开启新的 Claude Code 会话，用 /craft 说明想做的功能。",
+        "网页跑起来后，用 /craft:annotate 在页面上标出要改的位置，写下要求，确认预览再应用。"
+      ],
+      "learn": "把反馈和具体元素绑定，同时保留改动前的版本。讨论按钮大小或间距时，双方都能看见改的是哪一处。",
+      "entry": {
+        "url": "https://darinbuilds.com/craft",
+        "title": "了解 Craft"
+      }
+    },
+    "gh-repo-887923487": {
+      "repository": "dy/jz",
+      "readmeSha256": "1aa2daa728e837942c10a5ce827b74cd9002a1a7eec286b2fb1ffcbf6d96f433",
+      "subtitle": "把一段计算密集的 JavaScript 编译成 WebAssembly，供原来的程序调用。",
+      "watch": "jz 适合处理音频采样、图像像素或大量数学运算。网页界面仍用 JavaScript 编写，只把反复计算的函数交给它。频繁传递很小的数据也有开销，实际是否更快要用自己的数据测。",
+      "steps": [
+        "打开在线试验台，先试一个导出的平方函数，传入 7，检查结果是否为 49。",
+        "再换成你自己的批量计算，对比编译前后的输出和执行时间。"
+      ],
+      "learn": "给编译工具配一个能立即核对结果的小实验。先让用户确认运算正确，再用接近真实任务的数据比较速度。",
+      "entry": {
+        "url": "https://jz.js.org/repl/",
+        "title": "打开在线试验台"
+      }
+    },
+    "gh-repo-122222767": {
+      "repository": "openrndr/openrndr",
+      "readmeSha256": "07a0284bc2063c8e1553e69c317e5597c89e23a6d284f27e279f83068623c070",
+      "subtitle": "用 Kotlin 写能实时响应操作的图形程序，适合做互动装置和生成艺术。",
+      "watch": "OPENRNDR 提供窗口、图形绘制、颜色和动画等模块。比如你可以让鼠标位置决定圆的大小，让时间决定颜色，最后把作品作为独立的图形应用运行。",
+      "steps": [
+        "从 OPENRNDR 项目模板开始，准备 Kotlin 开发环境，运行一个绘图示例。",
+        "先改形状和颜色，再把一个固定数值换成鼠标坐标，看看图形怎样响应移动。"
+      ],
+      "learn": "先把一张静态作品写成几个可调参数，再逐个连接时间、鼠标等输入。这样能很快找出最有表现力的交互。",
+      "entry": {
+        "url": "https://openrndr.org/",
+        "title": "查看 OPENRNDR"
+      }
+    },
+    "gh-repo-361553015": {
+      "repository": "spearwolf/twopoint5d",
+      "readmeSha256": "2c004431d66b2d968eab7ab5f5c6871a393b4f626d4fed2020d5edef4c9d48c6",
+      "subtitle": "把二维贴图放进三维空间，用前后景视差做出有纵深的像素场景。",
+      "watch": "twopoint5d 在 three.js 上批量绘制平面图像。人物仍可以用逐帧贴图走路，背景则分布在不同深度。镜头移动时，近景移动得更快，就有了立体感。",
+      "steps": [
+        "在网页工程中准备版本兼容的 three.js 和 twopoint5d 及其配套依赖。",
+        "把人物和两层背景放在不同深度，横向移动镜头，再改变前后景的间距。"
+      ],
+      "learn": "先靠层次和镜头制造空间感。人物只需几张不同姿势的贴图，就能在有纵深的环境里表演。"
+    },
+    "gh-repo-1122612880": {
+      "repository": "blit386/blit386",
+      "readmeSha256": "80cd64ceb8ae5a99591f83acc3c08076e7777d2d1139207c6c0f13e482293622",
+      "subtitle": "用一张调色板控制整个像素游戏的颜色，几次换色就能做出昼夜和流水效果。",
+      "watch": "BLIT386 画图时给像素记下颜色编号。把某个编号从亮蓝改成深蓝，所有引用它的像素都会一起变色。浏览器支持时使用 WebGPU，也可以自动回退到 Canvas 2D。",
+      "steps": [
+        "打开演示集，先观察水面或天空的颜色变化。",
+        "在示例项目里找到对应的调色板，改动一个颜色编号的值，再试着轮换几种颜色。"
+      ],
+      "learn": "把颜色的用途和颜色值分开。除了游戏，同一做法也能让一整套图标或插画跟随主题切换。",
+      "entry": {
+        "url": "https://demos.blit386.dev",
+        "title": "看游戏演示"
+      }
+    },
+    "gh-repo-510787453": {
+      "repository": "pthom/imgui_bundle",
+      "readmeSha256": "bd43106f2d3f9b9359c6a2b1dbdf9dc757399dab266b0a1f440153611bb74c7d",
+      "subtitle": "用 Python 或 C++ 把计算过程做成交互工具，让用户拖动滑块就能看见结果。",
+      "watch": "Dear ImGui Bundle 把界面控件、绘图、图像检查和节点编辑器放到一起。比如把一个公式的参数接到滑块上，旁边就能实时画出曲线。部分 Python 示例直接在浏览器里运行。",
+      "steps": [
+        "打开 Playground，选一个现成的 Python 示例，先运行看看界面。",
+        "改一个滑块的取值范围或绘图公式，再运行并拖动滑块，对比图形的变化。"
+      ],
+      "learn": "把控制参数和结果放在同一屏。讲解复杂公式时，让读者自己找到曲线突然变化的那个数值。",
+      "entry": {
+        "url": "https://imgui-bundle.pages.dev/playground/",
+        "title": "打开在线实验室"
+      }
+    },
+    "gh-repo-1477426819": {
+      "repository": "brainfish-ai/motion",
+      "readmeSha256": "172ca5391cdd4c0f009ba343dc6f7951f65a0aa4776edd15e72ea6d3aad4475c",
+      "subtitle": "让 AI 助手用 TypeScript 描述三维场景，再交给引擎生成可交互的画面。",
+      "watch": "Motion SDK 负责相机、灯光、物体和物理效果的渲染。开发者或 AI 助手用结构化的场景描述定义摆放方式，类型检查和校验器能指出有问题的字段，方便逐项修改。",
+      "steps": [
+        "打开官方演示集，选 Paper valley，看四张平面图层如何随着镜头移动产生远近感。",
+        "再打开 Relit room，看同一张房间图在光源变化时，明暗和空间感如何改变。"
+      ],
+      "learn": "把镜头、光照和物体拆成可以单独修改的参数。让 AI 只改一盏灯的位置，其他部分保持原样，修改结果就容易比较。",
+      "entry": {
+        "url": "https://motionsdk.dev/demos",
+        "title": "看三维演示"
+      }
+    },
+    "gh-repo-1422602820": {
+      "repository": "StopBanning/toaster",
+      "readmeSha256": "725b5203a33226bcfc7c805376afaef8b0fa8c4b5cc29e6caf1224ee1ba00dec",
+      "subtitle": "播放一首歌，Toaster 会把听到的鼓点、贝斯和和弦写成可以播放和修改的代码。",
+      "watch": "适合想拆解一首歌节奏的人。它用音频信号分析识别拍子，每听出一个声部，就写下一行 Strudel 音乐代码。对应的声音响起时，这行代码会亮起来。生成的是近似编曲，细节可能和原曲不同。",
+      "steps": [
+        "打开网页版，点「hear it on a demo song」播放示例曲。不用注册，也不用开麦克风。",
+        "按 S 换成自己的音频文件或浏览器标签页的声音。按 V 可以切换随节奏变化的画面。",
+        "点「play code」在 Strudel 编辑器里试听生成的版本，改一行鼓点，听听和原曲差在哪。"
+      ],
+      "learn": "让人先听到结果，再看懂代码。把正在播放的声音和对应代码同步高亮，同样的设计也适合教人剪视频、做动画。",
+      "entry": {
+        "url": "https://toaster.locust.lol",
+        "title": "打开网页版"
+      }
+    }
+  }
+}

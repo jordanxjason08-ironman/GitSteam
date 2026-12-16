@@ -1,0 +1,74 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+
+const read = file => readFileSync(new URL('../dist/' + file,import.meta.url),'utf8');
+const source = read('i18n.js');
+function page({region, browser='zh-CN', stored, query='', denied=false}={}) {
+  const location = new URL('https://gitsteam.51winwin.com/' + query + '#search');
+  const root = {dataset:{region}};
+  const select = new EventTarget();
+  select.append = select.setAttribute = () => {};
+  const current = {setAttribute(){}};
+  const label = {append(){}};
+  const document = {
+    documentElement:root,
+    createElement: tag => tag === 'select' ? select : current,
+    querySelectorAll: q => q === '[data-language]' ? [label] : [],
+    getElementById: id => id === 'global-search' ? {value:'桌宠'} : null
+  };
+  const saved = new Map([['gitsteam-language',stored]]);
+  const check = () => { if (denied) throw Error('Storage disabled'); };
+  const localStorage = {
+    getItem(key){check();return saved.get(key);},
+    setItem(key,value){check();saved.set(key,value);},
+    removeItem(key){check();saved.delete(key);}
+  };
+  const history = {replaceState(state,_,href){this.state=state;location.href=href;}};
+  let reloaded = false;
+  location.reload = () => {reloaded=true;};
+  const window = {ATLAS_ACCOUNT:{dialogMode:'register'}};
+  const ctx = vm.createContext({document,window,URL,location,navigator:{language:browser},history,localStorage,Option:class{}});
+  vm.runInContext(source,ctx);
+  return {language:root.lang,choice:select.value,ctx,change(value){
+    select.value=value;
+    select.dispatchEvent(new Event('change'));
+    assert.equal(reloaded,true);
+    assert.equal(history.state.gitsteamLanguage.query,'桌宠');
+    assert.equal(history.state.gitsteamLanguage.dialog,'register');
+    return [saved.get('gitsteam-language'),location.search,location.hash];
+  }};
+}
+
+test('public region overrides browser locale, private addresses use browser locale',()=>{
+  assert.equal(page({region:'zh',browser:'en-US'}).language,'zh-CN');
+  assert.equal(page({region:'en'}).language,'en');
+  assert.equal(page({region:'auto',browser:'zh-HK'}).language,'zh-CN');
+  assert.equal(page({region:'auto',browser:'de-DE'}).language,'en');
+  assert.equal(page({region:'other',browser:''}).language,'zh-CN');
+});
+test('explicit links are temporary, saved choice wins over region, auto clears it',()=>{
+  assert.equal(page({region:'zh',stored:'en'}).language,'en');
+  assert.equal(page({region:'en',stored:'zh',query:'?lang=en'}).language,'en');
+  assert.equal(page({region:'zh',stored:'en',query:'?lang=auto'}).language,'zh-CN');
+  assert.equal(page({region:'zh',stored:'fr',query:'?lang=unknown'}).choice,'auto');
+  assert.deepEqual(page({query:'?lang=zh&ref=home'}).change('en'), ['en','?ref=home','#search']);
+  assert.deepEqual(page({region:'zh',stored:'en'}).change('auto'), [undefined,'','#search']);
+  assert.deepEqual(page({region:'en',denied:true}).change('zh'), [undefined,'?lang=zh','#search']);
+});
+test('English discovery renders the offline seed, charts, topics and guest pages and keeps Chinese search',()=>{
+  const {ctx} = page({region:'en'});
+  const {document,window} = ctx;
+  document.body = {classList:{remove(){}}};
+  document.querySelector = () => null;
+  window.ATLAS_CATALOG = {state:{ready:true}};
+  for (const file of ['projects.js','repository-snapshot.js','project-en.js','search.js','discovery.js']) vm.runInContext(read(file),ctx);
+  assert.ok(window.ATLAS_SEARCH.search(window.ATLAS_PROJECTS,'桌宠').some(p=>p.id==='kurocat'));
+  const node={querySelector:()=>null};
+  for (const route of ['discover','all','topics','topic/learning','latest','charts','charts/hot','charts/new','saved','search']){
+    window.ATLAS_DISCOVERY.render(node,route);
+    assert.ok(node.innerHTML.length>30,route);
+    assert.doesNotMatch(node.innerHTML,/\p{Script=Han}|undefined/u,route);
+  }
+});
