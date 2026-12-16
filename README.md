@@ -2,9 +2,15 @@
 
 [访问 GitSteam](https://gitsteam.51winwin.com/) · **简体中文** · [English README](README.en.md)
 
-GitSteam 是给独立开发者和创作者的 GitHub 项目放映厅。先看一段演示，再读上手指南。遇到喜欢的项目，可以点 Star 留着以后看，或直接下载作者发布的版本。
+**像逛 Steam 一样逛 GitHub。**
 
-[Explore GitSteam in English](https://gitsteam.51winwin.com/?lang=en) to discover GitHub projects through their creators’ demos. Read a quick guide, save a project for later, or download a release directly from GitHub.
+逛 Steam 的乐趣在于，打开商店时还不知道想玩什么，看完几段预告片，愿望单里却多了好几款游戏。
+
+在 GitSteam，搜索框也可以一直空着。你可能只是点开 [KuroCat](https://gitsteam.51winwin.com/?lang=zh#kurocat)，想看看桌面上的小黑猫怎么钓鱼。逛着逛着，又发现 [Toaster](https://gitsteam.51winwin.com/?lang=zh#gh-repo-1422602820) 能把一首歌的鼓点写成可以修改的代码。
+
+从首页轮播到新作榜，先看演示，再决定想不想试。给感兴趣的项目点颗星，**「我的 Star」就是你的项目愿望单**。
+
+[Browse GitHub like you browse Steam.](https://gitsteam.51winwin.com/?lang=en) Watch demos, explore the charts, and star projects you want to try.
 
 ## 从演示发现项目
 

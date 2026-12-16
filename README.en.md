@@ -2,7 +2,13 @@
 
 [Visit GitSteam in English](https://gitsteam.51winwin.com/?lang=en) · [简体中文 README](README.md) · **English**
 
-GitSteam helps independent developers and creators find GitHub projects by watching what they do. Preview an animation, explore a creative coding tool, or see a desktop companion in action. Each project brings the author's demos, a practical guide, and links to the source together in one place.
+**Browse GitHub like you browse Steam.**
+
+Half the fun of browsing Steam is opening the store with no idea what to play and leaving with three new games on your wishlist.
+
+On GitSteam, you can leave the search box empty, too. You might stop to watch a tiny desktop cat go fishing in [KuroCat](https://gitsteam.51winwin.com/?lang=en#kurocat) and end up rewriting the drum beat of a favorite song in [Toaster](https://gitsteam.51winwin.com/?lang=en#gh-repo-1422602820).
+
+Browse the featured demos or check the newest projects on the charts. Star anything you want to try, and **My Stars becomes your project wishlist**.
 
 ## Explore the site
 
