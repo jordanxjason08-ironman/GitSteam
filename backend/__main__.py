@@ -14,7 +14,7 @@ def main():
     parser.add_argument("--host", default="127.0.0.1", choices=("127.0.0.1", "localhost", "::1"))
     parser.add_argument("--port", type=int, default=4183)
     parser.add_argument("--production", action="store_true",
-                        help="仅提供 API，管理请求还需通过本站反向代理的凭据校验")
+                        help="仅提供公开内容页与 API，管理请求还需通过本站反向代理的凭据校验")
     args = parser.parse_args()
     config = Config.load()
     config.database_path.parent.mkdir(parents=True, exist_ok=True)

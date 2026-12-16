@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+type: software
+title: GitSteam
+message: "Use this citation for GitSteam. Cite the original creators for projects and media in the catalog."
+authors:
+  - name: "jordanxjason08-ironman"
+repository-code: "https://github.com/jordanxjason08-ironman/GitSteam"
+url: "https://gitsteam.51winwin.com/"
+abstract: >-
+  GitSteam is a Chinese and English directory for discovering creative GitHub
+  projects through demos, practical guides, and charts. Project pages link to
+  the original repositories, media sources, and available GitHub releases.
+keywords:
+  - GitHub project discovery
+  - creative coding
+  - generative art
+  - project demos
+  - bilingual search

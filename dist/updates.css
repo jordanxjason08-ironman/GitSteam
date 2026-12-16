@@ -10,3 +10,72 @@
 html[data-variant="gallery"] .updates-message.is-error{background:#382522;color:#ffcebd;border-color:#694338}html[data-variant="gallery"] .updates-message.is-success{background:var(--accent-soft);color:var(--accent-strong);border-color:#795449}
 @media(max-width:1100px){.update-form-grid{grid-template-columns:1fr}.candidate-card{grid-template-columns:130px minmax(0,1fr)}}
 @media(max-width:760px){.header-update{display:none}.update-panel{padding:21px 19px}.update-schedule{grid-template-columns:1fr;gap:21px}.job-summary{align-items:flex-start;flex-wrap:wrap;gap:15px}.job-summary>.button{width:100%}.update-form-grid{gap:17px}.candidate-card{grid-template-columns:76px minmax(0,1fr);gap:13px;padding:21px 0}.candidate-visual{aspect-ratio:1}.candidate-title{gap:9px;align-items:flex-start}.candidate-title h3{font-size:16px}.candidate-score{font-size:13px}.candidate-actions{gap:9px}.candidate-actions>a{width:100%;margin-right:0;min-height:34px}.candidate-reasons{font-size:12px;padding-left:15px}.candidate-content>p{font-size:13px}.candidate-actions .button{padding-left:10px;padding-right:10px;font-size:12px}.settings-number-row{gap:10px}.update-counts{gap:12px 18px}.candidate-section .section-heading{align-items:flex-start}.candidate-section .section-heading p{max-width:260px}}
+
+/* The first panel shares the existing management page and its responsive gutters. */
+#site-traffic{margin-bottom:22px;font-variant-numeric:tabular-nums}
+.traffic-head,.traffic-controls{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.traffic-head{justify-content:space-between;gap:10px}
+.traffic-head h2{margin:0}
+.traffic-controls button{color:var(--muted);font:inherit;font-size:14px;background:transparent;border:0;border-radius:8px;min-height:42px;padding:6px 13px;cursor:pointer}
+.traffic-controls button:hover{background:var(--line);color:var(--text)}
+.traffic-controls button[aria-pressed=true]{color:var(--accent-strong);background:var(--accent-soft);font-weight:650}
+.traffic-controls [data-refresh]{color:var(--primary);margin-left:6px}
+.traffic-controls button:disabled{opacity:.55;cursor:wait}
+.traffic-controls button:active{transform:translateY(1px)}
+.traffic-status,.traffic-note,#site-traffic details{font-size:13px;color:var(--muted);line-height:1.6}
+.traffic-status{margin-top:4px}
+.traffic-totals{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:15px 10px;margin:22px 0 9px}
+.traffic-totals dt{font-size:14px;color:var(--muted)}
+.traffic-totals dd{margin:3px 0 0;font-size:1.65rem;font-weight:650;line-height:1.28;overflow-wrap:anywhere}
+.traffic-totals div:nth-child(-n+2) dd{color:var(--primary)}
+#site-traffic .traffic-caption{font-size:13px;line-height:1.65;margin:10px 0 18px}
+.traffic-breakdown{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 40px;border-top:1px solid var(--line);padding:18px 0 20px}
+.traffic-breakdown h3{margin:0 0 6px;font-weight:600;font-size:16px}
+.traffic-scroll{max-height:274px;overflow:auto;scrollbar-width:thin}
+.traffic-breakdown table{border-spacing:0;width:100%;font-size:14px;white-space:nowrap;color:var(--text)}
+.traffic-breakdown th,.traffic-breakdown td{text-align:right;padding:5px 4px;font-weight:500}
+.traffic-breakdown th:first-child{text-align:left;padding-left:0}
+.traffic-breakdown thead th{font-size:13px;position:sticky;top:0;background:var(--side);color:var(--muted);z-index:1}
+.traffic-breakdown tbody tr:hover{background:var(--panel)}
+.traffic-breakdown meter{vertical-align:middle;margin-right:10px;width:min(6vw,85px);height:10px;appearance:none;background:transparent}
+.traffic-breakdown meter::-webkit-meter-bar{border:0;border-radius:3px;background:var(--line)}
+.traffic-breakdown meter::-webkit-meter-optimum-value{background:var(--primary);border-radius:3px}
+.traffic-breakdown meter::-moz-meter-bar{background:var(--primary);border-radius:3px}
+.traffic-note{border-top:1px solid var(--line);padding-top:14px}
+#site-traffic summary{color:var(--accent-strong);cursor:pointer;width:fit-content;padding:8px 0}
+#site-traffic details p{font-size:13px;max-width:74ch;margin:0}
+#site-traffic :focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.public-page{padding:28px 0;max-width:72ch;line-height:1.75;overflow-wrap:anywhere}
+.public-page a,.site-footer a{color:var(--accent-strong);text-underline-offset:3px}
+.public-page h1,.public-page h2{margin:24px 0 10px}
+.public-page li{margin:10px 0}
+@media(max-width:1000px){
+  .traffic-totals{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .traffic-breakdown{gap:18px}
+  .traffic-breakdown meter{width:32px}
+}
+@media(max-width:850px){
+  .traffic-breakdown{grid-template-columns:minmax(0,1fr)}
+  .traffic-breakdown meter{width:16vw}
+}
+@media(max-width:560px){
+  #site-traffic{padding:17px 14px 10px}
+  .traffic-controls{width:100%;gap:1px;justify-content:space-between}
+  .traffic-controls button{min-height:44px;padding:4px 7px;font-size:13px}
+  .traffic-controls [data-refresh]{margin:0}
+  .traffic-totals{margin-top:18px;gap:15px 5px}
+  .traffic-totals dt,.traffic-breakdown table{font-size:13px}
+  .traffic-totals dd{font-size:1.35rem}
+  .traffic-breakdown meter{width:10vw;margin-right:6px}
+  .traffic-breakdown th,.traffic-breakdown td{padding:6px 3px}
+  .traffic-breakdown thead th{font-size:12px}
+}
+@media(max-width:410px){
+  .traffic-breakdown meter{display:none}
+  :lang(en) .traffic-totals{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:355px){
+  .traffic-controls button{padding-inline:4px}
+  .traffic-breakdown table{white-space:normal;font-size:12px}
+  .traffic-breakdown th,.traffic-breakdown td{padding-inline:2px}
+}

@@ -69,7 +69,7 @@
   }
   function renderNavigation() {
     navLinks.clear();
-    nav.innerHTML = projects.map((p, i) => `<a class="nav-item" href="#${esc(p.id)}" data-project="${esc(p.id)}" data-search="${esc(`${p.name} ${p.subtitle} ${p.tags.join(' ')}`.toLowerCase())}"><span class="nav-index">${String(i+1).padStart(2,'0')}</span><span>${esc(p.name)}</span><span class="nav-visit" aria-label="${t('已浏览','Viewed')}" ${visited.has(p.id)?'':'hidden'}></span></a>`).join('');
+    nav.innerHTML = projects.map((p, i) => `<a class="nav-item" href="${esc(window.ATLAS_I18N?.projectLink?.(p.id) || '#'+p.id)}" data-project="${esc(p.id)}" data-search="${esc(`${p.name} ${p.subtitle} ${p.tags.join(' ')}`.toLowerCase())}"><span class="nav-index">${String(i+1).padStart(2,'0')}</span><span>${esc(p.name)}</span><span class="nav-visit" aria-label="${t('已浏览','Viewed')}" ${visited.has(p.id)?'':'hidden'}></span></a>`).join('');
     nav.querySelectorAll('[data-project]').forEach(link => navLinks.set(link.dataset.project, link));
     filterNavigation();
     $('#visit-progress').textContent = `${t('已浏览','Viewed')} ${projects.filter(p => visited.has(p.id)).length} / ${projects.length}`;
@@ -445,6 +445,7 @@
   function isDiscoveryRoute(id) {
     return !id || ['discover','all','charts','latest','topics','saved','history','search','updates'].includes(id) || id.startsWith('charts/') || id.startsWith('topic/');
   }
+  const publicGuide = main.querySelector('.public-page');
   function pendingProject() {
     stopMedia();state.project=null;state.current=null;updateNavigation(null);
     document.body.classList.remove('is-project','is-discover');
@@ -452,21 +453,40 @@
     state.pendingProjectRoute=waiting;
     const title=waiting?t('正在读取项目资料','Loading project details'):error?t('暂时无法读取这个项目','Couldn’t load this project'):t('还没有收录这个项目','Project not in the catalog');
     document.title=title+' · GitSteam';
+    if (publicGuide && direct?.[1] === currentRoute() && waiting) {
+      main.replaceChildren(publicGuide);
+      document.title = pageTitle;
+      announce(title);
+      return;
+    }
     main.innerHTML='<section class="discovery-empty" '+(waiting?'aria-busy="true"':'')+'><h1>'+title+'</h1><p>'+
       (waiting?t('正在读取最新目录，项目地址已保留。','Loading the latest catalog. Your project link will stay open.'):error?esc(error.message)+requestId(error):t('请检查项目地址，或从已收录项目中继续浏览。','Check the project link or browse the catalog.'))+
       '</p>'+(!waiting?'<button class="button" type="button" data-catalog-retry>' + t('重新读取目录','Reload catalog') + '</button> ':'')+
       '<a class="button" href="#all">' + t('浏览已收录项目','Browse projects') + '</a></section>';
+    if (publicGuide && direct?.[1] === currentRoute() && (waiting || error)) {
+      main.append(publicGuide);
+      document.title = pageTitle;
+    }
     announce(title);
+  }
+  const direct = location.pathname?.match(/^\/(?:zh|en)\/(?:projects\/([\w-]+)|(charts|latest|topics|topic\/[\w-]+))$/);
+  const landing = direct?.[1] || direct?.[2] || 'discover';
+  const pageTitle = document.querySelector('link[rel="canonical"]') && document.title;
+  const currentRoute = () => location.hash.slice(1) || landing;
+  function restoreTitle(id) {
+    if (pageTitle && id === landing && !state.pendingProjectRoute) document.title = pageTitle;
   }
   function route() {
     $('#download-dialog[open]')?.close();
-    const raw=location.hash.slice(1);let id;
+    const raw=currentRoute();let id;
     try{id=decodeURIComponent(raw);}catch{id='kurocat';}
     const discoveryRoute = isDiscoveryRoute(id);
     state.pendingProjectRoute=false;
     document.body.classList.toggle('is-discover',!id||id==='discover');
     if(discoveryRoute && window.ATLAS_DISCOVERY){stopMedia();state.project=null;state.current=null;updateNavigation(null);window.ATLAS_DISCOVERY.render(main,id||'discover');announce(t('已打开灵感发现页面。','Discovery page open.'));}
     else if(id==='all')overview();else if(projects.some(p=>p.id===id))renderProject(id);else pendingProject();
+    if (id !== 'updates') window.ATLAS_TRAFFIC?.page(id, !!state.project);
+    if (discoveryRoute || state.project) restoreTitle(id);
     showPageTop();
   }
   main.addEventListener('click',event=>{
@@ -507,7 +527,7 @@
     if(event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
     const link=event.target.closest('a');
     // A repeated fragment has no hashchange. Do not remount a form or restart media.
-    if(!link || (link.href!==location.href && (location.hash || link.getAttribute('href')!=='#discover')))return;
+    if(!link || (link.href!==location.href && (currentRoute()!=='discover' || link.getAttribute('href')!=='#discover')))return;
     event.preventDefault();
     const title=!state.menu && scrollY===0 && main.querySelector('h1')?.textContent;
     showPageTop();
@@ -534,12 +554,24 @@
     if(state.pendingProjectRoute){route();return;}
     if(state.project){updateNavigation(state.project.id);return;}
     if(location.hash==='#updates')return;
-    const name=location.hash.slice(1)||'discover';
+    const name=currentRoute();
     if(!isDiscoveryRoute(name)){route();return;}
     window.ATLAS_DISCOVERY.render(main,name);
+    restoreTitle(name);
     window.scrollTo({top:y,behavior:'instant'});
   });
   window.addEventListener('atlas:catalog-ready',()=>{if(state.pendingProjectRoute)route();});
+  // Keep legacy fragments and an offline fallback when a live page cannot be loaded.
+  document.addEventListener('click', event => {
+    if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const link=event.target.closest('a');
+    if (!link || link.origin !== location.origin || link.target || link.hash) return;
+    const match=link.pathname.match(/^\/(?:zh|en)\/(?:projects\/([\w-]+)|(charts|latest|topics|topic\/[\w-]+))?$/);
+    if (match && (window.ATLAS_CATALOG?.state.catalogError || navigator.onLine === false)) {
+      event.preventDefault();
+      location.hash=match[1] || match[2] || 'discover';
+    }
+  });
   window.addEventListener('hashchange',route);
   if(!projects.length){
     main.innerHTML = `<section class="error-screen"><h1>${t('项目资料暂未加载','Project details unavailable')}</h1><p>${t('请刷新页面重新读取项目资料，若仍未恢复，请稍后再试。','Refresh the page to load project details. If they still don’t appear, try again later.')}</p><button class="button" type="button">${t('刷新页面','Refresh page')}</button></section>`;

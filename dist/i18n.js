@@ -8,14 +8,23 @@
   const regional = valid(root.dataset.region) ? root.dataset.region :
     (!navigator.language || /^zh(?:-|$)/i.test(navigator.language) ? 'zh' : 'en');
   const url = new URL(location.href);
-  const link = url.searchParams.get('lang');
+  const pathLang = url.pathname.match(/^\/(zh|en)\//)?.[1];
+  const link = pathLang || url.searchParams.get('lang');
   let preference;
   try { preference = localStorage.getItem(key); } catch {}
   const choice = valid(link) || link === 'auto' ? link : valid(preference) ? preference : 'auto';
   const lang = choice === 'auto' ? regional : choice;
   const t = (zh, en) => lang === 'en' ? en : zh;
   root.lang = t('zh-CN', 'en');
-  window.ATLAS_I18N = {lang, t};
+  const web = ['http:', 'https:'].includes(url.protocol) && url.pathname !== '/manage';
+  const sectionLink = section => web ? '/' + lang + '/' + (section === 'discover' ? '' : section) : '#' + section;
+  const projectLink = id => (web ? '/' + lang + '/projects/' : '#') + encodeURIComponent(id);
+  window.ATLAS_I18N = {lang, t, projectLink, sectionLink};
+  if (web) {
+    for (const anchor of document.querySelectorAll('a[href="#charts"],a[href="#discover"],a[href="#latest"],a[href="#topics"]')) {
+      anchor.href = sectionLink(anchor.hash.slice(1));
+    }
+  }
 
   // Only translate the static shell. Project data and generated UI use their
   // own renderers, so a project name or a visitor's input is never replaced.
@@ -49,6 +58,13 @@
     // transfer account fields or replay a pending Star, login or other write.
     const next = new URL(location.href);
     next.searchParams.delete('lang');
+    if (pathLang) {
+      if (value === 'auto') {
+        const suffix = next.pathname.slice(4);
+        if (!next.hash && suffix) next.hash = suffix.replace(/^projects\//,'');
+        next.pathname = '/';
+      } else next.pathname = '/' + value + next.pathname.slice(3);
+    }
     try {
       if (value === 'auto') localStorage.removeItem(key);
       else localStorage.setItem(key, value);

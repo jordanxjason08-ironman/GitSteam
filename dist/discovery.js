@@ -32,15 +32,16 @@
   };
   const icon = name => '<svg viewBox="0 0 24 24" aria-hidden="true">' + (paths[name] || paths.grid) + '</svg>';
   const find = id => projects.find(p => p.id === id);
-  const seedOrder = ['kurocat','anatomy','mirofish','clawra','stackchan','cowart','earshot','geo-sleuth','g1-racer','joyai-echo','aora-bot','aetherviz','openmaic','image-blaster','camera-to-blender','ruview'];
+  const seedOrder = ["kurocat","anatomy","mirofish","clawra","stackchan","cowart","earshot","geo-sleuth","g1-racer","joyai-echo","aora-bot","aetherviz","openmaic","image-blaster","camera-to-blender","ruview"];
   const curated = () => [...projects.filter(p=>!seedOrder.includes(p.id)).sort((a,b)=>
     (Date.parse(b.discoveredAt)||0)-(Date.parse(a.discoveredAt)||0)),...seedOrder.map(find).filter(Boolean)];
-  const topics = [
-    {id:'companions',name:tr('AI 陪伴',"AI companions"),description:tr('让软件多一点性格',"Software with a personality"),ids:['kurocat','clawra','aora-bot','stackchan'],tone:'iris'},
-    {id:'creation',name:tr('创作工具',"Creative tools"),description:tr('给创作换一种方式',"New ways to make things"),ids:['cowart','earshot','joyai-echo','image-blaster','camera-to-blender'],tone:'peach'},
-    {id:'learning',name:tr('交互学习',"Hands-on learning"),description:tr('把知识变成小实验',"Learn through experiments"),ids:['anatomy','aetherviz','openmaic'],tone:'blue'},
-    {id:'agents',name:tr('Agent 世界',"AI agents"),description:tr('观察智能如何协作',"See how agents work together"),ids:['mirofish','geo-sleuth','ruview','g1-racer'],tone:'rose'}
+  const topicData = [
+    {"id":"companions","name":["AI 陪伴","AI companions"],"description":["让软件多一点性格","Software with a personality"],"ids":["kurocat","clawra","aora-bot","stackchan"],"tone":"iris"},
+    {"id":"creation","name":["创作工具","Creative tools"],"description":["给创作换一种方式","New ways to make things"],"ids":["cowart","earshot","joyai-echo","image-blaster","camera-to-blender"],"tone":"peach"},
+    {"id":"learning","name":["交互学习","Hands-on learning"],"description":["把知识变成小实验","Learn through experiments"],"ids":["anatomy","aetherviz","openmaic"],"tone":"blue"},
+    {"id":"agents","name":["Agent 世界","AI agents"],"description":["观察智能如何协作","See how agents work together"],"ids":["mirofish","geo-sleuth","ruview","g1-racer"],"tone":"rose"}
   ];
+  const topics = topicData.map(t=>({...t, name:tr(...t.name), description:tr(...t.description)}));
   const topicProjects = t => curated().filter(p=>t.ids.includes(p.id)||p.category===t.id);
   const editorPicks = () => [...curated().filter(p=>p.evaluation&&p.evaluation.score>=70)
     .sort((a,b)=>b.evaluation.score-a.evaluation.score),...['anatomy','kurocat','cowart'].map(find).filter(Boolean)]
@@ -224,8 +225,10 @@
       `<button class="star-sync" data-sync="${esc(p.id)}" type="button" aria-label="${tr(`同步 ${esc(p.name)} 到 GitHub`,`Sync ${esc(p.name)} to GitHub`)}">${tr('同步到 GitHub',"Sync to GitHub")}</button>`;
   }
   const starCount=p=>`<span class="star-number" title="${esc(repositories[p.id]?.stars?.toLocaleString(tr('zh-CN','en-US'))??tr('待更新',"Pending"))} ${tr('GitHub Star','GitHub stars')}">${icon('star')}${esc(stars(repositories[p.id]?.stars))}</span>`;
+  const sectionLink = name => esc(window.ATLAS_I18N?.sectionLink?.(name) || '#' + name);
+  const projectLink = id => esc(window.ATLAS_I18N?.projectLink?.(id) || '#' + encodeURIComponent(id));
   function card(p,eager=false) {
-    const destination='#'+esc(encodeURIComponent(p.id));
+    const destination=projectLink(p.id);
     return `<article class="discovery-card">
       <div class="card-cover">
         <a class="cover-link" href="${destination}" aria-label="${tr(`查看 ${esc(p.name)} 的演示`,`Watch the ${esc(p.name)} demo`)}">${art(p,eager)}
@@ -244,18 +247,18 @@
   const heading = (title,description='',tail='')=>'<div class="section-heading"><div><h2>'+esc(title)+'</h2>'+(description?'<p>'+esc(description)+'</p>':'')+'</div>'+tail+'</div>';
   const pageTitle = (title,description,action='')=>'<div class="discovery-title"><div><h1>'+esc(title)+'</h1><p>'+esc(description)+'</p></div>'+action+'</div>';
   function chartRow(p,i,mode) {
-    return '<li><span class="rank-number">'+String(i+1).padStart(2,'0')+'</span><a class="rank-project" href="#'+esc(p.id)+'">'+art(p)+'<span><strong>'+esc(p.name)+'</strong><small>'+esc(p.subtitle)+'</small></span></a><span class="rank-value">'+(mode==='new'?esc(shortDate(repositories[p.id]?.createdAt)):mode==='editor'?'':esc(stars(repositories[p.id]?.stars)))+'</span>'+saveButton(p)+'</li>';
+    return '<li><span class="rank-number">'+String(i+1).padStart(2,'0')+'</span><a class="rank-project" href="'+projectLink(p.id)+'">'+art(p)+'<span><strong>'+esc(p.name)+'</strong><small>'+esc(p.subtitle)+'</small></span></a><span class="rank-value">'+(mode==='new'?esc(shortDate(repositories[p.id]?.createdAt)):mode==='editor'?'':esc(stars(repositories[p.id]?.stars)))+'</span>'+saveButton(p)+'</li>';
   }
   function charts() {
     const data=[
       {title:tr('热度榜',"Most starred"),subtitle:tr('按 GitHub 累计 Star',"By total GitHub stars"),tone:'apricot',items:hot().slice(0,3),mode:'hot',link:'#charts/hot',action:tr('查看完整热度榜',"See the full chart"),icon:'chart'},
       {title:tr('新作榜',"Newest"),subtitle:tr('按仓库创建时间',"By repository creation date"),tone:'blue',items:latest().slice(0,3),mode:'new',link:'#charts/new',action:tr('查看完整新作榜',"See all new projects"),icon:'clock'},
-      {title:tr('灵感推荐',"Top picks"),subtitle:tr('看实际演示，也看能借鉴的做法',"Demos with ideas you can reuse"),tone:'iris',items:editorPicks(),mode:'editor',link:'#topics',action:tr('探索更多创意专题',"Explore topics"),icon:'spark'}
+      {title:tr('灵感推荐',"Top picks"),subtitle:tr('看实际演示，也看能借鉴的做法',"Demos with ideas you can reuse"),tone:'iris',items:editorPicks(),mode:'editor',link:sectionLink('topics'),action:tr('探索更多创意专题',"Explore topics"),icon:'spark'}
     ];
     return '<div class="chart-grid">'+data.map(c=>'<section class="chart-card chart-'+c.tone+'"><div class="chart-title"><div><h3>'+c.title+'</h3><p>'+c.subtitle+'</p></div>'+icon(c.icon)+'</div><ol>'+c.items.map((p,i)=>chartRow(p,i,c.mode)).join('')+'</ol><a class="chart-more" href="'+c.link+'">'+c.action+icon('chevron')+'</a></section>').join('')+'</div>';
   }
   function topicCards() {
-    return '<div class="topic-grid">'+topics.map(t=>'<a class="topic-tile topic-'+t.tone+'" href="#topic/'+t.id+'"><span class="topic-mosaic">'+topicProjects(t).slice(0,3).map(p=>art(p)).join('')+'</span><strong>'+t.name+'</strong><span class="topic-description">'+t.description+'</span><span class="topic-count">'+count(topicProjects(t).length)+icon('chevron')+'</span></a>').join('')+'</div>';
+    return '<div class="topic-grid">'+topics.map(t=>'<a class="topic-tile topic-'+t.tone+'" href="'+sectionLink('topic/'+t.id)+'"><span class="topic-mosaic">'+topicProjects(t).slice(0,3).map(p=>art(p)).join('')+'</span><strong>'+t.name+'</strong><span class="topic-description">'+t.description+'</span><span class="topic-count">'+count(topicProjects(t).length)+icon('chevron')+'</span></a>').join('')+'</div>';
   }
   const recommendations = () => category==='all'?curated():topicProjects(topics.find(t=>t.id===category));
   function categoryButton(id,label) {
@@ -302,7 +305,7 @@
   function featureView(reels, selected) {
     const p=find(selected.id);
     const name=esc(p?.name??selected.preview.name);
-    const href='#'+esc(encodeURIComponent(selected.id));
+    const href=projectLink(selected.id);
     const cover=p?art(p,true,selected.media):`<span class="project-art"><img fetchpriority="high" src="${esc(selected.preview.url)}" data-cover="${esc(selected.id)}" alt=""></span>`;
     const stats=p?`<span>${p.media.length}${tr(' 项演示',p.media.length===1?' demo':' demos')}</span><i></i>${starCount(p)}`:'<span>'+tr('正在读取项目','Loading project…')+'</span>';
     const current=reels.indexOf(selected);
@@ -365,7 +368,7 @@
   function ranking(mode) {
     const isNew=mode==='new', list=isNew?latest():hot();
     return pageTitle(isNew?tr('新作榜',"Newest"):tr('热度榜',"Most starred"),tr('在当前 '+projects.length+' 个项目中，'+(isNew?'按 GitHub 仓库创建时间排列。':'按 GitHub 累计 Star 排列。'),
-      count(projects.length)+(isNew?' sorted by repository creation date.':' sorted by total GitHub stars.')))+'<div class="ranking-tabs"><a href="#charts/hot" '+(!isNew?'aria-current="page"':'')+'>'+tr('热度榜',"Most starred")+'</a><a href="#charts/new" '+(isNew?'aria-current="page"':'')+'>'+tr('新作榜',"Newest")+'</a></div><p class="snapshot-note">'+tr('最近有资料更新于 ',"Last catalog update on ")+esc(date(snapshot.checkedAt))+tr(' · 各项目核对日期见详情，不代表 GitHub 全站排行或本周涨幅。'," · See each project for its last check. Rankings cover this catalog only and show totals, not weekly growth.")+'</p><div class="ranking-table"><div class="ranking-table-head"><span>'+tr('排名 / 项目',"Rank / Project")+'</span><span>'+tr('创意方向',"Topic")+'</span><span>'+(isNew?tr('仓库创建时间','Created'):'GitHub Star')+'</span><span>Star</span></div>'+list.map((p,i)=>'<div class="ranking-table-row"><span class="table-project"><span class="rank-number">'+String(i+1).padStart(2,'0')+'</span><a href="#'+esc(p.id)+'">'+art(p)+'<span><strong>'+esc(p.name)+'</strong><small>'+esc(p.subtitle)+'</small></span></a></span><span class="table-topic">'+esc(p.tags[0])+'</span><span class="table-value">'+(isNew?esc(date(repositories[p.id]?.createdAt)):icon('star')+esc((repositories[p.id]?.stars??tr('待更新',"Pending")).toLocaleString(tr('zh-CN','en-US'))))+'</span>'+saveButton(p)+'</div>').join('')+'</div>';
+      count(projects.length)+(isNew?' sorted by repository creation date.':' sorted by total GitHub stars.')))+'<div class="ranking-tabs"><a href="#charts/hot" '+(!isNew?'aria-current="page"':'')+'>'+tr('热度榜',"Most starred")+'</a><a href="#charts/new" '+(isNew?'aria-current="page"':'')+'>'+tr('新作榜',"Newest")+'</a></div><p class="snapshot-note">'+tr('最近有资料更新于 ',"Last catalog update on ")+esc(date(snapshot.checkedAt))+tr(' · 各项目核对日期见详情，不代表 GitHub 全站排行或本周涨幅。'," · See each project for its last check. Rankings cover this catalog only and show totals, not weekly growth.")+'</p><div class="ranking-table"><div class="ranking-table-head"><span>'+tr('排名 / 项目',"Rank / Project")+'</span><span>'+tr('创意方向',"Topic")+'</span><span>'+(isNew?tr('仓库创建时间','Created'):'GitHub Star')+'</span><span>Star</span></div>'+list.map((p,i)=>'<div class="ranking-table-row"><span class="table-project"><span class="rank-number">'+String(i+1).padStart(2,'0')+'</span><a href="'+projectLink(p.id)+'">'+art(p)+'<span><strong>'+esc(p.name)+'</strong><small>'+esc(p.subtitle)+'</small></span></a></span><span class="table-topic">'+esc(p.tags[0])+'</span><span class="table-value">'+(isNew?esc(date(repositories[p.id]?.createdAt)):icon('star')+esc((repositories[p.id]?.stars??tr('待更新',"Pending")).toLocaleString(tr('zh-CN','en-US'))))+'</span>'+saveButton(p)+'</div>').join('')+'</div>';
   }
   const empty=(title,description)=>'<div class="discovery-empty">'+icon('folder')+'<h2>'+esc(title)+'</h2><p>'+esc(description)+'</p><a class="button button-primary" href="#discover">'+tr('返回发现页',"Back to Discover")+'</a></div>';
   function activateNav(route) {
@@ -434,7 +437,7 @@
   }
   function onProject(p) {
     document.body.classList.add('is-project');activateNav('project');
-    const head=$('.project-head'),b=document.createElement('div');b.className='detail-breadcrumb';b.innerHTML='<a href="#discover">'+tr('发现灵感',"Discover")+'</a>'+icon('chevron')+'<span>'+esc(p.name)+'</span>';head.before(b);
+    const head=$('.project-head'),b=document.createElement('div');b.className='detail-breadcrumb';b.innerHTML='<a href="'+sectionLink('discover')+'">'+tr('发现灵感',"Discover")+'</a>'+icon('chevron')+'<span>'+esc(p.name)+'</span>';head.before(b);
     const stats=document.createElement('div');stats.className='detail-stats';stats.innerHTML='<span>'+icon('star')+esc(stars(repositories[p.id]?.stars)) + tr(' GitHub Star',' GitHub stars') + '</span><span>'+esc(repositories[p.id]?.language||p.tags[0])+'</span><span>'+tr('数据核对 ',"Checked ")+esc(date(repositories[p.id]?.checkedAt||snapshot.checkedAt))+'</span>';$('.project-subtitle').after(stats);
     if (p.evaluation) {
       const note=document.createElement('details');

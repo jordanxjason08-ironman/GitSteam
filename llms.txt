@@ -1,0 +1,25 @@
+# GitSteam
+
+> GitSteam 是一个中英双语 GitHub 项目发现站。独立开发者和创作者可以看作者演示、读项目指南，再到原仓库查看代码和发行版。
+> GitSteam is a bilingual directory of creative GitHub projects. Browse demos, read practical guides, and follow links to the creators’ repositories and releases.
+
+## Software and documentation
+
+- [GitSteam repository](https://github.com/jordanxjason08-ironman/GitSteam) contains the Python and JavaScript source, tests and curated starter catalog.
+- [中文说明](https://github.com/jordanxjason08-ironman/GitSteam/blob/main/README.md) 介绍如何查找项目、在本机启动服务及管理收录。
+- [English guide](https://github.com/jordanxjason08-ironman/GitSteam/blob/main/README.en.md) explains setup, discovery rules, data storage and deployment.
+- [Citation metadata](https://github.com/jordanxjason08-ironman/GitSteam/blob/main/CITATION.cff) identifies the GitSteam software.
+
+## Live catalog
+
+- [中文项目目录](https://gitsteam.51winwin.com/zh/) 和 [中文榜单](https://gitsteam.51winwin.com/zh/charts) 随已收录项目更新。
+- [English catalog](https://gitsteam.51winwin.com/en/) and [charts](https://gitsteam.51winwin.com/en/charts) cover the same projects.
+- [Live project index](https://gitsteam.51winwin.com/llms.txt) links to the current catalog. The repository starts with 16 curated projects and 1,340 media references. The live catalog grows independently.
+- [KuroCat guide](https://gitsteam.51winwin.com/en/projects/kurocat) shows the desktop cat’s fishing demo. [Original repository](https://github.com/qianyiai/KuroCat).
+- [Toaster guide](https://gitsteam.51winwin.com/en/projects/gh-repo-1422602820) explains how to turn a beat into editable Strudel code. [Original repository](https://github.com/StopBanning/toaster).
+
+## Interpreting and citing the catalog
+
+Popularity ranks listed repositories by total GitHub stars at their individual check times. Newest ranks by repository creation date. A GitSteam star saves a project in the current browser or a GitSteam account. It does not add a star on GitHub.
+
+Cite the language-specific project page for GitSteam’s guide. For code, release files, licensing or media, cite the original repository or creator’s page. Include an access date when quoting a chart.

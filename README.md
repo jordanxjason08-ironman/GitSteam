@@ -1,33 +1,49 @@
-# GitSteam
+# GitSteam · 看演示，发现有趣的 GitHub 项目
 
-[访问 GitSteam](https://gitsteam.51winwin.com/) · **简体中文** · [English README](README.en.md)
+[打开中文站](https://gitsteam.51winwin.com/zh/?utm_source=github) · [逛项目榜单](https://gitsteam.51winwin.com/zh/charts?utm_source=github) · [English README](README.en.md)
 
 **像逛 Steam 一样逛 GitHub。**
 
+GitSteam 是面向独立开发者和创作者的中英双语 GitHub 项目发现站。你可以看作者的演示，读懂项目怎么玩，再去原仓库看代码、下载发行版。
+
 逛 Steam 的乐趣在于，打开商店时还不知道想玩什么，看完几段预告片，愿望单里却多了好几款游戏。
 
-在 GitSteam，搜索框也可以一直空着。你可能只是点开 [KuroCat](https://gitsteam.51winwin.com/?lang=zh#kurocat)，想看看桌面上的小黑猫怎么钓鱼。逛着逛着，又发现 [Toaster](https://gitsteam.51winwin.com/?lang=zh#gh-repo-1422602820) 能把一首歌的鼓点写成可以修改的代码。
+在 GitSteam，搜索框也可以一直空着。你可能只是点开 [KuroCat](https://gitsteam.51winwin.com/zh/projects/kurocat)，想看看桌面上的小黑猫怎么钓鱼。逛着逛着，又发现 [Toaster](https://gitsteam.51winwin.com/zh/projects/gh-repo-1422602820) 能把一首歌的鼓点写成可以修改的 Strudel 音乐代码。
 
 从首页轮播到新作榜，先看演示，再决定想不想试。给感兴趣的项目点颗星，**「我的 Star」就是你的项目愿望单**。
 
-[Browse GitHub like you browse Steam.](https://gitsteam.51winwin.com/?lang=en) Watch demos, explore the charts, and star projects you want to try.
+[Browse GitHub like you browse Steam.](https://gitsteam.51winwin.com/en/) Watch demos, explore the charts, and star projects you want to try.
 
-## 从演示发现项目
+## 怎么找到值得一试的项目？
 
 首页可以切换推荐，点击「观看演示」打开当前画面对应的视频、图片、动图或音频。按 ⌘K 或 Ctrl+K 快速搜索，支持中英文、同义词和拼写容错。桌面从左栏切换栏目，手机从底栏切换。右上角的「…」可打开快速查找、最近浏览和管理入口。
 
-热榜按已收录仓库的累计 GitHub Star 数排序，新作榜按仓库创建时间排序。每个仓库的统计时间可能不同。点亮 GitSteam 里的 Star 只会保存到本站账号或当前浏览器，不会给 GitHub 仓库点星。
+**榜单怎么排？** [热榜和新作榜](https://gitsteam.51winwin.com/zh/charts) 只比较 GitSteam 已收录的项目。热榜按各仓库最近一次采集时的累计 GitHub Star 数排序，新作榜按仓库创建时间排序。各仓库的采集时间可能不同。
+
+**在 GitSteam 点 Star 会同步到 GitHub 吗？** 不会。你可以把项目存在当前浏览器，也可以登录 GitSteam 账号跨设备同步。最近浏览记录只保存在本机。
+
+**下载需要登录吗？** 不需要。首次访问点「先逛逛」，打开项目详情，点「下载」就能按系统查看 GitHub 正式版中的安装包。没有合适的安装包时，可查看作者的发行页或下载源码 ZIP。文件由 GitHub 直接提供。
+
+## 如何引用项目和榜单？
+
+分享项目指南时，请复制对应语言的项目页链接。引用代码、许可证、发行版或媒体时，请以作者的原仓库或官方页面为准，例如 [qianyiai/KuroCat](https://github.com/qianyiai/KuroCat) 和 [StopBanning/toaster](https://github.com/StopBanning/toaster)。引用榜单时请注明查看日期。
+
+[GitSteam 软件引用信息](CITATION.cff) · [仓库导览](llms.txt) · [线上项目索引](https://gitsteam.51winwin.com/llms.txt) · [站点地图](https://gitsteam.51winwin.com/sitemap.xml)
+
+在 [创意专题](https://gitsteam.51winwin.com/zh/topics) 中按用途挑选项目，或按仓库创建时间浏览[新作](https://gitsteam.51winwin.com/zh/latest)。
 
 ## 语言和访问
 
-- [简体中文](https://gitsteam.51winwin.com/?lang=zh) 和 [English](https://gitsteam.51winwin.com/?lang=en) 链接仅指定本次页面语言。中国大陆 IP 默认显示简体中文，其他公网 IP 默认显示英文。内网和本地预览参考浏览器语言。页头和登录窗口都能切换语言，当前浏览器会记住选择。选择「自动（按地区）」即可恢复自动判断。
-- [采集管理与候选区](https://gitsteam.51winwin.com/manage#updates) 需要独立的管理账号。个人注册不会获得管理权限。管理凭据仅保存在所有者本机配置目录，不放入仓库。
+- 分享指定语言的页面可用 [中文站](https://gitsteam.51winwin.com/zh/) 或 [英文站](https://gitsteam.51winwin.com/en/)，以往的 `?lang=zh` 和 `?lang=en` 链接仍可用。[自动选择语言的首页](https://gitsteam.51winwin.com/) 在中国大陆 IP 默认显示简体中文，其他公网 IP 默认显示英文。内网和本地预览参考浏览器语言。页头和登录窗口都能切换语言，当前浏览器会记住选择。选择「自动（按地区）」即可恢复自动判断。
+- [管理后台](https://gitsteam.51winwin.com/manage#updates) 的流量看板、采集设置与候选区需要独立的管理账号。个人注册不会获得管理权限。
 
 公网后台由独立的 systemd 服务持续运行，开发机关闭后仍按每周计划采集。管理入口使用独立的 HTTPS 登录，服务端再次校验管理请求。公开状态接口仅返回目录版本。浏览、搜索和演示均可匿名访问。
 
-## 官方下载
+## 流量看板如何估算使用人数？
 
-在项目详情点击「下载」，按目标系统查看 GitHub 正式版中可识别的应用文件。若作者未提供安装包，可查看项目说明或下载源码 ZIP。无需登录，文件直接由 GitHub 提供。
+管理员可以按北京时间查看今天、近 7 天或近 30 天的数据，后两项都包含今天。访客数按所选时段内有活动的浏览器去重。其中，打开项目详情、点击下载或点击原仓库链接的访客才计入使用人数。点击下载不代表文件下载完成。
+
+浏览器用随机标识参与统计。统计从启用时开始，尊重浏览器的 GPC 和 DNT 信号。换设备或清除本地数据可能重复计数，多人共用同一浏览器可能少计。流量库按日汇总活动，只保留标识摘要，不关联账号，也不记录具体项目、搜索词或原始网址。各来源分别去重，同一位访客可能出现在多个来源中。
 
 ## 旧网址上的收藏
 
@@ -99,14 +115,16 @@ python3 -m backend --host 127.0.0.1 --port 4183
 | `src/project-guides.json`、`src/chinese-translations.json` | 采集项目的中文介绍、简介和媒体标题译文。 |
 | `dist/i18n.js`、`dist/project-en.js` | 界面语言与英文项目介绍。 |
 | `backend/` | 公开来源读取、媒体提取、评分、任务调度、账号、下载清单、HTTP 与 SQLite。 |
+| `backend/seo.py`、`backend/traffic.py` | 双语公开页面、站点地图和项目索引，以及管理后台的流量统计。 |
 | `dist/` | 直接维护的界面源码。`search.js` 负责模糊搜索，`catalog.js` 合并目录，`updates.js` 管理采集与候选。 |
 | `.work/discovery.sqlite3` | 目录、候选、任务和设置。采集批次和迁移前自动在线备份到 `.work/backups/`。 |
 | `.work/accounts.sqlite3` | 个人账号和账号内 Star，需要单独备份。 |
+| `.work/traffic.sqlite3` | 独立的流量统计库。启动与写入时分批清理超过 30 个自然日的数据。 |
 | `.work/chinese-cache.sqlite3` | 翻译缓存、待译队列、每日字符用量及退避状态。持久保存可避免重启后重复翻译。 |
 
 `.work/` 不提交到 Git。恢复本地目录前先停后台，另存当前数据库，再用选定备份恢复 `.work/discovery.sqlite3`。启动后核对项目数，验证浏览、候选与更新流程。仅回看旧版界面时可使用上一提交的静态预览。
 
-公网发布前分别备份线上三份数据库。回滚程序时保留线上实时数据，切勿用本机数据库覆盖线上目录。
+公网发布前分别备份目录、账号、流量和翻译缓存数据库。回滚程序时保留线上实时数据，切勿用本机数据库覆盖线上目录。
 
 ## 测试与生成
 
@@ -125,6 +143,6 @@ node scripts/assemble.mjs
 
 ## 部署和数据边界
 
-[部署目录](deploy/) 提供 Nginx、systemd、地区判断和发布检查示例。对外部署前，请替换域名、证书路径和服务配置，为管理入口单独设置认证。开发预览只供本机使用。账号和采集服务的生产模式由 `python3 -m backend --production` 启动，依赖服务管理器提供的凭据。
+[部署目录](deploy/) 提供 Nginx、systemd、地区判断和发布检查示例。对外部署前，请替换域名、证书路径、服务配置及 [公开网址](backend/seo.py) 中的 `SITE` 和 `SOURCE`，为管理入口单独设置认证。开发预览只供本机使用。账号和采集服务的生产模式由 `python3 -m backend --production` 启动，依赖服务管理器提供的凭据。
 
 本站默认关闭 GitHub 授权登录和外部点星。自行部署时请检查 [GitHub 回调地址](backend/github_account.py) 和旧域名入口。项目和媒体归原作者所有，下载链接指向作者的 GitHub 发布页或文件。字体许可见 [dist/fonts/LICENSE.txt](dist/fonts/LICENSE.txt)。

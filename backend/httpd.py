@@ -13,6 +13,8 @@ from urllib.parse import parse_qs, urlsplit
 from .accounts import Accounts, LIFETIME
 from .github_account import CALLBACK, FLOW_TTL, GitHubAccess
 from .errors import DiscoveryError
+from . import seo
+from .traffic import TrafficStore
 
 
 class LocalHTTPServer(ThreadingHTTPServer):
@@ -39,6 +41,8 @@ class AtlasHandler(SimpleHTTPRequestHandler):
     def end_headers(self):
         if hasattr(self, "_account_cookie"):
             self.send_header("Set-Cookie", self._account_cookie)
+        if self.path.startswith("/api/") or self.path.startswith("/manage"):
+            self.send_header("X-Robots-Tag", "noindex, nofollow")
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
@@ -61,7 +65,8 @@ class AtlasHandler(SimpleHTTPRequestHandler):
         if origins and origins != ["http://" + host]:
             raise DiscoveryError("external_origin", "来自其他网页的请求已被拒绝。", "请回到当前本机预览页重新操作。", status=403)
         if (self.headers.get("Sec-Fetch-Site", "").lower() == "cross-site"
-                and not (self.command == "GET" and self.path.partition("?")[0] == CALLBACK)):
+                and not (self.command == "GET" and self.path.partition("?")[0] == CALLBACK)
+                and not (self.command in ("GET", "HEAD") and seo.is_public_path(self.path.partition("?")[0]))):
             raise DiscoveryError("external_origin", "来自其他网页的请求已被拒绝。", "请回到当前本机预览页重新操作。", status=403)
         if not self.path.startswith("/") or self.path.startswith("//"):
             raise DiscoveryError("invalid_path", "请求路径不正确。", "请刷新当前预览页后重试。", status=400)
@@ -204,10 +209,43 @@ class AtlasHandler(SimpleHTTPRequestHandler):
                                     (name, cookie, lifetime if cookie else 0, "; Secure" if secure else ""))
         return self._json(200, state)
 
+    def _traffic(self):
+        if self.server.traffic is None:
+            raise DiscoveryError("traffic_unavailable", "流量库暂时无法打开。",
+                                 "请检查统计库的权限和可用空间，恢复后重启本站服务。", status=503)
+        return self.server.traffic
+
+    def _record_traffic(self):
+        if (self.path != "/api/traffic" or not self.headers.get("Origin")
+                or self.headers.get_all("X-Atlas-Client") != ["web"]
+                or self.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin"):
+            raise DiscoveryError("traffic_origin", "统计请求未通过本站来源校验。",
+                                 "请在本站页面正常浏览，无需手动重试。", status=403)
+        return self._json(200, self._traffic().record(self._read_json(limit=512)))
+
+    def _public_page(self, path, head):
+        catalog = {} if path == "/robots.txt" else self.service.catalog()
+        page = seo.render(path, self.server.template, catalog)
+        if page is None:
+            self.send_error(404, "Project not found")
+            return
+        mime, content = page
+        raw = content.encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", mime + "; charset=utf-8")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        if not head:
+            self.wfile.write(raw)
+
     def _get(self, head=False):
         try:
             self._check_local_request()
             path = urlsplit(self.path).path
+            if seo.is_public_path(path) and self.server.template:
+                return self._public_page(path, head)
+            if path == "/manage" and self.server.owner_key is None:
+                self.path = "/index.html"
             if path.startswith("/api/account/"):
                 return self._account(path, head)
             if path == "/api/catalog":
@@ -222,6 +260,15 @@ class AtlasHandler(SimpleHTTPRequestHandler):
                 return self._json(200, {"catalogVersion": self.service.store.get_meta("catalogVersion", 1)}, head=head)
             if path.startswith("/api/discovery/"):
                 self._require_management()
+            if path == "/api/discovery/traffic":
+                params = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
+                days = params.get("days", ["7"])
+                if set(params) - {"days"} or len(days) != 1 or days[0] not in ("1", "7", "30"):
+                    raise DiscoveryError("invalid_window", "统计天数不正确。",
+                                         "请选择今天、近 7 天或近 30 天。", field="days")
+                summary = self._traffic().summary(int(days[0]))
+                summary["accounts"] = self.server.accounts.counts()
+                return self._json(200, summary, head=head)
             if path == "/api/discovery/management":
                 return self._json(200, self.service.status(), head=head)
             if path == "/api/discovery/candidates":
@@ -256,6 +303,8 @@ class AtlasHandler(SimpleHTTPRequestHandler):
             path = urlsplit(self.path).path
             if path.startswith("/api/account/"):
                 return self._account(path)
+            if path == "/api/traffic":
+                return self._record_traffic()
             self._require_management()
             data = self._read_json()
             if path == "/api/discovery/settings":
@@ -297,6 +346,15 @@ def make_server(service, host="127.0.0.1", port=4183, *, owner_key=None):
         server_class = IPv6LocalHTTPServer
     accounts = Accounts(service, github=GitHubAccess.configured() if owner_key is not None else None)
     server = server_class((host, port), functools.partial(AtlasHandler, service=service))
+    template = service.config.root / "dist" / "index.html"
+    server.template = template.read_text(encoding="utf-8") if template.is_file() else ""
+    if 'id="project-content"' not in server.template:
+        server.template = ""
+    try:
+        server.traffic = TrafficStore(service.config.database_path.with_name("traffic.sqlite3"))
+    except (OSError, ValueError, DiscoveryError) as exc:
+        print("traffic unavailable", type(exc).__name__, file=sys.stderr)
+        server.traffic = None
     server.accounts = accounts
     server.owner_key = owner_key
     return server

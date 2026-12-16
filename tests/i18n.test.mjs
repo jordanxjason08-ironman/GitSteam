@@ -31,7 +31,7 @@ function page({region, browser='zh-CN', stored, query='', denied=false}={}) {
   const window = {ATLAS_ACCOUNT:{dialogMode:'register'}};
   const ctx = vm.createContext({document,window,URL,location,navigator:{language:browser},history,localStorage,Option:class{}});
   vm.runInContext(source,ctx);
-  return {language:root.lang,choice:select.value,ctx,change(value){
+  return {language:root.lang,choice:select.value,ctx,location,change(value){
     select.value=value;
     select.dispatchEvent(new Event('change'));
     assert.equal(reloaded,true);
@@ -71,4 +71,15 @@ test('English discovery renders the offline seed, charts, topics and guest pages
     assert.ok(node.innerHTML.length>30,route);
     assert.doesNotMatch(node.innerHTML,/\p{Script=Han}|undefined/u,route);
   }
+});
+
+test('localized URLs override the region and keep the project across language changes',()=>{
+  const current = page({query:'en/projects/kurocat',region:'zh',stored:'zh'});
+  assert.equal(current.language,'en');
+  assert.equal(current.ctx.window.ATLAS_I18N.projectLink('kurocat'),'/en/projects/kurocat');
+  current.change('zh');
+  assert.equal(current.location.pathname,'/zh/projects/kurocat');
+  const regional = page({query:'zh/charts',region:'en'});
+  regional.change('auto');
+  assert.equal(regional.location.pathname,'/');
 });

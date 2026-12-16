@@ -304,8 +304,9 @@
     }
     mounted = node;
     mountedSettings = false;
-    node.innerHTML = '<div data-updates-root class="updates-page"><div class="discovery-title"><div><h1>' + t('内容更新', 'Content updates') + '</h1>' +
-      '<p>' + t('让新项目带着演示和推荐理由，来到这里。', 'Discover new projects with demos and recommendations.') + '</p></div></div>' +
+    node.innerHTML = '<div data-updates-root class="updates-page"><div class="discovery-title"><div><h1>' + t('管理后台', 'Admin panel') + '</h1>' +
+      '<p>' + t('查看网站流量，管理项目收录与自动更新。', 'Review website traffic, submissions and automatic updates.') + '</p></div></div>' +
+      '<section id="site-traffic" class="update-panel" aria-labelledby="traffic-title"></section>' +
       '<div id="updates-message" class="updates-message" hidden></div>' +
       '<section id="discovery-progress" class="update-panel" aria-label="' + t('自动采集状态', 'Discovery status') + '" aria-live="polite"><h2>' + t('正在读取更新状态', 'Loading update status') + '</h2></section>' +
       '<div class="update-form-grid"><section class="update-panel"><h2>' + t('提交一个项目', 'Submit a project') + '</h2><p>' + t('粘贴 GitHub 仓库地址，程序会提取图片和演示，再判断是否收录。', 'Paste a GitHub repository URL to collect images and demos and check whether the project qualifies for publication.') + '</p>' +
@@ -320,6 +321,7 @@
       '<button type="button" class="quiet-action" data-candidates-refresh>' + t('刷新候选', 'Refresh candidates') + '</button></div><div class="category-tabs" role="toolbar" aria-label="' + t('候选状态', 'Candidate status') + '">' +
       '<button type="button" data-candidate-filter="candidate" aria-pressed="' + (candidateFilter === 'candidate') + '">' + t('待判断', 'Needs review') + '</button>' +
       '<button type="button" data-candidate-filter="dismissed" aria-pressed="' + (candidateFilter === 'dismissed') + '">' + t('暂不收录', 'Dismissed') + '</button></div><div id="candidate-list"></div></section></div>';
+    window.ATLAS_TRAFFIC?.mount(node.querySelector('#site-traffic'));
     if (api.state.status) { renderProgress(api.state.status); fillSettings(api.state.status); }
     renderCandidates();
     poll();

@@ -111,6 +111,52 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(self.request("GET", "/api/discovery/status")[1], {"catalogVersion":status["catalogVersion"]})
         self.assertEqual(self.request("GET", "/api/account/session")[0], 403)
 
+    def test_private_traffic_and_anonymous_ingestion_have_separate_access(self):
+        self.server.owner_key = secrets.token_hex(32).encode()
+        owner = {"X-Atlas-Management": self.server.owner_key.decode()}
+        client = {"X-Atlas-Client": "web"}
+        path = "/api/discovery/traffic"
+        payload = dict(visitorId=secrets.token_hex(16), eventId=secrets.token_hex(16), kind="project", source="ai")
+        for headers in ({}, {**client, "Origin": "https://other.invalid"},
+                        {**client, "Sec-Fetch-Site": "same-site"}, {**client, "Origin": ""}):
+            self.assertEqual(self.request("POST", "/api/traffic", payload, headers)[0], 403)
+        self.assertEqual(self.request("GET", "/api/traffic")[0], 404)
+        for method in ("GET", "HEAD"):
+            self.assertEqual(self.request(method, path, headers=client)[0], 403)
+        self.assertEqual(self.request("POST", "/api/traffic", {**payload, "path": "/secret"}, client)[0], 400)
+        self.assertEqual(self.request("POST", "/api/traffic", " " * 514, client)[0], 413)
+        self.assertEqual(self.request("GET", path, headers=owner)[1]["totals"]["engaged"], 0)
+        for _ in range(2):
+            self.assertEqual(self.request("POST", "/api/traffic", payload, client), (200, {"ok": True}))
+        for query in ("?days=0", "?days=7&days=1", "?days=", "?other=1"):
+            code, error = self.request("GET", path + query, headers=owner)
+            self.assertEqual(code, 400)
+            self.assertEqual(error["error"]["field"], "days")
+            self.assertIn("天数", error["error"]["message"])
+            self.assertIn("30 天", error["error"]["action"])
+        code, summary = self.request("GET", path + "?days=30", headers=owner)
+        self.assertEqual((code, summary["days"], summary["totals"]["projects"]), (200, 30, 1))
+        self.assertEqual(summary["accounts"], {"members": 0, "stars": 0})
+        self.assertNotIn(payload["visitorId"], json.dumps(summary))
+        self.assertIn("noindex", self.last_response_headers["X-Robots-Tag"])
+        self.server.traffic = None
+        self.assertEqual(self.request("GET", path, headers=owner)[0], 503)
+        self.assertEqual(self.request("POST", "/api/traffic", payload, client)[0], 503)
+        self.assertEqual(self.request("GET", "/api/catalog")[0], 200)
+
+    def test_production_public_documents_work_for_inbound_links_only(self):
+        self.server.template = (Path(__file__).resolve().parents[1] / "dist/index.html").read_text()
+        self.server.owner_key = secrets.token_hex(32).encode()
+        visitor = {"Sec-Fetch-Site": "cross-site", "Origin": "http://" + self.host}
+        for path in ("/", "/zh/", "/en/charts", "/sitemap.xml", "/robots.txt", "/llms.txt"):
+            self.assertEqual(self.request("GET", path, headers=visitor)[0], 200)
+            self.assertNotIn("X-Robots-Tag", self.last_response_headers)
+            self.assertEqual(self.request("HEAD", path, headers=visitor), (200, ""))
+        self.assertEqual(self.request("GET", "/en/projects/unknown")[0], 404)
+        self.assertEqual(self.request("GET", "/manage")[0], 404)
+        self.assertEqual(self.request("GET", "/api/discovery/traffic", headers=visitor)[0], 403)
+        self.assertEqual(self.request("GET", "/api/account/session", headers=visitor)[0], 403)
+
     def test_external_origin_and_nonlocal_host_cannot_trigger_job(self):
         for headers in [{"Origin": "https://evil.example"}, {"Origin": "null"}, {"Host": "evil.example", "Origin": "http://evil.example"}, {"Host": "127.0.0.1:9999"}]:
             with self.subTest(headers=headers):

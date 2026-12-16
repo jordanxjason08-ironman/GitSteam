@@ -1,30 +1,50 @@
-# GitSteam
+# GitSteam · Discover GitHub projects through demos
 
-[Visit GitSteam in English](https://gitsteam.51winwin.com/?lang=en) · [简体中文 README](README.md) · **English**
+[Explore in English](https://gitsteam.51winwin.com/en/?utm_source=github) · [Browse the charts](https://gitsteam.51winwin.com/en/charts?utm_source=github) · [简体中文 README](README.md)
 
 **Browse GitHub like you browse Steam.**
 
+GitSteam is a bilingual directory of creative GitHub projects for independent developers and creators. Watch demos, read practical guides in English or Chinese, and follow links to the original code and releases.
+
 Half the fun of browsing Steam is opening the store with no idea what to play and leaving with three new games on your wishlist.
 
-On GitSteam, you can leave the search box empty, too. You might stop to watch a tiny desktop cat go fishing in [KuroCat](https://gitsteam.51winwin.com/?lang=en#kurocat) and end up rewriting the drum beat of a favorite song in [Toaster](https://gitsteam.51winwin.com/?lang=en#gh-repo-1422602820).
+On GitSteam, you can leave the search box empty, too. You might stop to watch a tiny desktop cat go fishing in [KuroCat](https://gitsteam.51winwin.com/en/projects/kurocat) and end up turning the drum beat of a favorite song into editable Strudel code with [Toaster](https://gitsteam.51winwin.com/en/projects/gh-repo-1422602820).
 
 Browse the featured demos or check the newest projects on the charts. Star anything you want to try, and **My Stars becomes your project wishlist**.
 
-## Explore the site
+## How do I find a project to try?
 
-- **Watch a demo.** Switch between featured projects on the [home page](https://gitsteam.51winwin.com/?lang=en#discover). Open the current demo to browse videos, images, GIFs, and audio. If a source blocks embedding, follow the link to the author's page.
-- **Find a project.** Press ⌘K or Ctrl+K to search in English or Chinese. Search handles synonyms and common spelling differences. Browse by category or collection, or visit the [charts](https://gitsteam.51winwin.com/?lang=en#charts). Popularity uses cumulative GitHub stars. New projects are ordered by repository creation date. Each repository has its own refresh time.
-- **Try it.** Open a project and choose Download to see recognized packages from the latest official GitHub release. You can select a different operating system. If the author offers no suitable installer, check the release page or download the source ZIP. GitHub serves the files directly. No GitSteam account is required.
+Switch between featured projects on the [home page](https://gitsteam.51winwin.com/en/). Open a demo to browse videos, images, GIFs, and audio. If a source blocks embedding, follow the link to the creator's page. Press ⌘K or Ctrl+K to search in English or Chinese. Search handles synonyms and common spelling differences.
+
+**How are projects ranked?** The [charts](https://gitsteam.51winwin.com/en/charts) cover projects listed on GitSteam. Popularity uses total GitHub stars at each repository's last check. Newest sorts by repository creation date. Repositories may have different refresh times.
+
+**Does saving a star also star the GitHub repository?** No. Save a project in this browser or sign in to sync it across devices with a GitSteam account. Recent views stay on this device.
+
+**Do I need an account to download a project?** No. Dismiss the sign-in prompt, open a project, and choose Download to see recognized packages from the latest official GitHub release. Select your operating system. If the author offers no suitable installer, check the release page or download the source ZIP. GitHub serves the files directly.
+
+## How should I cite a guide or chart?
+
+Link to the project page in the language you used when citing a GitSteam guide. For code, licenses, releases, and media, refer to the creator's repository or official site, such as [qianyiai/KuroCat](https://github.com/qianyiai/KuroCat) or [StopBanning/toaster](https://github.com/StopBanning/toaster). Include an access date when quoting a chart.
+
+[Software citation](CITATION.cff) · [Repository guide](llms.txt) · [Live project index](https://gitsteam.51winwin.com/llms.txt) · [Sitemap](https://gitsteam.51winwin.com/sitemap.xml)
+
+Browse [topics](https://gitsteam.51winwin.com/en/topics) by use case, or see the [latest projects](https://gitsteam.51winwin.com/en/latest) by repository creation date.
+
+## Language and navigation
 
 Use the sidebar on desktop or the bottom navigation on mobile. The menu in the top right includes quick search, recent views, and the management link.
 
-The hosted site defaults to Simplified Chinese for IP addresses in mainland China and English elsewhere. Local previews and private networks use your browser language. Use the language selector in the header or sign-in window to save a preference in this browser or switch back to automatic selection. Links with [`?lang=en`](https://gitsteam.51winwin.com/?lang=en) or [`?lang=zh`](https://gitsteam.51winwin.com/?lang=zh) set the language for a single visit.
+Share the [English](https://gitsteam.51winwin.com/en/) or [Chinese](https://gitsteam.51winwin.com/zh/) link for a particular language. Older links with `?lang=en` or `?lang=zh` still work. The [main site](https://gitsteam.51winwin.com/) defaults to Simplified Chinese for IP addresses in mainland China and English elsewhere. Local previews and private networks use your browser language. Use the language selector in the header or sign-in window to save a preference in this browser or switch back to automatic selection.
+
+## How does GitSteam estimate usage?
+
+Administrators can view activity for today, the last 7 days, or the last 30 days. All periods include today and follow Beijing time. The dashboard counts each active browser once per selected period. A visitor counts as engaged when they open a project, click a download link, or follow a link to a repository. A download click does not confirm a completed download.
+
+Counting starts when analytics is enabled. The site respects GPC and Do Not Track signals. Each participating browser gets a random identifier. Switching devices or clearing local data can increase the count. People sharing a browser may count as one. The analytics database aggregates activity by day and stores a digest of the identifier. It keeps no account links, project names or IDs, search terms, or raw URLs. Source counts are deduplicated separately, so one visitor can appear under more than one source.
 
 ## Save projects
 
-Dismiss the sign-in prompt to keep browsing. It appears once per tab for guests. Save a star in this browser, or sign in to sync it across devices. Browser-only stars stay separate from your account. Your recent views stay on this device.
-
-A GitSteam star saves a project on GitSteam. GitHub sign-in and starring on GitHub are disabled. Personal accounts have no administrative privileges.
+The sign-in prompt appears once per tab for guests. Browser-only stars stay separate from your account. GitHub sign-in and starring on GitHub are disabled. Personal accounts have no administrative privileges.
 
 Usernames can include Chinese characters. Passwords must be 8–128 characters long, with no character class requirements. Select your username to change your password or sign out. Password recovery is currently unavailable. If a session check fails, retry it in the dialog.
 
@@ -75,17 +95,19 @@ Copy [`.env.example`](.env.example) to an untracked `.env` file, set the options
 | Path | Contents |
 | --- | --- |
 | `backend/` | HTTP service, discovery, scoring, scheduling, accounts, release lookup, and SQLite storage. |
+| `backend/seo.py`, `backend/traffic.py` | Bilingual public pages, sitemap, project index, and usage metrics for administrators. |
 | `dist/` | Frontend source maintained directly here. See `search.js`, `catalog.js`, and `updates.js` for search, catalog updates, and review. |
 | `dist/i18n.js`, `dist/project-en.js` | Interface localization and English project guides. |
 | `src/project-copy.json`, `src/media-inventory.json` | Curated project descriptions and media references. |
 | `src/project-guides.json`, `src/chinese-translations.json` | Edited Chinese guides and translations for discovered projects. |
 | `.work/discovery.sqlite3` | Catalog, review queue, jobs, and settings. Automatic backups go to `.work/backups/` before batches and migrations. |
 | `.work/accounts.sqlite3` | Personal accounts and synced stars. Back this up separately. |
+| `.work/traffic.sqlite3` | Separate usage database. Startup and writes clear data outside the last 30 calendar days in batches. |
 | `.work/chinese-cache.sqlite3` | Translation cache, queue, daily usage, and backoff state. |
 
 Git ignores `.work/`. To restore a local catalog, stop the backend, save a separate copy of the current database, and restore the selected backup to `.work/discovery.sqlite3`. Restart and check the project count, browsing, review queue, and updates.
 
-Back up all three production databases before deployment. Keep live data in place during application rollbacks. Never overwrite production with a local database.
+Back up the catalog, accounts, usage, and translation databases separately before deployment. Keep live data in place during application rollbacks. Never overwrite production with a local database.
 
 ## Tests and generated files
 
@@ -104,6 +126,6 @@ node scripts/assemble.mjs
 
 ## Deployment and attribution
 
-The [deployment examples](deploy/) cover Nginx, systemd, regional language selection, and release checks. Set your own domains, certificates, service paths, and separate administrator credentials before hosting a site. Keep the development server on loopback. Production mode uses `python3 -m backend --production` with credentials provided by the service manager.
+The [deployment examples](deploy/) cover Nginx, systemd, regional language selection, and release checks. Set your own domains, certificates, service paths, and separate administrator credentials before hosting a site. Update `SITE` and `SOURCE` in [the public page renderer](backend/seo.py). Keep the development server on loopback. Production mode uses `python3 -m backend --production` with credentials provided by the service manager.
 
 GitHub sign-in and external starring are disabled by default. Review the [OAuth callback origin](backend/github_account.py) and legacy links for your own deployment. Projects and media belong to their respective creators. Download links lead to the original GitHub releases or files. See the [font license](dist/fonts/LICENSE.txt) for the bundled typeface.

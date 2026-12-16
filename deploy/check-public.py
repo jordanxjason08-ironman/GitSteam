@@ -71,7 +71,7 @@ def main():
     media_count = sum(len(p["media"]) for p in catalog["projects"])
     code, public, _ = request("/api/discovery/status")
     assert code == 200 and set(public) == {"catalogVersion"}, "Public polling must only expose catalogVersion"
-    for path, data in [("/manage", None), ("/api/discovery/management", None), ("/api/discovery/candidates", None),
+    for path, data in [("/manage", None), ("/api/discovery/traffic", None), ("/api/discovery/management", None), ("/api/discovery/candidates", None),
                        ("/api/discovery/run", {"repositories": ["flowith-ai/vibe-puppet"]}),
                        ("/api/discovery/settings", {"threshold": 0})]:
         code, _, headers = request(path, data)
@@ -81,7 +81,7 @@ def main():
                                        {"user": None, "favorites": [], "githubEnabled": True}), "Guest session must not contain member data"
     assert "no-store" in headers.get("Cache-Control",""), "Account state must not be cached"
     assert "frame-ancestors 'none'" in headers.get("Content-Security-Policy",""), "Expected framing protection"
-    for path in ["/.env", "/.work/discovery.sqlite3", "/.work/accounts.sqlite3", "/backend/httpd.py"]:
+    for path in ["/.env", "/.work/discovery.sqlite3", "/.work/accounts.sqlite3", "/.work/traffic.sqlite3", "/backend/httpd.py"]:
         assert request(path)[0] in (403, 404), path + " must not be served"
     print("Public catalog:", project_count, "projects /", media_count, "media; private routes protected.")
 
@@ -89,6 +89,9 @@ def main():
         assert request("/manage", authenticated=True)[0] == 200, "Owner page unavailable"
         code, status, _ = request("/api/discovery/management", authenticated=True)
         assert code == 200 and "settings" in status and "activeJob" in status, "Owner status unavailable"
+        code, metrics, _ = request("/api/discovery/traffic?days=7", authenticated=True)
+        assert code == 200 and len(metrics["daily"]) == 7, "Owner traffic unavailable"
+        assert metrics["totals"]["engaged"] <= metrics["totals"]["visitors"]
         code, candidates, _ = request("/api/discovery/candidates", authenticated=True)
         assert code == 200 and isinstance(candidates.get("items"), list), "Owner candidate access failed"
         code, error, _ = request("/api/discovery/settings", {"threshold": 101}, True, args.url)

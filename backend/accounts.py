@@ -123,6 +123,11 @@ class Accounts:
         finally:
             db.close()
 
+    def counts(self):
+        with self._db() as db:
+            return dict(db.execute("""SELECT (SELECT COUNT(*) FROM members) AS members,
+                                     (SELECT COUNT(*) FROM favorites) AS stars""").fetchone())
+
     def _throttle(self, action, address, name):
         now = int(self.clock())
         if action == "register":

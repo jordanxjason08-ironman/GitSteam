@@ -1,0 +1,205 @@
+import json
+import re
+import unittest
+from html import escape
+from pathlib import Path
+from xml.etree import ElementTree
+
+from backend import seo
+from backend.store import read_js_json
+
+
+ROOT = Path(__file__).resolve().parents[1]
+TEMPLATE = (ROOT / "dist/index.html").read_text(encoding="utf-8")
+ORIGIN = "https://catalog.example.org"
+
+
+def html(path, catalog):
+    content_type, document = seo.render(path, TEMPLATE, catalog, origin=ORIGIN)
+    assert content_type == "text/html"
+    return document
+
+
+def schema(document):
+    return json.loads(document.split('<script type="application/ld+json">', 1)[1].split("</script>", 1)[0])
+
+
+def catalog_fixture():
+    projects = read_js_json((ROOT / "dist/projects.js").read_text(encoding="utf-8"), "ATLAS_PROJECTS")
+    guides = json.loads((ROOT / "src/project-guides.json").read_text(encoding="utf-8"))
+    for key, note in guides["projects"].items():
+        projects.append(dict(note, id=key, name=note["repository"].split("/")[1],
+                             repo="https://github.com/" + note["repository"],
+                             guide={"mode": "edited", "reviewedAt": guides["reviewedAt"]}))
+    return {"projects": projects, "repositories": {}, "candidates": [{"id": "unpublished"}]}
+
+
+class PublicDocumentTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.catalog = catalog_fixture()
+
+    def test_sitemap_round_trip_current_templates_and_public_links(self):
+        mime, xml = seo.render("/sitemap.xml", TEMPLATE, self.catalog, origin=ORIGIN)
+        self.assertEqual(mime, "application/xml")
+        urls = [loc.text for loc in ElementTree.fromstring(xml).iterfind(".//{*}loc")]
+        self.assertEqual(len(urls), 1 + 2 * (4 + 4 + len(self.catalog["projects"])))
+        self.assertEqual(len(urls), len(set(urls)))
+        self.assertNotIn("unpublished", xml)
+        self.assertNotIn("#", xml)
+        llms = seo.render("/llms.txt", TEMPLATE, self.catalog, origin=ORIGIN)[1]
+        for url in urls:
+            with self.subTest(url=url):
+                self.assertTrue(url.startswith(ORIGIN + "/"))
+                path = url[len(ORIGIN):]
+                if path != "/":
+                    self.assertIn("(" + url + ")", llms)
+                self.assertTrue(seo.is_public_path(path))
+                document = html(path, self.catalog)
+                language = "en" if path.startswith("/en/") else "zh-CN"
+                self.assertIn(f'<html lang="{language}" data-region="auto"', document)
+                self.assertEqual(document.count("<title"), 1)
+                self.assertEqual(document.count('<meta name="description"'), 1)
+                self.assertEqual(document.count('<link rel="canonical"'), 1)
+                self.assertIn(f'<link rel="canonical" href="{url}">', document)
+                self.assertIn(f'<meta property="og:url" content="{url}">', document)
+                self.assertIn(f'<meta name="twitter:image" content="{ORIGIN}/social.png">', document)
+                links = dict(re.findall(r'<link rel="alternate" hreflang="([^"]+)" href="([^"]+)">', document))
+                self.assertEqual(set(links), {"zh-CN", "en", "x-default"})
+                self.assertTrue(set(links.values()).issubset(urls))
+                self.assertIn(url, links.values())
+                self.assertNotIn("noindex", document)
+                self.assertNotIn("unpublished", document)
+                self.assertIn('<article class="public-page">', document)
+                self.assertEqual(document.count("<h1>"), 1)
+                metadata = schema(document)
+                self.assertEqual(metadata["url"], url)
+                self.assertEqual(metadata["inLanguage"], language)
+                self.assertIn(">" + escape(metadata["name"]) + "</title>", document)
+                if "/projects/" in path:
+                    project = metadata["mainEntity"]
+                    self.assertEqual(project["@type"], "SoftwareSourceCode")
+                    self.assertIn(f'href="{project["codeRepository"]}"', document)
+                    self.assertIn(f'href="{seo.SOURCE}"', document)
+                    self.assertIn(escape(project["description"]), document)
+                    self.assertIn("<h2>Getting started</h2>" if language == "en" else "<h2>怎么上手</h2>", document)
+
+    def test_language_preferences_on_root_only(self):
+        root = html("/", self.catalog)
+        self.assertIn('<title data-en="Discover creative GitHub projects · GitSteam">', root)
+        self.assertIn('data-en-content="Browse GitHub like you browse Steam.', root)
+        self.assertIn('data-en="Sign in">登录</span>', root)
+        for lang, title in (("en", "Sign in"), ("zh", "登录")):
+            page = html(f"/{lang}/", self.catalog)
+            self.assertNotIn('<title data-en=', page)
+            self.assertIn(f'data-en="Sign in">{title}</span>', page)
+            self.assertEqual(page.count(f'href="{seo.SOURCE}"'), 1)
+
+    def test_published_only_and_explicit_resource_boundaries(self):
+        for path in ("/manage", "/api/catalog", "/api/discovery/management", "/index.html", "/zh/projects/",
+                     "/en/projects/foo/", "/zh/projects/../config", "/zh/projects/%2E", "/en/charts/new",
+                     "/en/projects/a\n", "/en/projects/2?foo=bar", "/preview-options.html", "/local-stars"):
+            self.assertFalse(seo.is_public_path(path), path)
+            self.assertIsNone(seo.render(path, TEMPLATE, self.catalog))
+        self.assertIsNone(seo.render("/en/projects/unpublished", TEMPLATE, self.catalog))
+        self.assertIsNone(seo.render("/zh/projects/gone", TEMPLATE, self.catalog))
+        mime, robots = seo.render("/robots.txt", "", {}, origin=ORIGIN)
+        self.assertEqual(mime, "text/plain")
+        self.assertIn("User-agent: *\nAllow: /", robots)
+        self.assertIn("Disallow: /api/", robots)
+        self.assertIn("Allow: /api/catalog$\n", robots)
+        self.assertIn("Disallow: /manage", robots)
+        self.assertIn("Sitemap: " + ORIGIN + "/sitemap.xml", robots)
+        mime, links = seo.render("/llms.txt", TEMPLATE, self.catalog, origin=ORIGIN)
+        self.assertEqual(mime, "text/plain")
+        for path in ("/api/", "/manage", "unpublished", "preview-options", "local-stars"):
+            self.assertNotIn(path, links)
+        for lang in ("zh", "en"):
+            index = html("/" + lang + "/", self.catalog)
+            self.assertIn(f'href="/{lang}/charts"', index)
+            for item in self.catalog["projects"]:
+                path = f'/{lang}/projects/{item["id"]}'
+                self.assertIn(f'href="{path}"', index)
+                self.assertIn(ORIGIN + path + ")", links)
+
+    def test_charts_keep_cumulative_and_creation_sorts_distinct(self):
+        catalog = {"projects": self.catalog["projects"][:2], "repositories": {
+            "g1-racer": {"stars": 0, "createdAt": "2026-11-30T20:00:00Z"},
+            "kurocat": {"stars": 340, "createdAt": "2026-10-11T13:15:00Z"}}}
+        document = html("/en/charts", catalog)
+        hot, new = schema(document)["mainEntity"]
+        self.assertEqual(hot["itemListElement"][0]["name"], "KuroCat")
+        self.assertEqual(new["itemListElement"][0]["name"], "G1 Racer")
+        self.assertIn("0 GitHub stars", document)
+        self.assertIn("2026-12-01", document)
+        self.assertIn("cumulative", document)
+
+    def test_latest_uses_creation_date_then_missing_values(self):
+        catalog = {"projects": self.catalog["projects"][:3], "repositories": {
+            "g1-racer": {"stars": 1, "createdAt": "2026-11-30T20:00:00Z"},
+            "kurocat": {"stars": 340, "createdAt": "2026-10-11T13:15:00Z"}}}
+        for lang in ("zh", "en"):
+            latest = html(f"/{lang}/latest", catalog)
+            order = schema(latest)["mainEntity"][0]["itemListElement"]
+            self.assertEqual([item["name"] for item in order], ["G1 Racer", "KuroCat", "Aora Bot"])
+            self.assertIn("2026-12-01", latest)
+            self.assertIn(f'href="/{lang}/projects/g1-racer"', latest)
+            self.assertIn(f'href="/{lang}/latest"', html(f"/{lang}/", catalog))
+            self.assertNotEqual(schema(latest)["description"], schema(html(f"/{lang}/charts", catalog))["description"])
+
+    def test_topic_links_match_curated_order_and_current_categories(self):
+        catalog = {"projects": [
+            dict(self.catalog["projects"][0], category="companions"),
+            {"id": "first", "name": "First", "category": "companions", "discoveredAt": "2026-08-01T00:00:00Z"},
+            {"id": "second", "name": "Second", "category": "companions", "discoveredAt": "2026-08-02T00:00:00Z"},
+            {"id": "third", "name": "Third", "category": "other"},
+        ]}
+        for lang, name in (("zh", "AI 陪伴"), ("en", "AI companions")):
+            root = "/" + lang + "/"
+            index = html(root + "topics", catalog)
+            self.assertIn(f'href="{root}topics"', html(root, catalog))
+            self.assertIn(f'href="{root}topic/companions">{name}</a>', index)
+            topic = html(root + "topic/companions", catalog)
+            self.assertIn(name, schema(topic)["name"])
+            items = schema(topic)["mainEntity"][0]["itemListElement"]
+            self.assertEqual([entry["name"] for entry in items], ["Second", "First", "KuroCat"])
+            self.assertIn(f'href="{root}projects/second"', topic)
+            self.assertNotIn(f'href="{root}projects/third"', topic)
+            self.assertIsNone(seo.render(root + "topic/creation", TEMPLATE, catalog))
+            self.assertIsNone(seo.render(root + "topic/missing", TEMPLATE, catalog))
+        for path in ("/sitemap.xml", "/llms.txt"):
+            content = seo.render(path, TEMPLATE, catalog)[1]
+            self.assertIn("/topic/companions", content)
+            self.assertNotIn("/topic/creation", content)
+            self.assertNotIn("/topic", seo.render(path, TEMPLATE, {"projects": []})[1])
+
+    def test_changed_source_cannot_reuse_old_guide_or_replace_the_original_data(self):
+        note = next(p for p in self.catalog["projects"] if p["id"] == "gh-repo-1422602820")
+        path = "/en/projects/" + note["id"]
+        self.assertIn("Strudel", html(path, self.catalog))
+        for guide, repo in (({"mode": "readme"}, note["repo"]), (note["guide"], "https://github.com/other/new")):
+            changed = dict(note, subtitleOriginal="A newly published project", repo=repo,
+                           guide=dict(guide, originals={"steps": ["Start with a new track"]}))
+            doc = html(path, {"projects": [changed]})
+            self.assertIn("A newly published project", doc)
+            self.assertIn("Start with a new track", doc)
+            self.assertNotIn("Strudel", doc)
+            self.assertEqual(changed["steps"], note["steps"])
+        doc = html("/en/projects/new", {"projects": [{"id": "new", "name": "Tool", "subtitle": "中文说明"}]})
+        self.assertIn("No English description", doc)
+        self.assertNotIn("<h2>Getting started", doc)
+
+    def test_catalog_text_cannot_add_markup_links_or_script_terminators(self):
+        text = 'A "</script><img onerror="bad"> & <b>hello</b>'
+        project = {"id": "unsafe", "name": text, "subtitle": text, "steps": [text],
+                   "repo": "javascript:alert(1)", "readme": "https://example.org/external"}
+        catalog = {"projects": [project, dict(project, id="../not-public")]}
+        for path in ("/zh/", "/en/projects/unsafe"):
+            document = html(path, catalog)
+            self.assertIn(escape(text), document)
+            self.assertNotIn("<img onerror=", document)
+            self.assertNotIn('href="javascript:', document)
+            self.assertNotIn("https://example.org/external", document)
+            self.assertNotIn("not-public", document)
+        self.assertEqual(schema(document)["mainEntity"]["name"], text)
+        self.assertNotIn("codeRepository", schema(document)["mainEntity"])
