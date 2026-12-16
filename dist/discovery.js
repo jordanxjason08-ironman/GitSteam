@@ -410,7 +410,9 @@
     else if(route==='search'){const term=query.trim(),list=window.ATLAS_SEARCH.search(curated(),term);node.innerHTML=pageTitle(tr('搜索项目',"Search projects"),term?'“'+term+'”'+tr(' · 找到 ',' · ')+count(list.length):tr('输入项目名、用途或想探索的玩法。',"Enter a project name or an idea you want to try."))+'<p class="snapshot-note">'+tr('支持用途、同义词和相近名称。例如：桌宠、生成声音、kurcat。',"Try a use, synonym or similar name, like desktop pet, sound effects or kurcat.")+'</p>'+(list.length?grid(list,true):empty(tr('没有找到“','No results for “')+term+'”',tr('试试更短的项目名，或桌宠、音效、画布等用途关键词。原有项目仍可从发现页浏览。',"Try a shorter name or a keyword like desktop pet, sound effects or canvas. You can also browse Discover.")));}
     else node.innerHTML=library();
     const title=node.querySelector('h1')?.textContent || (route==='updates'?tr('内容更新',"Catalog updates"):tr('发现灵感',"Discover"));
-    document.title=(route==='discover'?tr('发现灵感',"Discover"):title)+' · GitSteam';
+    document.title=route==='discover'
+      ? tr('GitSteam · 发现有趣的 GitHub 创意项目','GitSteam · Discover creative GitHub projects')
+      : title+' · GitSteam';
     if(route!=='updates')bindCovers();
   }
   function notify(message,{pageOnly=false}={}) {

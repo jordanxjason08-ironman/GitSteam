@@ -38,7 +38,8 @@ test('delayed catalog results count once, and individual browsing details stay l
 });
 test('source categories handle domain boundaries and known search and GitHub referrals',()=>{
   for(const [host,category] of [['notgithub.com','other'],['github.com','github'],['www.google.co.uk','search'],
-    ['gemini.google.com','ai'],['bing.com','search'],['','direct']]){
+    ['gemini.google.com','ai'],['chat.baidu.com','ai'],['www.baidu.com','search'],
+    ['chat.baidu.com.example.org','other'],['yuanbao.tencent.com','ai'],['bing.com','search'],['','direct']]){
     const b=browser({referrer:host?'https://'+host+'/':''});b.visit('charts',false);
     assert.equal(b.events[0].data.source,category);
   }

@@ -1,18 +1,16 @@
-# GitSteam · 看演示，发现有趣的 GitHub 项目
+# GitSteam · 看演示，发现 GitHub 上的创意项目
+
+GitSteam 是一个中英双语的 GitHub 创意项目发现网站。独立开发者和创作者可以先看作者演示、读上手指南，再到原仓库查看代码或下载发行版。
 
 [打开中文站](https://gitsteam.51winwin.com/zh/?utm_source=github) · [逛项目榜单](https://gitsteam.51winwin.com/zh/charts?utm_source=github) · [English README](README.en.md)
 
-**像逛 Steam 一样逛 GitHub。**
-
-GitSteam 是面向独立开发者和创作者的中英双语 GitHub 项目发现站。你可以看作者的演示，读懂项目怎么玩，再去原仓库看代码、下载发行版。
-
-逛 Steam 的乐趣在于，打开商店时还不知道想玩什么，看完几段预告片，愿望单里却多了好几款游戏。
+**像逛 Steam 一样逛 GitHub。** 打开游戏商店时，你可能还不知道想玩什么。看完几段预告片，愿望单里却多了好几款游戏。
 
 在 GitSteam，搜索框也可以一直空着。你可能只是点开 [KuroCat](https://gitsteam.51winwin.com/zh/projects/kurocat)，想看看桌面上的小黑猫怎么钓鱼。逛着逛着，又发现 [Toaster](https://gitsteam.51winwin.com/zh/projects/gh-repo-1422602820) 能把一首歌的鼓点写成可以修改的 Strudel 音乐代码。
 
 从首页轮播到新作榜，先看演示，再决定想不想试。给感兴趣的项目点颗星，**「我的 Star」就是你的项目愿望单**。
 
-[Browse GitHub like you browse Steam.](https://gitsteam.51winwin.com/en/) Watch demos, explore the charts, and star projects you want to try.
+[Explore GitSteam in English](https://gitsteam.51winwin.com/en/). Discover creative GitHub projects through demos, guides and charts.
 
 ## 怎么找到值得一试的项目？
 
@@ -24,7 +22,9 @@ GitSteam 是面向独立开发者和创作者的中英双语 GitHub 项目发现
 
 **下载需要登录吗？** 不需要。首次访问点「先逛逛」，打开项目详情，点「下载」就能按系统查看 GitHub 正式版中的安装包。没有合适的安装包时，可查看作者的发行页或下载源码 ZIP。文件由 GitHub 直接提供。
 
-## 如何引用项目和榜单？
+## 如何引用 GitSteam、项目和榜单？
+
+GitSteam 的名称由 Git 和 Steam 连写而成。引用网站时，请附上官网地址 [gitsteam.51winwin.com](https://gitsteam.51winwin.com/) 或源码仓库全名 [jordanxjason08-ironman/GitSteam](https://github.com/jordanxjason08-ironman/GitSteam)，以便读者区分同名项目。
 
 分享项目指南时，请复制对应语言的项目页链接。引用代码、许可证、发行版或媒体时，请以作者的原仓库或官方页面为准，例如 [qianyiai/KuroCat](https://github.com/qianyiai/KuroCat) 和 [StopBanning/toaster](https://github.com/StopBanning/toaster)。引用榜单时请注明查看日期。
 

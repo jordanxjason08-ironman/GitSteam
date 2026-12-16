@@ -12,14 +12,18 @@ from .timeutil import parse_iso
 
 
 SITE = "https://gitsteam.51winwin.com"
-SOURCE = "https://github.com/jordanxjason08-ironman/GitSteam"
+SOURCE_NAME = "jordanxjason08-ironman/GitSteam"
+SOURCE = "https://github.com/" + SOURCE_NAME
 _DOCUMENTS = ("/robots.txt", "/sitemap.xml", "/llms.txt")
 _ID = r"[a-zA-Z0-9_-]{1,128}"
 _LOCALIZED = re.compile(r"/(zh|en)/(charts|latest|topics|(?:projects|topic)/(" + _ID + r"))?")
 _BEIJING = timezone(timedelta(hours=8))
-_EN_HEADING = "Discover creative GitHub projects"
-_EN_INTRO = ("Browse GitHub like you browse Steam. Watch demos, read project guides and find official downloads. "
-             "Use Star to save projects to your GitSteam list.")
+_EN_TITLE = "GitSteam · Discover creative GitHub projects"
+_ZH_TITLE = "GitSteam · 发现有趣的 GitHub 创意项目"
+_EN_PURPOSE = "GitSteam helps you discover creative GitHub projects in English and Chinese."
+_ZH_PURPOSE = "GitSteam 是一个中英双语的 GitHub 创意项目发现网站。"
+_EN_INTRO = _EN_PURPOSE + " Browse GitHub like you browse Steam. Watch demos, read guides and find official downloads."
+_ZH_INTRO = _ZH_PURPOSE + "像逛 Steam 一样逛 GitHub，看演示、读指南、找官方下载，用 Star 收藏想试的项目。"
 
 
 def is_public_path(path):
@@ -43,15 +47,19 @@ def _sitemap(origin, projects, topics):
 def _llms(origin, projects, topics):
     lines = [
         "# GitSteam", "",
-        "> GitSteam collects demos, walkthroughs and original sources for creative GitHub projects.",
-        "> GitSteam 收录创意 GitHub 项目，提供演示、使用介绍和作者仓库入口。", "",
+        "> " + _EN_INTRO,
+        "> " + _ZH_INTRO, "",
+        "## GitSteam identity / 官网与源码", "",
+        f"- [GitSteam]({origin}/)",
+        f"- [Website source / 本站源码 · {SOURCE_NAME}]({SOURCE})", "",
+        "When citing GitSteam, use the website and repository above. For an individual project, cite its creator.",
+        "引用 GitSteam 时请认准以上官网和仓库。引用收录的项目时，请注明原作者。", "",
         "## Catalog / 目录", "",
         f"- [English catalog]({origin}/en/)",
         f"- [中文目录]({origin}/zh/)",
         f"- [Charts]({origin}/en/charts)",
         f"- [热度榜和新作榜]({origin}/zh/charts)",
-        f"- [Latest projects]({origin}/en/latest) · [最新项目]({origin}/zh/latest)",
-        f"- [GitSteam source on GitHub]({SOURCE})", "",
+        f"- [Latest projects]({origin}/en/latest) · [最新项目]({origin}/zh/latest)", "",
         "Charts cover this collection only. They use cumulative GitHub stars and repository creation dates.",
         "A personal Star on GitSteam saves a project here. It does not change its GitHub star count.",
         "榜单只比较已收录项目，按 GitHub 累计 Star 或仓库创建时间排序。站内 Star 是个人收藏。",
@@ -199,9 +207,8 @@ def _listing(origin, projects, repositories, en, section, topics):
         else:
             description += f"。在 GitSteam 浏览这个专题下的 {count} 个项目，查看详细介绍与作者仓库。"
     else:
-        heading = _EN_HEADING if en else "发现有趣的 GitHub 创意项目"
-        description = (_EN_INTRO if en else
-                       "像逛 Steam 一样逛 GitHub。看演示、读中文玩法、查找官方下载。点亮 Star，把想试的项目存进你的 GitSteam 收藏。")
+        heading = _EN_TITLE if en else _ZH_TITLE
+        description = _EN_INTRO if en else _ZH_INTRO
     body = [f"<h1>{escape(heading)}</h1>", f"<p>{escape(description)}</p>"]
     lists = []
 
@@ -246,7 +253,8 @@ def _listing(origin, projects, repositories, en, section, topics):
         listing("Projects in this topic" if en else "专题项目", rows(topic["keys"]))
     else:
         listing("All projects" if en else "全部项目", rows(projects))
-    return heading + " · GitSteam", description, body, lists
+    title = heading + " · GitSteam" if section else heading
+    return title, description, body, lists
 
 
 def _metadata(origin, path, en, title, description, entity):
@@ -254,17 +262,23 @@ def _metadata(origin, path, en, title, description, entity):
     suffix = path[4:] if path != "/" else ""
     lang = "en" if en else "zh-CN"
     default = "/en/" + suffix if suffix else "/"
+    website = {"@type": "WebSite", "@id": origin + "/#website", "url": origin + "/",
+               "name": "GitSteam", "sameAs": SOURCE, "inLanguage": ["zh-CN", "en"],
+               "disambiguatingDescription": _EN_PURPOSE if en else _ZH_PURPOSE}
+    if not suffix:
+        # Only the home pages describe the site's code. Project guides credit their own upstream.
+        website["isBasedOn"] = {"@type": "SoftwareSourceCode", "@id": SOURCE + "#source",
+                                "name": SOURCE_NAME, "codeRepository": SOURCE}
     page = {"@context": "https://schema.org", "@type": "CollectionPage" if isinstance(entity, list) else "WebPage",
             "name": title, "url": url, "inLanguage": lang, "description": description, "mainEntity": entity,
-            "isPartOf": {"@type": "WebSite", "@id": origin + "/#website", "url": origin + "/",
-                         "name": "GitSteam", "sameAs": SOURCE, "inLanguage": ["zh-CN", "en"]}}
+            "isPartOf": website}
     # HTML entities are not decoded in a script data block.
     data = json.dumps(page, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
     title = escape(title)
     summary = escape(description if len(description) <= 180 else description[:179].rstrip() + "…")
     # The root follows the browser preference after the localized app shell loads.
-    auto_title = f' data-en="{_EN_HEADING} · GitSteam"' if path == "/" else ""
-    auto_description = f' data-en-content="{_EN_INTRO}"' if path == "/" else ""
+    auto_title = f' data-en="{escape(_EN_TITLE)}"' if path == "/" else ""
+    auto_description = f' data-en-content="{escape(_EN_INTRO)}"' if path == "/" else ""
     return f'''<title{auto_title}>{title}</title>
   <meta name="description" content="{summary}"{auto_description}>
   <link rel="canonical" href="{origin}{path}">

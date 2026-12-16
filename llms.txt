@@ -1,11 +1,14 @@
 # GitSteam
 
-> GitSteam 是一个中英双语 GitHub 项目发现站。独立开发者和创作者可以看作者演示、读项目指南，再到原仓库查看代码和发行版。
-> GitSteam is a bilingual directory of creative GitHub projects. Browse demos, read practical guides, and follow links to the creators’ repositories and releases.
+> GitSteam 是一个中英双语的 GitHub 创意项目发现网站。独立开发者和创作者可以看作者演示、读上手指南，再到原仓库查看代码和发行版。
+> GitSteam is a directory of creative GitHub projects in English and Chinese. Independent developers and creators can browse demos, read practical guides, and follow links to the original code and releases.
+
+The name GitSteam combines Git and Steam. The official website is [gitsteam.51winwin.com](https://gitsteam.51winwin.com/). Its source repository is [jordanxjason08-ironman/GitSteam](https://github.com/jordanxjason08-ironman/GitSteam).
 
 ## Software and documentation
 
-- [GitSteam repository](https://github.com/jordanxjason08-ironman/GitSteam) contains the Python and JavaScript source, tests and curated starter catalog.
+The repository contains the Python and JavaScript source, tests and curated starter catalog.
+
 - [中文说明](https://github.com/jordanxjason08-ironman/GitSteam/blob/main/README.md) 介绍如何查找项目、在本机启动服务及管理收录。
 - [English guide](https://github.com/jordanxjason08-ironman/GitSteam/blob/main/README.en.md) explains setup, discovery rules, data storage and deployment.
 - [Citation metadata](https://github.com/jordanxjason08-ironman/GitSteam/blob/main/CITATION.cff) identifies the GitSteam software.

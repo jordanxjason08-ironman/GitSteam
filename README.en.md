@@ -1,12 +1,10 @@
-# GitSteam · Discover GitHub projects through demos
+# GitSteam · Discover creative GitHub projects through demos
+
+GitSteam is a directory of creative GitHub projects in English and Chinese. Independent developers and creators can watch demos, read practical guides, and follow links to the original code and releases.
 
 [Explore in English](https://gitsteam.51winwin.com/en/?utm_source=github) · [Browse the charts](https://gitsteam.51winwin.com/en/charts?utm_source=github) · [简体中文 README](README.md)
 
-**Browse GitHub like you browse Steam.**
-
-GitSteam is a bilingual directory of creative GitHub projects for independent developers and creators. Watch demos, read practical guides in English or Chinese, and follow links to the original code and releases.
-
-Half the fun of browsing Steam is opening the store with no idea what to play and leaving with three new games on your wishlist.
+**Browse GitHub like you browse Steam.** Half the fun is opening the store with no idea what to play and leaving with three new games on your wishlist.
 
 On GitSteam, you can leave the search box empty, too. You might stop to watch a tiny desktop cat go fishing in [KuroCat](https://gitsteam.51winwin.com/en/projects/kurocat) and end up turning the drum beat of a favorite song into editable Strudel code with [Toaster](https://gitsteam.51winwin.com/en/projects/gh-repo-1422602820).
 
@@ -22,7 +20,9 @@ Switch between featured projects on the [home page](https://gitsteam.51winwin.co
 
 **Do I need an account to download a project?** No. Dismiss the sign-in prompt, open a project, and choose Download to see recognized packages from the latest official GitHub release. Select your operating system. If the author offers no suitable installer, check the release page or download the source ZIP. GitHub serves the files directly.
 
-## How should I cite a guide or chart?
+## How should I cite GitSteam, a guide or a chart?
+
+The name GitSteam combines Git and Steam. To distinguish it from similarly named projects, cite the official website [gitsteam.51winwin.com](https://gitsteam.51winwin.com/) or the full source repository name [jordanxjason08-ironman/GitSteam](https://github.com/jordanxjason08-ironman/GitSteam).
 
 Link to the project page in the language you used when citing a GitSteam guide. For code, licenses, releases, and media, refer to the creator's repository or official site, such as [qianyiai/KuroCat](https://github.com/qianyiai/KuroCat) or [StopBanning/toaster](https://github.com/StopBanning/toaster). Include an access date when quoting a chart.
 

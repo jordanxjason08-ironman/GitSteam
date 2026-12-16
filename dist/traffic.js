@@ -19,7 +19,7 @@
     let source = 'direct';
     if (tag === 'github' || matches(['github.com','github.io'])) source = 'github';
     else if (['chatgpt.com','chatgpt','perplexity','claude','gemini'].includes(tag) ||
-      matches(['chatgpt.com','chat.openai.com','perplexity.ai','claude.ai','gemini.google.com','copilot.microsoft.com','grok.com','deepseek.com','doubao.com','kimi.com'])) source = 'ai';
+      matches(['chatgpt.com','chat.openai.com','perplexity.ai','claude.ai','gemini.google.com','copilot.microsoft.com','chat.baidu.com','yuanbao.tencent.com','grok.com','deepseek.com','doubao.com','kimi.com'])) source = 'ai';
     else if (matches(['bing.com','duckduckgo.com','baidu.com','sogou.com','search.yahoo.com','yandex.com']) ||
       /(^|\.)google\.(com(\.\w{2})?|co\.\w{2}|\w{2})$/.test(host)) source = 'search';
     else if (host && host !== location.hostname) source = 'other';

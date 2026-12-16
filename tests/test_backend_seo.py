@@ -52,8 +52,7 @@ class PublicDocumentTests(unittest.TestCase):
             with self.subTest(url=url):
                 self.assertTrue(url.startswith(ORIGIN + "/"))
                 path = url[len(ORIGIN):]
-                if path != "/":
-                    self.assertIn("(" + url + ")", llms)
+                self.assertIn("(" + url + ")", llms)
                 self.assertTrue(seo.is_public_path(path))
                 document = html(path, self.catalog)
                 language = "en" if path.startswith("/en/") else "zh-CN"
@@ -76,6 +75,11 @@ class PublicDocumentTests(unittest.TestCase):
                 self.assertEqual(metadata["url"], url)
                 self.assertEqual(metadata["inLanguage"], language)
                 self.assertIn(">" + escape(metadata["name"]) + "</title>", document)
+                website = metadata["isPartOf"]
+                self.assertEqual(website["@id"], ORIGIN + "/#website")
+                self.assertEqual(website["name"], "GitSteam")
+                self.assertEqual(website["url"], ORIGIN + "/")
+                self.assertEqual(website["sameAs"], seo.SOURCE)
                 if "/projects/" in path:
                     project = metadata["mainEntity"]
                     self.assertEqual(project["@type"], "SoftwareSourceCode")
@@ -84,10 +88,43 @@ class PublicDocumentTests(unittest.TestCase):
                     self.assertIn(escape(project["description"]), document)
                     self.assertIn("<h2>Getting started</h2>" if language == "en" else "<h2>怎么上手</h2>", document)
 
+    def test_home_identity_matches_visible_copy_share_cards_and_machine_index(self):
+        source = "https://github.com/jordanxjason08-ironman/GitSteam"
+        llms = seo.render("/llms.txt", TEMPLATE, self.catalog, origin=ORIGIN)[1]
+        self.assertIn(f"jordanxjason08-ironman/GitSteam]({source})", llms)
+        for path in ("/", "/zh/", "/en/"):
+            with self.subTest(path=path):
+                page = html(path, self.catalog)
+                metadata = schema(page)
+                title, summary = metadata["name"], metadata["description"]
+                self.assertTrue(title.startswith("GitSteam · "))
+                self.assertEqual(title.count("GitSteam"), 1)
+                self.assertIn(f"<h1>{escape(title)}</h1>", page)
+                self.assertIn(f"<p>{escape(summary)}</p>", page)
+                self.assertIn(f'<meta property="og:title" content="{escape(title)}">', page)
+                self.assertIn(f'<meta name="twitter:description" content="{escape(summary)}">', page)
+                self.assertIn(summary, llms)
+                purpose = metadata["isPartOf"]["disambiguatingDescription"]
+                self.assertTrue(summary.startswith(purpose))
+                self.assertIn("creative GitHub projects" if path == "/en/" else "GitHub 创意项目发现网站", purpose)
+                self.assertIn("Browse GitHub like you browse Steam" if path == "/en/" else "像逛 Steam 一样逛 GitHub", summary)
+                code = metadata["isPartOf"]["isBasedOn"]
+                self.assertEqual(code["@type"], "SoftwareSourceCode")
+                self.assertEqual(code["codeRepository"], source)
+                self.assertEqual(code["name"], "jordanxjason08-ironman/GitSteam")
+
+    def test_same_name_project_keeps_its_own_repository(self):
+        project = {"id": "other", "name": "GitSteam", "repo": "https://github.com/other/GitSteam"}
+        metadata = schema(html("/en/projects/other", {"projects": [project]}))
+        self.assertEqual(metadata["mainEntity"]["codeRepository"], project["repo"])
+        self.assertNotIn("isBasedOn", metadata["isPartOf"])
+        self.assertEqual(metadata["isPartOf"]["sameAs"], seo.SOURCE)
+
     def test_language_preferences_on_root_only(self):
         root = html("/", self.catalog)
-        self.assertIn('<title data-en="Discover creative GitHub projects · GitSteam">', root)
-        self.assertIn('data-en-content="Browse GitHub like you browse Steam.', root)
+        english = schema(html("/en/", self.catalog))
+        self.assertIn(f'<title data-en="{escape(english["name"])}">', root)
+        self.assertIn(f'data-en-content="{escape(english["description"])}"', root)
         self.assertIn('data-en="Sign in">登录</span>', root)
         for lang, title in (("en", "Sign in"), ("zh", "登录")):
             page = html(f"/{lang}/", self.catalog)
