@@ -18,7 +18,44 @@ from .traffic import TrafficStore
 from .traffic_geo import RegionLookup
 
 
+def _traffic_report(traffic, accounts, days):
+    """Join only counts by Beijing time. Daily unique counts remain independent."""
+    summary = traffic.summary(days)
+    first = max(summary["from"], summary["startedAt"][:10])
+    summary["accounts"], registrations, history = accounts.counts(first, summary["to"], timeline=True)
+    summary["accountStartedAt"] = history["startedAt"]
+    observed = {(row["date"], row["hour"]): row for row in summary["hourly"]}
+    start, end = summary["hourlyStartedAt"][:13], summary["asOf"][:13]
+    summary["hourly"] = []
+    summary["totals"]["newStars"] = 0
+    for day in summary["daily"]:
+        date = day["date"]
+        day.update(registrations=registrations.get(date, 0), newStars=None, closing=None)
+        for hour in range(24):
+            stamp = f"{date}T{hour:02d}"
+            if stamp > end:
+                break
+            slot = {"date": date, "hour": hour}
+            if stamp >= start:
+                slot.update(observed.get((date, hour)) or
+                            dict(visitors=0, engaged=0, views=0, projects=0, downloads=0, repositories=0))
+            if "returnStartedAt" in summary and stamp >= summary["returnStartedAt"][:13]:
+                slot.setdefault("trackedVisitors", 0)
+                slot.setdefault("returning", 0)
+            account = history["hours"].get(stamp)
+            if account is not None:
+                slot.update(account)
+                day["closing"] = {key: account[key] for key in ("members", "stars", "starredMembers", "githubLinked")}
+                day["newStars"] = (day["newStars"] or 0) + account["newStars"]
+                summary["totals"]["newStars"] += account["newStars"]
+            if stamp >= start or account is not None:
+                summary["hourly"].append(slot)
+    return summary
+
+
 class LocalHTTPServer(ThreadingHTTPServer):
+    # Browsers request groups of small preview files in parallel.
+    request_queue_size = 32
     daemon_threads = True
     allow_reuse_address = True
 
@@ -44,7 +81,8 @@ class AtlasHandler(SimpleHTTPRequestHandler):
             self.send_header("Set-Cookie", self._account_cookie)
         if self.path.startswith("/api/") or self.path.startswith("/manage"):
             self.send_header("X-Robots-Tag", "noindex, nofollow")
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", "public, max-age=31536000, immutable"
+                         if getattr(self, "_preview_hit", False) else "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         super().end_headers()
@@ -165,11 +203,11 @@ class AtlasHandler(SimpleHTTPRequestHandler):
             page = """<!doctype html><html lang="zh-CN" data-region="auto"><meta charset="utf-8">
                 <meta name="referrer" content="no-referrer"><meta name="color-scheme" content="dark">
                 <meta name="viewport" content="width=device-width,initial-scale=1">
-                <title data-en="Sign in with GitHub · GitSteam">GitHub 登录 · GitSteam</title><link rel="stylesheet" href="/account.css?v=20261216-lang1">
+                <title data-en="Sign in with GitHub · GitSteam">GitHub 登录 · GitSteam</title><link rel="stylesheet" href="/account.css?v=20261217-invite">
                 <body class="github-callback"><main><h1>GitSteam</h1>
                 <p id="github-result" role="status" data-en="Checking GitHub authorization…">正在确认 GitHub 授权…</p><a href="/" data-en="Back to GitSteam">返回 GitSteam</a></main>
-                <script src="/i18n.js?v=20261216-lang1" defer></script>
-                <script src="/account.js?v=20261216-lang1" defer></script></body></html>""".encode()
+                <script src="/i18n.js?v=20261217-contact1" defer></script>
+                <script src="/account.js?v=20261217-invite" defer></script></body></html>""".encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(page)))
@@ -251,6 +289,19 @@ class AtlasHandler(SimpleHTTPRequestHandler):
         try:
             self._check_local_request()
             path = urlsplit(self.path).path
+            if path.startswith("/previews/"):
+                data = self.service.previews.read(path[len("/previews/"):])
+                if data is None:
+                    self.send_error(404)
+                    return
+                self._preview_hit = True
+                self.send_response(200)
+                self.send_header("Content-Type", "image/webp")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                if not head:
+                    self.wfile.write(data)
+                return
             if seo.is_public_path(path) and self.server.template:
                 return self._public_page(path, head)
             if path == "/manage" and self.server.owner_key is None:
@@ -275,8 +326,7 @@ class AtlasHandler(SimpleHTTPRequestHandler):
                 if set(params) - {"days"} or len(days) != 1 or days[0] not in ("1", "7", "30"):
                     raise DiscoveryError("invalid_window", "统计天数不正确。",
                                          "请选择今天、近 7 天或近 30 天。", field="days")
-                summary = self._traffic().summary(int(days[0]))
-                summary["accounts"] = self.server.accounts.counts()
+                summary = _traffic_report(self._traffic(), self.server.accounts, int(days[0]))
                 return self._json(200, summary, head=head)
             if path == "/api/discovery/management":
                 return self._json(200, self.service.status(), head=head)
@@ -318,6 +368,8 @@ class AtlasHandler(SimpleHTTPRequestHandler):
             data = self._read_json()
             if path == "/api/discovery/settings":
                 return self._json(200, self.service.update_settings(data))
+            if path == "/api/discovery/featured":
+                return self._json(200, self.service.store.update_featured(data))
             if path == "/api/discovery/run":
                 keys = self.headers.get_all("Idempotency-Key", [])
                 if len(keys) > 1:

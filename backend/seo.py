@@ -8,6 +8,7 @@ from pathlib import Path
 
 from .content import parse_repository
 from .errors import DiscoveryError
+from .previews import FILE, selected
 from .timeutil import parse_iso
 
 
@@ -61,8 +62,8 @@ def _llms(origin, projects, topics):
         f"- [热度榜和新作榜]({origin}/zh/charts)",
         f"- [Latest projects]({origin}/en/latest) · [最新项目]({origin}/zh/latest)", "",
         "Charts cover this collection only. They use cumulative GitHub stars and repository creation dates.",
-        "A personal Star on GitSteam saves a project here. It does not change its GitHub star count.",
-        "榜单只比较已收录项目，按 GitHub 累计 Star 或仓库创建时间排序。站内 Star 是个人收藏。",
+        "Signing in with GitHub or linking it enables Star sync for up to 15 days after GitHub authorization. Password sign-in alone keeps sync off.",
+        "榜单只比较已收录项目，按 GitHub 累计 Star 或仓库创建时间排序。用 GitHub 登录或关联并授权后，默认开启最长 15 天的 Star 同步。点 Star 时才会尝试同步到原仓库，结果以提示为准。",
         "For licensing and setup, consult the author's repository linked on each project page.",
         "使用条件和许可请核对各项目所链接的原始仓库。", "",
     ]
@@ -180,7 +181,7 @@ def _detail(project, repo, en):
     return title, description, body, entity
 
 
-def _listing(origin, projects, repositories, en, section, topics):
+def _listing(origin, projects, repositories, en, section, topics, featured):
     prefix = "/en/" if en else "/zh/"
     topic = topics.get(section[6:]) if section and section.startswith("topic/") else None
     if section == "charts":
@@ -252,7 +253,8 @@ def _listing(origin, projects, repositories, en, section, topics):
     elif topic:
         listing("Projects in this topic" if en else "专题项目", rows(topic["keys"]))
     else:
-        listing("All projects" if en else "全部项目", rows(projects))
+        order = dict.fromkeys([key for key in featured if key in projects] + list(projects))
+        listing("All projects" if en else "全部项目", rows(order))
     title = heading + " · GitSteam" if section else heading
     return title, description, body, lists
 
@@ -320,6 +322,25 @@ def _shell(template, en, count):
     return re.sub(r'<meta name="description" [^>]+>\s*', '', template, count=1)
 
 
+def _preloads(section, key, projects, featured):
+    # Start the public catalog and the first visible images before deferred scripts.
+    links = ['<link rel="preload" href="/api/catalog" as="fetch" crossorigin="anonymous">']
+    picks = []
+    if not section:
+        picks = [selected(projects[pid], card=i > 0).get("thumbnail" if i else "preview")
+                 for i, pid in enumerate([pid for pid in featured if pid in projects][:5])]
+    elif section.startswith("projects/"):
+        project = projects[key]
+        item = selected(project) if key in featured else next(
+            (m for m in project.get("media", []) if m.get("id") == project.get("featuredId")), None)
+        picks = [(item or selected(project)).get("preview")]
+    for index, url in enumerate(dict.fromkeys(picks)):
+        if isinstance(url, str) and url.startswith("/previews/") and FILE.fullmatch(url[len("/previews/"):]):
+            priority = "auto" if index else "high"
+            links.append(f'<link rel="preload" as="image" href="{url}" fetchpriority="{priority}">')
+    return "\n  ".join(links)
+
+
 def render(path, template, catalog, *, origin=SITE):
     """Return (MIME type, text) or None for a missing page. Supply only the published catalog."""
     if not is_public_path(path):
@@ -346,7 +367,7 @@ def render(path, template, catalog, *, origin=SITE):
     else:
         if (key and key not in topics) or (section == "topics" and not topics):
             return None
-        title, description, body, entity = _listing(origin, projects, repos, en, section, topics)
+        title, description, body, entity = _listing(origin, projects, repos, en, section, topics, catalog.get("featuredIds", []))
     other = "zh" if en else "en"
     links = [f'<a href="/{lang}/">GitSteam</a>',
              f'<a href="/{lang}/latest">{"Latest" if en else "新作"}</a>',
@@ -356,7 +377,7 @@ def render(path, template, catalog, *, origin=SITE):
     links.append(f'<a href="/{other}/{section or ""}">{"简体中文" if en else "English"}</a>')
     nav = "<nav>" + " · ".join(links) + "</nav>"
     article = '<article class="public-page">' + nav + "".join(body) + "</article>"
-    head = _metadata(origin, path, en, title, description, entity)
+    head = _preloads(section, key, projects, catalog.get("featuredIds", [])) + "\n  " + _metadata(origin, path, en, title, description, entity)
     document = re.sub(r"<title\b[^>]*>[^<]*</title>", lambda _: head, _shell(template, en, len(projects)), count=1)
     mount = '<div id="project-content" tabindex="-1">'
     return "text/html", document.replace(mount + "</div>", mount + article + "</div>", 1)

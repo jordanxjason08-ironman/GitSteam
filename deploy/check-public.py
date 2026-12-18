@@ -2,6 +2,7 @@
 import argparse
 import base64
 import json
+import re
 import time
 import uuid
 from pathlib import Path
@@ -68,20 +69,46 @@ def main():
     status, catalog, _ = request("/api/catalog")
     assert status == 200 and len(catalog["projects"]) >= 16, "Public catalog unavailable"
     project_count = len(catalog["projects"])
+    featured = catalog["featuredIds"]
+    assert len(set(featured)) == len(featured) == 5 and set(featured) <= {p["id"] for p in catalog["projects"]}
     media_count = sum(len(p["media"]) for p in catalog["projects"])
+    ready = next((m for p in catalog["projects"] for m in p["media"] if m.get("preview")), None)
+    if ready:
+        for field, suffix in (("preview", ""), ("thumbnail", "-sm")):
+            path = ready[field]
+            assert re.fullmatch(r"/previews/[a-f0-9]{64}" + suffix + r"\.webp", path)
+            code, _, headers = request(path)
+            assert code == 200 and headers.get_content_type() == "image/webp"
+            assert "immutable" in headers.get("Cache-Control", "") and not headers.get("Set-Cookie")
+    assert request("/previews/index.json")[0] == 404, "Preview index must remain private"
     code, public, _ = request("/api/discovery/status")
     assert code == 200 and set(public) == {"catalogVersion"}, "Public polling must only expose catalogVersion"
     for path, data in [("/manage", None), ("/api/discovery/traffic", None), ("/api/discovery/management", None), ("/api/discovery/candidates", None),
                        ("/api/discovery/run", {"repositories": ["flowith-ai/vibe-puppet"]}),
-                       ("/api/discovery/settings", {"threshold": 0})]:
+                       ("/api/discovery/featured", {"pins": []}), ("/api/discovery/settings", {"threshold": 0})]:
         code, _, headers = request(path, data)
         assert code == 401 and headers.get("WWW-Authenticate"), path + " must require login"
     code, account, headers = request("/api/account/session")
-    assert code == 200 and account in ({"user": None, "favorites": []},
-                                       {"user": None, "favorites": [], "githubEnabled": True}), "Guest session must not contain member data"
+    # Accept legacy and combined sign-in versions. A guest must not receive
+    # identifiers, authorization data, saved projects or any unexpected field.
+    guest = {"user": None, "favorites": []}
+    if "githubEnabled" in account:
+        assert account["githubEnabled"] is True
+        guest["githubEnabled"] = True
+        if "githubSyncAvailable" in account:
+            assert type(account["githubSyncAvailable"]) is bool
+            guest["githubSyncAvailable"] = account["githubSyncAvailable"]
+    assert code == 200 and account == guest, "Guest session must not contain member data"
     assert "no-store" in headers.get("Cache-Control",""), "Account state must not be cached"
     assert "frame-ancestors 'none'" in headers.get("Content-Security-Policy",""), "Expected framing protection"
-    for path in ["/.env", "/.work/discovery.sqlite3", "/.work/accounts.sqlite3", "/.work/traffic.sqlite3", "/backend/httpd.py"]:
+    for action, body, reason in (("login", {"username": "check"}, "unexpected_fields"),
+                                 ("register", {"username": "check"}, "invalid_contact"),
+                                 ("migrate", {"username": "check", "contact": "invalid"}, "invalid_contact")):
+        code, error, headers = request("/api/account/" + action, body, origin=args.url.rstrip("/"))
+        assert code == 400 and error["error"]["code"] == reason and not headers.get("Set-Cookie")
+        assert error["error"]["action"] and (reason != "invalid_contact" or error["error"]["field"] == "contact")
+    assert request("/api/account/migrate", {}, origin="https://untrusted.invalid")[0] == 403
+    for path in ["/.env", "/.work/discovery.sqlite3", "/.work/accounts.sqlite3", "/.work/accounts.key", "/.work/traffic.sqlite3", "/backend/httpd.py"]:
         assert request(path)[0] in (403, 404), path + " must not be served"
     print("Public catalog:", project_count, "projects /", media_count, "media; private routes protected.")
 
@@ -89,9 +116,33 @@ def main():
         assert request("/manage", authenticated=True)[0] == 200, "Owner page unavailable"
         code, status, _ = request("/api/discovery/management", authenticated=True)
         assert code == 200 and "settings" in status and "activeJob" in status, "Owner status unavailable"
+        if status["catalogVersion"] == catalog["catalogVersion"]:
+            assert status["featured"]["ids"] == featured, "Public and managed rotations differ"
+        code, error, _ = request("/api/discovery/featured", {"pins": [], "revision": 0}, True, args.url)
+        assert code == 400 and error["error"]["code"] == "invalid_featured"
         code, metrics, _ = request("/api/discovery/traffic?days=7", authenticated=True)
         assert code == 200 and len(metrics["daily"]) == 7, "Owner traffic unavailable"
+        accounts = metrics["accounts"]
+        assert set(accounts) == {"members", "registrations", "undated", "stars", "starredMembers", "githubLinked"}
+        assert all(type(value) is int and value >= 0 for value in accounts.values())
+        assert accounts["starredMembers"] <= accounts["members"] and accounts["githubLinked"] <= accounts["members"]
+        assert not accounts["stars"] or accounts["starredMembers"] > 0
         assert metrics["totals"]["engaged"] <= metrics["totals"]["visitors"]
+        assert all(metrics[key].endswith("+08:00") for key in ("hourlyStartedAt", "accountStartedAt", "returnStartedAt", "asOf"))
+        hours = metrics["hourly"]
+        assert 0 < len(hours) <= 7 * 24
+        assert len({(row["date"], row["hour"]) for row in hours}) == len(hours)
+        stock = {"members", "stars", "starredMembers", "githubLinked"}
+        allowed = stock | {"returning", "trackedVisitors", "date", "hour", "registrations", "newStars", "visitors", "engaged",
+                           "views", "projects", "downloads", "repositories"}
+        assert all(set(row) <= allowed and 0 <= row["hour"] < 24
+                   and 0 <= row.get("engaged", 0) <= row.get("visitors", 0) for row in hours)
+        for row in [metrics["totals"], *metrics["daily"], *hours]:
+            assert 0 <= row.get("returning", 0) <= row.get("trackedVisitors", 0) <= row.get("visitors", 0)
+        assert all(key in metrics["totals"] and key in hours[-1] for key in ("returning", "trackedVisitors"))
+        assert metrics["totals"]["newStars"] == sum(row.get("newStars", 0) for row in hours)
+        assert metrics["totals"]["newStars"] == sum(row["newStars"] or 0 for row in metrics["daily"])
+        assert all(hours[-1][key] == metrics["daily"][-1]["closing"][key] == accounts[key] for key in stock)
         assert metrics["audienceStartedAt"] and set(metrics["audience"]) == {"region", "device", "browser"}
         for rows in metrics["audience"].values():
             assert all(set(row) == {"label", "visitors", "engaged", "views"}

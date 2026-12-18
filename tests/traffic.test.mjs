@@ -5,8 +5,9 @@ import {webcrypto} from 'node:crypto';
 import vm from 'node:vm';
 const script = readFileSync(new URL('../dist/traffic.js', import.meta.url),'utf8');
 
-function browser({path='/en/projects/kurocat', referrer='', privacy={}, retry=false, denied=false}={}) {
+function browser({path='/en/projects/kurocat', referrer='', privacy={}, retry=false, denied=false, english=false}={}) {
   const events = [], handlers = {}, timers = [], window = {crypto:webcrypto};
+  if (english) window.ATLAS_I18N = {t:(_zh,en)=>en};
   const storage = new Map();
   const localStorage = {getItem:k=>storage.get(k),setItem(k,v){if (denied) throw Error();storage.set(k,v);}};
   const document = {referrer, addEventListener(type, handler){handlers[type] = handler;}};
@@ -17,7 +18,7 @@ function browser({path='/en/projects/kurocat', referrer='', privacy={}, retry=fa
   vm.runInNewContext(script, {window,document,navigator:privacy,location:new URL('https://example.org'+path),
     localStorage,sessionStorage:localStorage,fetch,crypto:webcrypto,URL,AbortController,
     setTimeout(fn,ms){ if (ms===1200) timers.push(fn); },clearTimeout(){}});
-  return {events,timers,visit:window.ATLAS_TRAFFIC.page,click(selector,path='/a/b'){
+  return {window,events,timers,visit:window.ATLAS_TRAFFIC.page,click(selector,path='/a/b'){
     const link={matches:s=>s.includes(selector),hostname:'github.com',pathname:path};
     handlers.click({type:'click',target:{closest:()=>link}});
   }};
@@ -79,4 +80,144 @@ test('a transient failure retries at most once with the original event id',async
   assert.equal(b.timers.length,1);
   await b.timers.shift()();
   assert.equal(b.events.length,2);assert.equal(b.events[0].body,b.events[1].body);assert.equal(b.timers.length,0);
+});
+
+test('site accounts count distinct people separately from current Stars and period signups',async()=>{
+  for (const english of [false,true]) {
+    const {window}=browser({path:'/manage#updates',english});
+    const output={setAttribute(){},replaceChildren(){this.innerHTML=''}};
+    let click;
+    const root={isConnected:true,querySelector:selector=>selector==='[data-report]'?output:{},
+      querySelectorAll:()=>[],addEventListener:(_event,handler)=>{click=handler}};
+    const accounts={members:16,starredMembers:5,githubLinked:2,stars:12,undated:0};
+    window.ATLAS_CATALOG={request:async route=>({
+      startedAt:'2026-12-15T10:00:00',from:'2026-12-17',to:'2026-12-17',
+      daily:[],sources:[],totals:{visitors:0},accounts:{...accounts,registrations:route.endsWith('=7')?3:0}
+    })};
+    window.ATLAS_TRAFFIC.mount(root);
+    for(const signups of [3,0]){
+      if(!signups)click({target:{closest:()=>({dataset:{days:'1'}})}});
+      await new Promise(resolve=>setImmediate(resolve));
+      for(const [label,count] of [[english?'Users who starred':'点过 Star 的人数',5],
+        [english?'Linked to GitHub':'已绑定 GitHub',2],[english?'Current Stars':'当前 Star 总数',12],
+        [english?'New signups':'新增注册',signups]]){
+        assert.ok(output.innerHTML.includes('<span>'+label+'</span><strong class="">'+count+'</strong>'),label);
+      }
+      assert.match(output.innerHTML,english?/All dates/:/不受日期筛选影响/);
+    }
+  }
+});
+
+const settle = () => new Promise(resolve=>setImmediate(resolve));
+function dashboard(english=false) {
+  const {window} = browser({path:'/manage#updates',english});
+  const events={}, pending=[], controls=[];
+  const chart={innerHTML:'',querySelector:()=>null,getBoundingClientRect:()=>({bottom:0})};
+  const output={innerHTML:'', setAttribute(){},replaceChildren(){this.innerHTML='';},querySelectorAll:()=>[],
+    querySelector:q=>q==='#traffic-timeline'?chart:null};
+  const refresh={},status={};
+  const root={isConnected:true, querySelectorAll:()=>controls,addEventListener:(name,handler)=>{events[name]=handler;},
+    querySelector:q=>q==='[data-report]'?output:q==='[data-refresh]'?refresh:status};
+  window.ATLAS_CATALOG={request:path=>new Promise((resolve,reject)=>pending.push({path,resolve,reject}))};
+  window.ATLAS_TRAFFIC.mount(root);
+  const click=dataset=>events.click({target:{closest:()=>dataset===refresh?refresh:{dataset}}});
+  return {output, pending, status, chart, click, refresh:()=>click(refresh), select:value=>events.change({target:{value,matches:()=>true}})};
+}
+function sample(){
+  const one='2026-12-16',two='2026-12-17';
+  const old={members:10,starredMembers:3,githubLinked:2,stars:8};
+  const latest={...old,members:13,stars:7};
+  const morning={visitors:103,engaged:35,registrations:1,newStars:1,views:200,projects:35,downloads:8,repositories:7};
+  const afternoon={returning:3,trackedVisitors:12,visitors:120,engaged:92,registrations:2,newStars:0,views:215,projects:110,downloads:0,repositories:8};
+  return {startedAt:one+'T11:00:00+08:00',asOf:two+'T16:28:42+08:00',days:7,from:'2026-12-11',to:two,
+    returnStartedAt:two+'T16:02:00+08:00',hourlyStartedAt:one+'T23:22:00+08:00',accountStartedAt:two+'T15:20:00+08:00',
+    accounts:{...latest,registrations:6,undated:1},totals:{...afternoon,engaged:100,newStars:1},sources:[],
+    daily:[{...morning,date:one,engaged:37,registrations:3,newStars:null,closing:null},
+      {...afternoon,date:two,engaged:98,registrations:3,newStars:1,closing:latest}],
+    hourly:[{...morning,date:one,hour:23,registrations:undefined,newStars:undefined},
+      {...morning,...old,date:two,hour:15},{...afternoon,...latest,date:two,hour:16}]};
+}
+test('the timeline changes metrics, opens days and separates new, historical and current Star measures',async()=>{
+  for(const english of [false,true]){
+    const d=dashboard(english);
+    d.pending.shift().resolve(sample());
+    await settle();
+    assert.equal(d.output.innerHTML.match(/data-metric="/g)?.length,13);
+    assert.match(d.output.innerHTML,/data-metric="engaged"\s+aria-pressed="true"/);
+    assert.match(d.output.innerHTML,english?/Peak 98 · 2026-12-17/:/最高 98 人 · 2026-12-17/);
+    d.click({drill:'2026-12-17'});
+    assert.match(d.chart.innerHTML,english?/Peak 92 · 16:00–17:00/:/最高 92 人 · 16:00–17:00/);
+    assert.equal(d.chart.innerHTML.match(/data-point="/g)?.length,24);
+    assert.equal(d.chart.innerHTML.match(/class="timeline-gap"/g)?.length,22);
+    d.select('2026-12-16');
+    assert.match(d.chart.innerHTML, /23:00–24:00/);
+    d.click({metric:'registrations'});
+    assert.match(d.chart.innerHTML, /2026-12-17" selected/);
+    assert.match(d.chart.innerHTML,english?/Peak 2 · 16:00–17:00/:/最高 2 人 · 16:00–17:00/);
+    for(const metric of ['visitors','projects','views','downloads','repositories','members','githubLinked','newStars','stars','starredMembers']){
+      d.click({metric});
+      assert.doesNotMatch(d.chart.innerHTML,/undefined|NaN|Infinity/);
+      if(english) assert.doesNotMatch(d.chart.innerHTML,/\p{Script=Han}/u);
+      if(metric==='newStars'){
+        assert.match(d.chart.innerHTML,/15:00–16:00 · 1/);
+        assert.match(d.chart.innerHTML,/16:00–17:00 · 0/);
+      }
+      if(metric==='stars')assert.match(d.chart.innerHTML,/15:00–16:00 · 8/);
+      if(metric==='starredMembers')assert.match(d.chart.innerHTML,/16:00–17:00 · 3/);
+    }
+    d.click({unit:'day'});
+    assert.match(d.chart.innerHTML,/2026-12-17 · 3/);
+    assert.match(d.chart.innerHTML,/2026-12-16 · (未统计|No data)/);
+    assert.equal(d.pending.length,0);
+  }
+});
+test('range switches ignore stale responses, retain choices and clear private results on lost access',async()=>{
+  const d=dashboard();
+  d.pending.shift().resolve(sample());
+  await settle();
+  d.click({metric:'newStars'});
+  d.click({days:'30'});d.click({days:'1'});
+  assert.equal(d.pending[1].path,'/api/discovery/traffic?days=1');
+  const value=sample();
+  d.pending.pop().resolve({...value,days:1,from:value.to,daily:value.daily.slice(-1)});
+  await settle();
+  assert.match(d.output.innerHTML,/data-unit="hour" aria-pressed="true"/);
+  assert.match(d.output.innerHTML,/新增 Star 时间线/);
+  const current=d.output.innerHTML;
+  d.pending.pop().resolve(sample());
+  await settle();
+  assert.equal(d.output.innerHTML,current);
+  d.refresh();
+  d.pending.pop().reject({status:503,code:'traffic_unavailable'});
+  await settle();
+  assert.equal(d.output.innerHTML,current);
+  assert.match(d.status.textContent,/存储空间和权限/);
+  d.refresh();
+  d.pending.pop().reject({status:403});
+  await settle();
+  assert.equal(d.output.innerHTML,'');
+  assert.match(d.status.textContent,/重新登录管理后台/);
+});
+
+test('return rate uses only measured visitors and shows the ratio by day and hour',async()=>{
+  for (const english of [false,true]) {
+    const d=dashboard(english), report=sample();
+    d.pending.shift().resolve(report);
+    await settle();
+    assert.match(d.output.innerHTML,/data-metric="returning"[\s\S]*?25%[\s\S]*?3 \/ 12/);
+    d.click({metric:'returning'});
+    assert.match(d.chart.innerHTML,/2026-12-17 · 25% \(3 \/ 12\)/);
+    assert.match(d.chart.innerHTML,/2026-12-16 · (未统计|No data)/);
+    d.click({drill:'2026-12-17'});
+    assert.match(d.chart.innerHTML,/16:00–17:00 · 25% \(3 \/ 12\)/);
+    assert.doesNotMatch(d.chart.innerHTML,/NaN|undefined|Infinity/);
+    const none=dashboard(english);
+    const empty=sample();
+    for (const r of [empty.totals,...empty.hourly,...empty.daily])Object.assign(r,{trackedVisitors:0,returning:0});
+    none.pending.shift().resolve(empty);
+    await settle();
+    none.click({metric:'returning'});
+    assert.match(none.chart.innerHTML,english?/No tracked visitors/:/暂无可计算回访率/);
+    assert.doesNotMatch(none.chart.innerHTML,/NaN|undefined|Infinity/);
+  }
 });

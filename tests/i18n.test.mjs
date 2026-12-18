@@ -57,6 +57,18 @@ test('explicit links are temporary, saved choice wins over region, auto clears i
   assert.deepEqual(page({region:'zh',stored:'en'}).change('auto'), [undefined,'','#search']);
   assert.deepEqual(page({region:'en',denied:true}).change('zh'), [undefined,'?lang=zh','#search']);
 });
+test('language switch restores the contact update form without carrying over credentials',()=>{
+  const {ctx}=page();
+  const opened=[];
+  ctx.history.state={gitsteamLanguage:{dialog:'migrate'}};
+  ctx.history.replaceState=state=>{ctx.history.state=state;};
+  ctx.document.getElementById=id=>({click(){opened.push(id);}});
+  ctx.document.addEventListener=(name,callback)=>{if(name==='DOMContentLoaded')callback();};
+  vm.runInContext(source,ctx);
+  assert.deepEqual(opened,['account-entry','account-migrate']);
+  assert.equal(ctx.history.state.gitsteamLanguage,undefined);
+});
+
 test('English discovery renders the offline seed, charts, topics and guest pages and keeps Chinese search',()=>{
   const {ctx} = page({region:'en'});
   const {document,window} = ctx;

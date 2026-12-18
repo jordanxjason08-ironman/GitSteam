@@ -1,4 +1,4 @@
-"""Anonymous traffic counters. Keep daily aggregates, never the browsing trail."""
+"""Anonymous traffic counters. Keep daily and hourly aggregates, never the browsing trail."""
 
 import hashlib
 import os
@@ -14,12 +14,19 @@ from .errors import DiscoveryError
 
 BEIJING = timezone(timedelta(hours=8))
 WINDOWS = (1, 7, 30)
+VISIT_GAP = 30 * 60
 SOURCES = ("direct", "github", "search", "ai", "other")
 KINDS = ("view", "project", "download", "repository")
 DEVICES = ("desktop", "phone", "tablet", "unknown")
 BROWSERS = ("wechat", "edge", "firefox", "chrome", "safari", "samsung", "opera",
             "qq", "uc", "webview", "other", "unknown")
 IDENTIFIER = re.compile(r"(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})", re.I)
+INCREMENT = """
+    views = views + excluded.views,
+    projects = projects + excluded.projects,
+    downloads = downloads + excluded.downloads,
+    repositories = repositories + excluded.repositories
+"""
 COUNTS = """
     COUNT(DISTINCT visitor) AS visitors,
     COUNT(DISTINCT CASE WHEN projects + downloads + repositories > 0 THEN visitor END) AS engaged,
@@ -42,9 +49,30 @@ def _identifier(payload, field, label):
 def _prune(db, today):
     # Bound each write even after a long idle period. Queries always filter by day.
     cutoff = (today - timedelta(days=max(WINDOWS) - 1)).isoformat()
-    for table in ("receipts", "traffic", "audience"):
+    for table in ("receipts", "traffic", "audience", "traffic_hourly",
+                  "return_last", "return_daily", "return_hourly"):
         db.execute(f"""DELETE FROM {table} WHERE rowid IN
                     (SELECT rowid FROM {table} WHERE day < ? ORDER BY day LIMIT 512)""", (cutoff,))
+    return cutoff
+
+
+def _record_visit(db, day, hour, timestamp, cutoff, digest, hourly_digest):
+    # Only the most recent event needs an exact time. Never infer a return
+    # from a legacy daily counter, an expired row awaiting pruning or a retry.
+    previous = db.execute("SELECT last_seen FROM return_last WHERE visitor=? AND day>=?",
+                          (digest, cutoff)).fetchone()
+    returned = previous is not None and timestamp - previous[0] >= VISIT_GAP
+    db.execute("""INSERT INTO return_last(visitor, day, last_seen) VALUES(?, ?, ?)
+                  ON CONFLICT(visitor) DO UPDATE SET day=excluded.day, last_seen=excluded.last_seen
+                  WHERE excluded.last_seen > return_last.last_seen""", (digest, day, timestamp))
+    # Deduplicate independently at each granularity. A continuing visit
+    # crossing an hour or midnight does not carry the return flag forward.
+    db.execute("""INSERT INTO return_daily(day, visitor, has_return) VALUES(?, ?, ?)
+                  ON CONFLICT(day, visitor) DO UPDATE SET has_return=1
+                  WHERE excluded.has_return=1 AND has_return=0""", (day, digest, returned))
+    db.execute("""INSERT INTO return_hourly(day, hour, visitor, has_return) VALUES(?, ?, ?, ?)
+                  ON CONFLICT(day, hour, visitor) DO UPDATE SET has_return=1
+                  WHERE excluded.has_return=1 AND has_return=0""", (day, hour, hourly_digest, returned))
 
 
 class TrafficStore:
@@ -78,10 +106,29 @@ class TrafficStore:
                     dimension TEXT NOT NULL, label TEXT NOT NULL,
                     views INTEGER NOT NULL, engaged INTEGER NOT NULL,
                     PRIMARY KEY(day, visitor, dimension, label));
+                CREATE TABLE IF NOT EXISTS hourly_tracking(
+                    id INTEGER PRIMARY KEY CHECK(id=1), started TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS traffic_hourly(
+                    day TEXT NOT NULL, hour INTEGER NOT NULL CHECK(hour BETWEEN 0 AND 23),
+                    visitor BLOB NOT NULL, views INTEGER NOT NULL, projects INTEGER NOT NULL,
+                    downloads INTEGER NOT NULL, repositories INTEGER NOT NULL,
+                    PRIMARY KEY(day, hour, visitor));
+                CREATE TABLE IF NOT EXISTS return_tracking(
+                    id INTEGER PRIMARY KEY CHECK(id=1), started TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS return_last(
+                    visitor BLOB PRIMARY KEY, day TEXT NOT NULL, last_seen REAL NOT NULL);
+                CREATE INDEX IF NOT EXISTS return_last_day ON return_last(day);
+                CREATE TABLE IF NOT EXISTS return_daily(
+                    day TEXT NOT NULL, visitor BLOB NOT NULL, has_return INTEGER NOT NULL,
+                    PRIMARY KEY(day, visitor));
+                CREATE TABLE IF NOT EXISTS return_hourly(
+                    day TEXT NOT NULL, hour INTEGER NOT NULL CHECK(hour BETWEEN 0 AND 23),
+                    visitor BLOB NOT NULL, has_return INTEGER NOT NULL,
+                    PRIMARY KEY(day, hour, visitor));
                 PRAGMA user_version=1;
             """)
-            db.execute("INSERT OR IGNORE INTO tracking VALUES (1, ?)", (now.isoformat(timespec="seconds"),))
-            db.execute("INSERT OR IGNORE INTO audience_tracking VALUES (1, ?)", (now.isoformat(timespec="seconds"),))
+            for table in ("tracking", "audience_tracking", "hourly_tracking", "return_tracking"):
+                db.execute(f"INSERT OR IGNORE INTO {table} VALUES (1, ?)", (now.isoformat(timespec="seconds"),))
             _prune(db, now.date())
 
     @contextmanager
@@ -116,26 +163,33 @@ class TrafficStore:
                     raise DiscoveryError("invalid_traffic_" + field, name + "分类不正确，本次未计入。",
                                          "请提交允许的" + name + "分类，无法识别时使用 unknown。", field=field)
                 dimensions[field] = payload[field]
-        today = datetime.fromtimestamp(self.clock(), BEIJING).date()
-        day = today.isoformat()
         with self._db() as db:
             # Commit the receipt and increment together. Retries within the
             # retention window are harmless across midnight and restarts.
             db.execute("BEGIN IMMEDIATE")
-            _prune(db, today)
+            timestamp = self.clock()
+            now = datetime.fromtimestamp(timestamp, BEIJING)
+            day = now.date().isoformat()
+            cutoff = _prune(db, now.date())
             inserted = db.execute("INSERT OR IGNORE INTO receipts VALUES(?, ?)",
                                   (hashlib.sha256(visitor + event).digest(), day))
             if inserted.rowcount:
                 digest = hashlib.sha256(visitor).digest()
+                counts = tuple(kind == k for k in KINDS)
                 db.execute("""
                     INSERT INTO traffic (day, visitor, source, views, projects, downloads, repositories)
                     VALUES (?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(day, visitor, source) DO UPDATE SET
-                        views = views + excluded.views,
-                        projects = projects + excluded.projects,
-                        downloads = downloads + excluded.downloads,
-                        repositories = repositories + excluded.repositories
-                """, (day, digest, source, *(kind == k for k in KINDS)))
+                """ + INCREMENT, (day, digest, source, *counts))
+                # A separate digest per hour deduplicates across sources without a cross-hour identifier.
+                bucket = f"hourly/{day}/{now.hour}/".encode("ascii")
+                hourly_digest = hashlib.sha256(bucket + visitor).digest()
+                db.execute("""
+                    INSERT INTO traffic_hourly (day, hour, visitor, views, projects, downloads, repositories)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(day, hour, visitor) DO UPDATE SET
+                """ + INCREMENT, (day, now.hour, hourly_digest, *counts))
+                _record_visit(db, day, now.hour, timestamp, cutoff, digest, hourly_digest)
                 # Separate marginal counts, without an IP, raw UA or event trail.
                 db.executemany("""
                     INSERT INTO audience (day, visitor, dimension, label, views, engaged)
@@ -151,7 +205,8 @@ class TrafficStore:
         if type(days) is not int or days not in WINDOWS:
             raise DiscoveryError("invalid_traffic_days", "流量统计的日期范围不正确。",
                                  "请选择今天、近 7 天或近 30 天。", field="days")
-        today = datetime.fromtimestamp(self.clock(), BEIJING).date()
+        now = datetime.fromtimestamp(self.clock(), BEIJING)
+        today = now.date()
         first = today - timedelta(days=days - 1)
         bounds = (first.isoformat(), today.isoformat())
         # All breakdowns use one snapshot. Visitor counts cannot be summed across groups.
@@ -159,10 +214,35 @@ class TrafficStore:
             db.execute("BEGIN")
             started = db.execute("SELECT started FROM tracking WHERE id=1").fetchone()[0]
             totals = dict(db.execute("SELECT " + COUNTS, bounds).fetchone())
+            empty_source = dict.fromkeys(totals, 0)
             daily = {r["date"]: dict(r) for r in db.execute(
                 "SELECT day AS date, " + COUNTS + " GROUP BY day", bounds)}
             sources = {r["source"]: dict(r) for r in db.execute(
                 "SELECT source, " + COUNTS + " GROUP BY source", bounds)}
+            hourly_start = db.execute("SELECT started FROM hourly_tracking WHERE id=1").fetchone()[0]
+            return_start = db.execute("SELECT started FROM return_tracking WHERE id=1").fetchone()[0]
+            tracked, returning = db.execute("""
+                SELECT COUNT(DISTINCT visitor), COUNT(DISTINCT CASE WHEN has_return THEN visitor END)
+                FROM return_daily WHERE day BETWEEN ? AND ?
+            """, bounds).fetchone()
+            totals.update(trackedVisitors=tracked, returning=returning)
+            by_day = {r[0]: (r[1], r[2]) for r in db.execute("""
+                SELECT day, COUNT(*), SUM(has_return) FROM return_daily
+                WHERE day BETWEEN ? AND ? GROUP BY day
+            """, bounds)}
+            for date, row in daily.items():
+                row["trackedVisitors"], row["returning"] = by_day.get(date, (0, 0))
+            # One row per browser per hour. Report observed hours only, never infer them from daily counts.
+            hourly = [dict(row) for row in db.execute("""
+                SELECT day AS date, hour, COUNT(*) AS visitors,
+                       COUNT(has_return) AS trackedVisitors, COALESCE(SUM(has_return), 0) AS "returning",
+                       SUM(projects + downloads + repositories > 0) AS engaged,
+                       SUM(views) AS views, SUM(projects) AS projects,
+                       SUM(downloads) AS downloads, SUM(repositories) AS repositories
+                FROM traffic_hourly LEFT JOIN return_hourly USING(day, hour, visitor)
+                WHERE day BETWEEN ? AND ? AND (day < ? OR hour <= ?)
+                GROUP BY day, hour ORDER BY day, hour
+            """, (*bounds, bounds[1], now.hour))]
             audience_start = db.execute("SELECT started FROM audience_tracking WHERE id=1").fetchone()[0]
             audience = {"region": [], "device": [], "browser": []}
             for row in db.execute("""
@@ -178,7 +258,9 @@ class TrafficStore:
         dates = [(first + timedelta(days=i)).isoformat() for i in range(days)]
         return {
             "days": days, "startedAt": started, "from": bounds[0], "to": bounds[1], "totals": totals,
+            "asOf": now.isoformat(timespec="seconds"), "hourlyStartedAt": hourly_start, "hourly": hourly,
+            "returnStartedAt": return_start,
             "daily": [daily.get(d, dict(empty, date=d)) for d in dates],
-            "sources": [sources.get(s, dict(empty, source=s)) for s in SOURCES],
+            "sources": [sources.get(s, dict(empty_source, source=s)) for s in SOURCES],
             "audienceStartedAt": audience_start, "audience": audience,
         }

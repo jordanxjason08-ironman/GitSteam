@@ -55,6 +55,87 @@ class ServiceTests(unittest.TestCase):
         self.service.close()
         self.folder.cleanup()
 
+    def test_rotation_uses_successful_batch_stars_then_previous_slots_and_preserves_pins(self):
+        original = self.github.collect
+        values = {"a": 400, "b": 120, "c": 920, "d": 300, "e": 210, "f": 920, "g": 80}
+
+        def collect(full_name, metadata=None):
+            snapshot = original(full_name, metadata)
+            snapshot["metadata"]["stargazers_count"] = values[full_name.split("/")[1]]
+            return snapshot
+
+        def run(names):
+            job, _ = self.service.submit({"repositories": ["studio/" + n for n in names]})
+            return self.service.execute(job["id"])
+
+        self.github.collect = collect
+        self.service.update_settings({"threshold": 0})
+        self.github.failures["studio/z"] = "network_timeout"
+        batch = run("zfbadec")
+        self.assertEqual(batch["state"], "partial")
+        self.assertEqual(batch["counts"]["published"], 6)
+        self.assertEqual([r["name"] for r in batch["publishedProjects"]], list("cfadeb"))
+        keys = {item["name"]: item["id"] for item in batch["publishedProjects"]}
+        self.assertEqual(self.service.catalog()["featuredIds"], [keys[c] for c in "cfade"])
+        self.assertEqual(self.service.status()["recentPublications"][0]["publishedProjects"], batch["publishedProjects"])
+        pins = [keys["e"], None, keys["c"], None, None]
+        result = self.service.store.update_featured({"pins": pins, "revision": 0})
+        self.assertEqual(result["featured"]["ids"], [keys[c] for c in "efcad"])
+        second = run("bg")
+        self.assertEqual(second["counts"]["updated"], 1)
+        self.assertEqual(second["counts"]["published"], 1)
+        self.assertEqual(second["updatedProjects"][0]["id"], keys["b"])
+        keys["g"] = second["publishedProjects"][0]["id"]
+        self.assertEqual(self.service.catalog()["featuredIds"], [keys[c] for c in "ebcgf"])
+        run("z")
+        self.assertEqual(len(self.service.status()["recentPublications"]), 2)
+        self.assertEqual(self.service.catalog()["featuredIds"], [keys[c] for c in "ebcgf"])
+        self.service.close()
+        from backend.config import Config
+        self.service = self.module.DiscoveryService(Config(self.root), github=self.github)
+        self.assertEqual(self.service.status()["featured"]["pins"], pins)
+        result = self.service.store.update_featured({"pins": [None] * 5, "revision": 1})
+        self.assertEqual(result["featured"]["ids"], [keys[c] for c in "bgcfa"])
+
+    def test_manual_publication_is_promoted_only_once_and_concurrent_edits_are_checked(self):
+        self.service.update_settings({"autoPublish": False})
+        job, _ = self.service.submit({"repositories": ["x/a", "x/b"]})
+        result = self.service.execute(job["id"])
+        self.assertEqual(result["publishedProjects"], [])
+        self.assertEqual(self.service.catalog()["featuredIds"], ["seed"])
+        a, b = (c["id"] for c in self.service.candidates()["items"])
+        for key in (a, b, a):
+            self.service.publish(key)
+        self.assertEqual(self.service.catalog()["featuredIds"], [b, a, "seed"])
+        self.assertEqual(self.service.status()["recentPublications"], [])
+
+        def save(key):
+            from backend.errors import DiscoveryError
+            try:
+                self.service.store.update_featured({"revision": 0, "pins": [key] + [None] * 4})
+                return "saved"
+            except DiscoveryError as exc:
+                return exc.code
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertCountEqual(list(pool.map(save, [a, b])), ["saved", "featured_conflict"])
+
+    def test_legacy_rotation_import_requires_exact_batch_and_preserves_job(self):
+        job, _ = self.service.submit({"repositories": ["x/a", "x/b"]})
+        done = self.service.execute(job["id"])
+        expected = done.pop("publishedProjects")
+        done.pop("updatedProjects")
+        store = self.service.store
+        for discrepancy in (1, 0):
+            done["counts"]["published"] = len(expected) + discrepancy
+            with store.connection:
+                store.connection.execute("DELETE FROM meta WHERE key IN ('featuredQueue','recentPublications')")
+                store.connection.execute("UPDATE jobs SET payload=? WHERE id=?", (json.dumps(done), done["id"]))
+            store.initialize_featured()
+            self.assertEqual(store.last_job().get("publishedProjects"), None if discrepancy else expected)
+            self.assertEqual(store.get_job(done["id"]), done)
+        self.assertEqual(store.featured()["ids"][:2], [p["id"] for p in expected])
+
     def test_initial_catalog_preserves_seed_and_does_not_run_network_on_start(self):
         self.assertEqual(len(self.service.catalog()["projects"]), 1)
         self.assertEqual(self.service.catalog()["projects"][0]["subtitle"], "人工保留")

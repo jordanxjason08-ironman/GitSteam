@@ -51,6 +51,23 @@ class HttpTests(unittest.TestCase):
             data = raw.decode()
         return response.status, data
 
+    def test_public_previews_only_serve_known_local_webp_pairs(self):
+        cache = self.service.previews
+        name = "a" * 64
+        cache.allowed = frozenset([name])
+        cache.folder.mkdir(exist_ok=True)
+        (cache.folder / (name + ".webp")).write_bytes(b"RIFF0000WEBPtest")
+        cache.client = Mock()
+        path = "/previews/" + name + ".webp"
+        self.assertEqual(self.request("GET", path), (200, "RIFF0000WEBPtest"))
+        self.assertEqual(self.last_response_headers["Content-Type"], "image/webp")
+        self.assertIn("immutable", self.last_response_headers["Cache-Control"])
+        self.assertEqual(self.request("HEAD", path), (200, ""))
+        for suffix in ("index.json", "../index.html", "b"*64 + ".webp", name + "-sm.webp"):
+            self.assertEqual(self.request("GET", "/previews/" + suffix)[0], 404)
+            self.assertEqual(self.last_response_headers["Cache-Control"], "no-store")
+        cache.client.request.assert_not_called()
+
     def test_download_metadata_only_looks_up_a_published_id(self):
         calls = []
         self.service.releases.lookup = lambda repo: calls.append(repo) or {"repo": repo, "packages": [], "tag": None}
@@ -74,7 +91,8 @@ class HttpTests(unittest.TestCase):
     def test_catalog_static_and_status_contracts(self):
         status, data = self.request("GET", "/api/catalog")
         self.assertEqual(status, 200)
-        self.assertEqual(set(data), {"projects", "repositories", "checkedAt", "catalogVersion"})
+        self.assertEqual(set(data), {"projects", "repositories", "checkedAt", "catalogVersion", "featuredIds"})
+        self.assertEqual(data["featuredIds"], [])
         self.assertEqual(self.request("GET", "/")[1], "<h1>Atlas</h1>")
         self.assertEqual(self.last_response_headers.get("Cache-Control"), "no-store")
         status, data = self.request("GET", "/api/discovery/status")
@@ -82,7 +100,7 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(data, {"catalogVersion": self.service.status()["catalogVersion"]})
         status, data = self.request("GET", "/api/discovery/management")
         self.assertEqual(status, 200)
-        self.assertEqual(set(data), {"settings", "nextRunAt", "lastRunAt", "activeJob", "lastJob", "catalogVersion", "githubTokenConfigured", "modelConfigured", "scoringMode", "translations"})
+        self.assertEqual(set(data), {"settings", "nextRunAt", "lastRunAt", "activeJob", "lastJob", "catalogVersion", "githubTokenConfigured", "modelConfigured", "scoringMode", "translations", "featured", "recentPublications"})
         self.assertEqual(data["translations"], {"enabled": False})
         self.assertIsNone(data["lastJob"])
         self.assertGreaterEqual(data["catalogVersion"], 1)
@@ -95,7 +113,7 @@ class HttpTests(unittest.TestCase):
         headers = {**owner, "X-Atlas-Client": "web"}
         self.assertEqual(self.request("GET", "/")[0], 404)
         for method, route in [("GET", "management"), ("GET", "jobs/sample"), ("GET", "candidates"),
-                              ("POST", "settings"), ("POST", "run"), ("POST", "candidates/sample/publish")]:
+                              ("POST", "settings"), ("POST", "run"), ("POST", "featured"), ("POST", "candidates/sample/publish")]:
             code, body = self.request(method, "/api/discovery/" + route, {} if method == "POST" else None)
             self.assertEqual(code, 403)
             self.assertEqual(body["error"]["code"], "management_required")
@@ -112,7 +130,45 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(self.request("GET", "/api/discovery/status")[1], {"catalogVersion":status["catalogVersion"]})
         self.assertEqual(self.request("GET", "/api/account/session")[0], 403)
 
+    def test_featured_pins_reject_nonpublic_ids_and_stale_edits(self):
+        self.server.owner_key = secrets.token_hex(32).encode()
+        owner = {"X-Atlas-Management": self.server.owner_key.decode(), "X-Atlas-Client": "web"}
+        path = "/api/discovery/featured"
+        self.service.update_settings({"autoPublish": False})
+        job, _ = self.service.submit({"repositories": ["studio/puppet"]})
+        self.service.execute(job["id"])
+        key = self.service.candidates()["items"][0]["id"]
+        valid = {"pins": [key, None, None, None, None], "revision": 0}
+        for pins, reason, action in [([None], "5 个位置", "重新加载"),
+                                     (valid["pins"], "第 1 位", "已收录"),
+                                     ([None] * 4 + [{}], "第 5 位", "已收录")]:
+            code, error = self.request("POST", path, dict(valid, pins=pins), owner)
+            self.assertEqual(code, 400)
+            self.assertIn(reason, error["error"]["message"])
+            self.assertIn(action, error["error"]["action"])
+        self.service.publish(key)
+        code, error = self.request("POST", path, dict(valid, pins=[key, key, None, None, None]), owner)
+        self.assertEqual(code, 400)
+        self.assertEqual(error["error"]["field"], "pins.1")
+        self.assertIn("同一项目", error["error"]["message"])
+        self.assertEqual(self.request("POST", path, valid, dict(owner, Origin="https://other.invalid"))[0], 403)
+        code, saved = self.request("POST", path, valid, owner)
+        self.assertEqual(code, 200)
+        self.assertEqual(saved["featured"]["revision"], 1)
+        self.assertEqual(saved, self.request("POST", path, valid, owner)[1])
+        code, error = self.request("POST", path, dict(valid, pins=[None] * 5), owner)
+        self.assertEqual(code, 409)
+        self.assertEqual(error["error"]["code"], "featured_conflict")
+        self.assertIn("重新选择", error["error"]["action"])
+        catalog = self.request("GET", "/api/catalog")[1]
+        self.assertEqual(catalog["featuredIds"], [key])
+        self.assertEqual(catalog["catalogVersion"], saved["catalogVersion"])
+        self.assertNotIn("pins", catalog)
+
     def test_private_traffic_and_anonymous_ingestion_have_separate_access(self):
+        from backend.accounts import Accounts
+        from backend.github_account import GitHubAccess
+
         self.server.owner_key = secrets.token_hex(32).encode()
         owner = {"X-Atlas-Management": self.server.owner_key.decode()}
         client = {"X-Atlas-Client": "web"}
@@ -137,13 +193,78 @@ class HttpTests(unittest.TestCase):
             self.assertIn("30 天", error["error"]["action"])
         code, summary = self.request("GET", path + "?days=30", headers=owner)
         self.assertEqual((code, summary["days"], summary["totals"]["projects"]), (200, 30, 1))
-        self.assertEqual(summary["accounts"], {"members": 0, "stars": 0})
+        self.assertEqual(sum(h.get("projects", 0) for h in summary["hourly"]), 1)
+        self.assertEqual(sum(h.get("engaged", 0) for h in summary["hourly"]), 1)
+        self.assertEqual(summary["totals"]["newStars"], 0)
+        self.assertTrue(summary["returnStartedAt"].endswith("+08:00"))
+        for row in (summary["totals"], summary["hourly"][-1], summary["daily"][-1]):
+            self.assertEqual((row["returning"], row["trackedVisitors"]), (0, 1))
+        self.assertIsNone(summary["daily"][0]["newStars"])
+        self.assertIsNone(summary["daily"][0]["closing"])
+        self.assertTrue(all(summary[k].endswith("+08:00") for k in ("accountStartedAt", "asOf", "hourlyStartedAt")))
+        self.assertEqual(summary["accounts"], {"members": 0, "stars": 0, "starredMembers": 0, "githubLinked": 0,
+                                               "registrations": 0, "undated": 0})
+        self.server.accounts = Accounts(self.service, github=GitHubAccess("example", secrets.token_hex(16), http=Mock()))
+        private = {"username": "private_member", "contact": "private@example.org", "password": secrets.token_urlsafe(20)}
+        _, cookie = self.server.accounts.post("register", private, "", "", "local")
+        with self.server.accounts._db(write=True) as db:
+            db.execute("INSERT INTO github_links SELECT id, 123, 'private_link' FROM members")
+            db.execute("INSERT INTO favorites SELECT id, 'cat' FROM members")
+        member = {**client, "Cookie": "__Host-atlas=" + cookie}
+        code, denied = self.request("GET", path, headers=member)
+        self.assertEqual((code, denied["error"]["code"]), (403, "management_required"))
+        self.assertNotIn("accounts", denied)
+        self.assertNotIn("accounts", self.request("GET", "/api/discovery/status", headers=member)[1])
+        for days in (1, 7, 30):
+            code, current = self.request("GET", path + "?days=" + str(days), headers=owner)
+            self.assertEqual(code, 200)
+            self.assertEqual(current["accounts"], {"members": 1, "stars": 1, "starredMembers": 1, "githubLinked": 1,
+                                                   "registrations": 1, "undated": 0})
+            self.assertEqual([r["registrations"] for r in current["daily"]], [0] * (days - 1) + [1])
+            self.assertEqual(current["totals"]["newStars"], 1)
+            self.assertEqual(current["daily"][-1]["newStars"], 1)
+            closing = {"members": 1, "stars": 1, "starredMembers": 1, "githubLinked": 1}
+            self.assertEqual(current["daily"][-1]["closing"], closing)
+            for k in ("registrations", "newStars"):
+                self.assertEqual(sum(r.get(k, 0) for r in current["hourly"]), 1)
+            for k in closing:
+                self.assertEqual(current["hourly"][-1][k], closing[k])
+            self.assertNotIn("visitor", current["hourly"][-1])
+            self.assertTrue(all("registrations" not in row for row in current["sources"]))
+            for row in current["daily"] + current["sources"]:
+                self.assertTrue({"starredMembers", "githubLinked"}.isdisjoint(row))
+            self.assertNotIn("private_link", json.dumps(current))
+            self.assertNotIn(private["username"], json.dumps(current))
+            self.assertNotIn(private["contact"], json.dumps(current))
         self.assertNotIn(payload["visitorId"], json.dumps(summary))
         self.assertIn("noindex", self.last_response_headers["X-Robots-Tag"])
         self.server.traffic = None
         self.assertEqual(self.request("GET", path, headers=owner)[0], 503)
         self.assertEqual(self.request("POST", "/api/traffic", payload, client)[0], 503)
         self.assertEqual(self.request("GET", "/api/catalog")[0], 200)
+
+    def test_hourly_report_uses_actual_boundaries_not_the_time_of_a_later_login(self):
+        traffic, accounts = Mock(), Mock()
+        traffic.summary.return_value = dict(
+            startedAt="2026-12-14T10:00:00+08:00", hourlyStartedAt="2026-12-16T23:12:00+08:00",
+            asOf="2026-12-17T01:12:22+08:00", to="2026-12-17", totals={"engaged": 11},
+            daily=[{"date": d} for d in ("2026-12-15", "2026-12-16", "2026-12-17")],
+            hourly=[{"date": "2026-12-16", "hour": 23, "visitors": 3, "engaged": 1}],
+            **{"from": "2026-12-15"})
+        def snapshot(stars, additions):
+            return dict(members=10, stars=stars, starredMembers=4, githubLinked=3,
+                        newStars=additions, registrations=0)
+        accounts.counts.return_value = ({}, {"2026-12-15": 5}, {
+            "startedAt": "2026-12-17T00:05:00+08:00",
+            "hours": {"2026-12-17T00": snapshot(4, 2), "2026-12-17T01": snapshot(3, 1)}})
+        data = self.http._traffic_report(traffic, accounts, 7)
+        self.assertEqual([r["hour"] for r in data["hourly"]], [23, 0, 1])
+        self.assertNotIn("registrations", data["hourly"][0])
+        self.assertEqual([r["engaged"] for r in data["hourly"]], [1, 0, 0])
+        self.assertEqual([r["registrations"] for r in data["daily"]], [5, 0, 0])
+        self.assertEqual([r["newStars"] for r in data["daily"]], [None, None, 3])
+        self.assertEqual(data["daily"][-1]["closing"]["stars"], 3)
+        self.assertEqual(data["totals"], {"newStars": 3, "engaged": 11})
 
     def test_traffic_uses_only_production_proxy_for_region_and_keeps_addresses_private(self):
         lookup = self.server.regions.lookup = Mock(return_value="中国 · 浙江省 · 杭州市")

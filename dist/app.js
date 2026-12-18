@@ -32,10 +32,11 @@
   const filters = en ? {...labels, video:'Videos', image:'Images', gif:'GIFs'} : labels;
   const storageKey = 'creative-atlas-viewed-v1';
   const account = window.ATLAS_ACCOUNT, tabKey = 'atlas-tab-views';
+  const viewOwner = () => account?.offline ? false : account?.accountKey || null;
   let visited = new Set(), owner;
   const pendingViews = new Set();
   function loadViews() {
-    owner = account?.offline ? false : account?.user || null;
+    owner = viewOwner();
     try {
       if (owner) {
         const tab = JSON.parse(sessionStorage.getItem(tabKey) || 'null');
@@ -88,7 +89,13 @@
     const q = state.query.trim().toLocaleLowerCase();
     return state.project.media.filter(m => (state.filter === 'all' || assetKind(m) === state.filter) && (!q || `${m.title} ${m.titleOriginal || ''} ${m.note || ''} ${m.searchZh || ''}`.toLocaleLowerCase().includes(q)));
   }
+  let pendingOriginal;
+  function cancelOriginal() {
+    pendingOriginal?.removeAttribute('src');
+    pendingOriginal=null;
+  }
   function stopMedia() {
+    cancelOriginal();
     window.ATLAS_DISCOVERY?.stopFilm?.();
     document.querySelectorAll('video,audio').forEach(m => { m.pause(); m.removeAttribute('src'); m.load(); });
     document.querySelectorAll('.stage iframe,.live-preview iframe').forEach(m => m.removeAttribute('src'));
@@ -311,9 +318,35 @@
     if(!stage)return;
     stage.innerHTML=`<div class="stage-empty">${icon('warning')}<h3>${t('这段媒体暂时无法在这里加载','Media unavailable')}</h3><p>${esc(message)} ${t('当前项目与筛选已保留。','Your project and filters are unchanged.')}</p><div class="project-actions">${externalLink(media?.sourceUrl||state.project.readme,t('打开官方原页','Visit source'),'button button-dark')}<button class="button button-dark" type="button" data-stage="retry">${t('重新加载','Reload')}</button></div></div>${stageControls()}`;
   }
+  const previews=window.ATLAS_DISCOVERY?.previews || (()=>[]);
+  // The first URL is already in the markup. Try the next only if decoding fails.
+  function watchImage(img,urls,ready,failed) {
+    let index=0;
+    const loaded=()=>{
+      img.removeEventListener('error',next);
+      ready?.(urls[index]);
+    };
+    const next=()=>{
+      if(++index<urls.length)img.src=urls[index];
+      else failed?.();
+    };
+    if(img.complete&&img.naturalWidth){loaded();return;}
+    img.addEventListener('load',loaded,{once:true});
+    img.addEventListener('error',next);
+  }
+  function setPoster(video,urls) {
+    if(!urls.length)return;
+    video.poster=urls[0];
+    // Video elements do not emit an error for a missing poster.
+    if(urls.length<2)return;
+    const probe=document.createElement('img');
+    probe.src=urls[0];
+    watchImage(probe,urls,url=>{if(video.isConnected&&url!==urls[0])video.poster=url;});
+  }
   function renderStage(fallback=false) {
     const stage=$('#stage'), caption=$('#media-caption'), m=state.current;
     if(!stage||!caption)return;
+    cancelOriginal();
     stage.querySelectorAll('video,audio').forEach(el=>{el.pause();el.removeAttribute('src');el.load();});
     const kind=m?assetKind(m):'';
     stage.dataset.kind=kind;
@@ -324,22 +357,54 @@
     const variants = !fallback && window.ATLAS_DISCOVERY?.originals?.(m) || {};
     const hd = !!variants.video;
     const src=safeUrl(variants.video || variants.image || m.url), poster=safeUrl(variants.poster || m.poster || '');
+    const local=previews(m), posters=[...local,poster].filter(Boolean);
+    const network=window.navigator?.connection;
+    const saveData=network?.saveData || /^(slow-)?2g$/.test(network?.effectiveType);
     const title=`<span class="stage-type">${hd?t('高清演示','HD demo'):labels[kind]||t('官方演示','Official demo')}</span>`;
     if(m.unavailable){
       failure(t('原始媒体地址目前已失效，可以在项目官方页面查找更新后的展示。','This media link has expired. Check the project page for an updated demo.'),m);
     }else if(m.type==='embed'){
-      const preview=poster?`<img src="${esc(poster)}" alt="${esc(m.title)}${t('的官方封面',' preview image')}">`:'';
+      const preview=posters.length?`<img id="stage-poster" src="${esc(posters[0])}" fetchpriority="high" alt="${esc(m.title)}${t('的官方封面',' preview image')}">`:'';
       stage.innerHTML=`${preview}<div class="stage-tint">${canEmbed(m.embedUrl)?`<button class="stage-play" type="button" data-stage="embed">${icon('play')}${t('播放官方视频','Play official video')}</button>`:externalLink(m.url,t('在原页观看','Watch original'),'stage-play')}<p>${m.provider==='bilibili'?t('视频由哔哩哔哩提供，可在原页选择清晰度。','Open Bilibili to change the video quality.'):canEmbed(m.embedUrl)?t('由官方播放器提供内容；若无法内嵌，可打开原页观看。','If the official player doesn’t load, open the video on the source site.'):t('这项内容需要在官方页面观看。','This video is only available on the source site.')}</p></div>${title}${stageControls()}`;
+      if(posters.length){
+        const image=$('#stage-poster');
+        watchImage(image,posters,null,()=>image.remove());
+      }
     }else if(kind==='video'||hd){
-      const play = hd && !matchMedia('(prefers-reduced-motion: reduce)').matches && !navigator.connection?.saveData ? 'muted autoplay loop' : '';
-      stage.innerHTML=`<video id="main-video" controls playsinline preload="metadata" ${play} ${poster?`poster="${esc(poster)}"`:''} aria-label="${esc(m.title)}" src="${esc(src)}"></video>${title}${stageControls()}`;
+      const play = hd && !window.matchMedia('(prefers-reduced-motion: reduce)').matches && !saveData ? 'muted autoplay loop' : '';
+      stage.innerHTML=`<video id="main-video" controls playsinline preload="${saveData||local.length?'none':'metadata'}" ${play} aria-label="${esc(m.title)}" src="${esc(src)}"></video>${title}${stageControls()}`;
+      setPoster($('#main-video'),posters);
       $('#main-video').addEventListener('error',event=>{if(event.currentTarget.isConnected&&state.current?.id===m.id)hd?renderStage(true):failure(t('原站可能暂时不可用，或浏览器不支持这段视频的格式。','The source may be offline or your browser may not support this video format.'),m);},{once:true});
     }else if(kind==='audio'){
       stage.innerHTML=`<div class="stage-audio"><div class="sound-symbol" aria-hidden="true">${'<i></i>'.repeat(9)}</div><p>${esc(m.title)}</p><audio id="main-audio" controls preload="none" aria-label="${esc(m.title)}" src="${esc(src)}"></audio></div>${title}${stageControls()}`;
       $('#main-audio').addEventListener('error',event=>{if(event.currentTarget.isConnected&&state.current?.id===m.id)failure(t('当前音频无法播放，请尝试官方音效页面。','This audio won’t play here. Try listening on the project page.'),m);},{once:true});
     }else{
-      stage.innerHTML=`<img id="stage-image" src="${esc(src)}" alt="${esc(m.title)}" decoding="async" fetchpriority="high" tabindex="0" role="button" aria-label="${t('放大查看：','Enlarge ')}${esc(m.title)}">${title}${stageControls()}`;
-      $('#stage-image').addEventListener('error',event=>{if($('#stage-image')===event.currentTarget && state.current?.id===m.id)variants.image?renderStage(true):failure(t('当前图片或动图无法加载，请打开原图或官方页面查看。','This image or GIF couldn’t load. Open the original or visit the project page.'),m);},{once:true});
+      const urls=[...new Set([...local,src,safeUrl(m.url)].filter(Boolean))];
+      // Reuse the decoded card while waiting for the larger view of this exact frame.
+      const thumb=local.length===2 ? `<img id="stage-thumb" src="${esc(local[1])}" alt="" aria-hidden="true">` : '';
+      stage.innerHTML=`<img id="stage-image" src="${esc(urls[0])}" alt="${esc(m.title)}" decoding="async" fetchpriority="high" tabindex="0" role="button" aria-label="${t('放大查看：','Enlarge ')}${esc(m.title)}">${thumb}${title}${stageControls()}`;
+      const underlay=thumb && $('#stage-thumb');
+      const image=$('#stage-image');
+      const current=()=>image.isConnected && state.current===m && $('#stage-image')===image;
+      image.dataset.original=src;
+      watchImage(image,urls,url=>{
+        if(underlay)underlay.remove();
+        if(!local.includes(url)){image.dataset.original=url;return;}
+        // Keep the preview visible if the original stalls or fails. Mobile stills
+        // already have a screen-size preview, so request full size only on zoom.
+        if(!current() || saveData || !src || (kind!=='gif' && url===m.preview && window.matchMedia?.('(max-width: 900px)').matches))return;
+        const original=document.createElement('img');
+        pendingOriginal=original;
+        original.fetchPriority='low';
+        original.addEventListener('load',()=>{
+          if(pendingOriginal!==original)return;
+          pendingOriginal=null;
+          if(current())image.src=src;
+        },{once:true});
+        original.src=src;
+      },()=>{
+        if(current())failure(t('当前图片或动图无法加载，请打开原图或官方页面查看。','This image or GIF couldn’t load. Open the original or visit the project page.'),m);
+      });
     }
     const index=state.project.media.findIndex(item=>item.id===m.id)+1;
     caption.innerHTML=`<div class="media-caption-main"><strong>${esc(m.title)}</strong><span>${index} / ${state.project.media.length} · ${esc(m.displayNote || (kind==='gif'?t('官方动图','Official GIF'):m.type==='embed'?t('官方播放器','Official player'):t('官方展示','Official preview')))}</span>${originalText(m.titleOriginal,t('查看原文标题','View original title'))}</div><div class="caption-actions">${hd?externalLink(src,t('打开原片','Open original video')):['image','gif'].includes(kind)?'<button type="button" data-stage="zoom">' + t('放大查看','Zoom in') + '</button>':''}${m.type==='embed'?externalLink(m.url,t('在原页观看','Watch original')):''}${externalLink(m.sourceUrl||m.url,t('查看来源','View source'))}</div>`;
@@ -349,16 +414,21 @@
     if(!canEmbed(m?.embedUrl))return;
     $('#stage').innerHTML=`<iframe src="${esc(safeUrl(m.embedUrl))}" title="${esc(m.title)}" sandbox="allow-scripts allow-same-origin allow-presentation" allow="fullscreen; autoplay; encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>${stageControls()}`;
   }
-  function mediaCard(m) {
-    const kind=assetKind(m), imageUrl=['image','gif'].includes(kind)?(window.ATLAS_DISCOVERY?.originals?.(m)?.poster || m.url):m.poster;
+  function galleryUrls(m) {
+    const original=['image','gif'].includes(assetKind(m))?(window.ATLAS_DISCOVERY?.originals?.(m)?.poster || m.url):m.poster;
+    return [...previews(m,true),safeUrl(original)].filter(Boolean);
+  }
+  function mediaCard(m,imageUrl) {
+    const kind=assetKind(m);
     const current=state.current?.id===m.id;
-    const visual=imageUrl?`<img src="${esc(safeUrl(imageUrl))}" alt="${esc(m.title)}" loading="lazy" decoding="async"><span class="thumb-loading" aria-hidden="true">${t('正在加载预览','Loading preview')}</span>`:icon(kind==='video'?'play':kind==='audio'?'audio':'image','thumb-symbol');
+    const visual=imageUrl?`<img src="${esc(imageUrl)}" alt="${esc(m.title)}" loading="lazy" decoding="async"><span class="thumb-loading" aria-hidden="true">${t('正在加载预览','Loading preview')}</span>`:icon(kind==='video'?'play':kind==='audio'?'audio':'image','thumb-symbol');
     return `<article class="media-card"><button class="media-card-button" type="button" data-media="${esc(m.id)}" aria-label="${t('观看：','View ')}${esc(m.title)}" aria-pressed="${current}"><span class="media-thumb ${kind==='video'?'is-video':kind==='audio'?'is-audio':''}">${visual}<span class="thumb-label">${labels[kind]||t('演示','Demo')}</span></span><span class="thumb-caption">${esc(m.title)}</span><span class="thumb-hint">${esc(m.displayNote || (m.type==='embed'?t('官方播放器','Official player'):kind==='audio'?t('点击试听','Listen'):kind==='gif'?t('点击查看动图','View GIF'):t('点击观看','View')))}</span></button></article>`;
   }
   function renderGallery() {
     const grid=$('#media-grid');if(!grid)return;
     const list=filtered(), shown=list.slice(0,state.limit);
-    grid.innerHTML=shown.map(mediaCard).join('');
+    const urls=new Map(shown.map(m=>[m.id,galleryUrls(m)]));
+    grid.innerHTML=shown.map(m=>mediaCard(m,urls.get(m.id)[0])).join('');
     $('#gallery-count').textContent=list.length ? t(`显示 ${shown.length} / ${list.length} 项媒体`, `Showing ${shown.length} of ${englishCount(list.length,'item')}`) : t('没有匹配的媒体','No matching media');
     const empty=$('#gallery-empty');empty.hidden=list.length>0;
     if(!list.length) empty.innerHTML = state.query ?
@@ -375,9 +445,7 @@
         const note=document.createElement('span');note.className='thumb-broken';note.innerHTML=`${icon('image')}<span>${t('原站图片暂时不可用<br>点击后查看官方来源','Image unavailable<br>View source')}</span>`;
         img.replaceWith(note);
       };
-      img.addEventListener('load',ready,{once:true});
-      img.addEventListener('error',failed,{once:true});
-      if(img.complete){if(img.naturalWidth)ready();else failed();}
+      watchImage(img,urls.get(img.closest('[data-media]').dataset.media),ready,failed);
     });
   }
   function chooseMedia(id, scroll=false) {
@@ -405,11 +473,14 @@
       canvas.innerHTML = `<div class="lightbox-status" role="status"><strong>${t('这张图片暂时无法加载','Image unavailable')}</strong><p>${t('原始图片地址可能已失效，或来源站暂时无法访问。可打开项目官方页面查看最新演示。','The image link may have expired or the site may be offline. Visit the project page for the latest demos.')}</p></div>`;
       original.href=safeUrl(m.sourceUrl||state.project.readme||state.project.repo);original.textContent=t('打开官方原页','Visit source');
     };
-    image.addEventListener('load',ready,{once:true});image.addEventListener('error',failed,{once:true});
-    const full = safeUrl($('#stage-image')?.src || m.url);
+    const full = safeUrl($('#stage-image')?.dataset.original || m.url);
     $('#lightbox-title').textContent=m.title;original.href=full;original.textContent=t('打开原图','Open full image');
     image.src=full;
-    if(image.complete){if(image.naturalWidth)ready();else failed();}
+    watchImage(image,[...new Set([full,safeUrl(m.url)].filter(Boolean))],url=>{
+      if(!image.isConnected)return;
+      original.href=url;
+      ready();
+    },failed);
     if(!lightbox.open)lightbox.showModal();
   }
   function overview() {
@@ -549,10 +620,34 @@
     }
     if(state.menu&&event.key==='Tab'){const focusable=[...$('#sidebar').querySelectorAll('a[href],button,input,summary')].filter(x=>!x.hidden&&x.getClientRects().length);const first=focusable[0],last=focusable.at(-1);if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}}
   });
+  // A direct link can open a bundled project before the live catalog arrives.
+  // Only enrich matching sources. Preserve the selected item, filters and playback.
+  function refreshPreviews() {
+    const latest=projects.find(p=>p.id===state.project.id);
+    if(!latest || latest===state.project)return;
+    const byId=new Map(latest.media.map(m=>[m.id,m]));
+    let changed=false;
+    for(const m of state.project.media){
+      const fresh=byId.get(m.id);
+      if(!fresh || fresh.url!==m.url || fresh.poster!==m.poster || fresh.unavailable || !previews(fresh).length)continue;
+      if(m.preview===fresh.preview && m.thumbnail===fresh.thumbnail)continue;
+      m.preview=fresh.preview;
+      m.thumbnail=fresh.thumbnail;
+      changed=true;
+      if(m!==state.current)continue;
+      const video=$('#main-video');
+      if(video){
+        if(!video.readyState)setPoster(video,[...previews(m),safeUrl(window.ATLAS_DISCOVERY?.originals?.(m)?.poster || m.poster)].filter(Boolean));
+      }else if(m.type==='embed'){
+        if(!$('#stage iframe') && !$('#stage-poster')?.naturalWidth)renderStage();
+      }else if(['image','gif'].includes(assetKind(m)) && !$('#stage-image')?.naturalWidth)renderStage();
+    }
+    if(changed)renderGallery();
+  }
   window.addEventListener('atlas:catalog-updated',()=>{
     const y=scrollY;renderNavigation();
     if(state.pendingProjectRoute){route();return;}
-    if(state.project){updateNavigation(state.project.id);return;}
+    if(state.project){updateNavigation(state.project.id);refreshPreviews();return;}
     if(location.hash==='#updates')return;
     const name=currentRoute();
     if(!isDiscoveryRoute(name)){route();return;}
@@ -578,8 +673,14 @@
     main.querySelector('button').addEventListener('click',()=>location.reload());
     return;
   }
+  let managementVisible = account?.showManagement;
   window.addEventListener('atlas:account',()=>{
-    if (owner === account.user) return;
+    if (location.hash === '#updates' &&
+        (owner !== viewOwner() || managementVisible !== account?.showManagement)) {
+      window.ATLAS_DISCOVERY.render(main,'updates');
+    }
+    managementVisible = account?.showManagement;
+    if (owner === viewOwner()) return;
     loadViews();
     pendingViews.forEach(remember);
     pendingViews.clear();

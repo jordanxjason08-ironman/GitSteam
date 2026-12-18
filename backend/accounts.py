@@ -9,17 +9,28 @@ import threading
 import time
 import unicodedata
 from contextlib import contextmanager
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 
+from . import star_grants
 from .errors import DiscoveryError
 from .github_account import GitHubAccess, expired
+from .traffic import BEIJING
 
 
 ROUNDS = 600_000
 DAY = 86400
-LIFETIME = 7 * DAY
+LIFETIME = 30 * DAY
+INVITE_GAP = 30 * 60
+INVITE_PROJECT = "gh-repo-1498647252"
+INVITE_REPOSITORY = "jordanxjason08-ironman/gitsteam"
+STOCKS = {"members": "members", "favorites": "stars", "star_members": "starredMembers",
+          "github_links": "githubLinked"}
+SQL_HOUR = "strftime('%Y-%m-%dT%H', CURRENT_TIMESTAMP, '+8 hours')"
 NAME = re.compile(r"[a-zA-Z0-9_\-\u4e00-\u9fff]{3,24}")
 RESERVED = {"admin", "administrator", "root", "gitsteam", "gitanidea", "moderator", "管理员", "官方账号", "创意放映室"}
 GUEST = {"user": None, "favorites": []}
+LEGACY_GITHUB = "github:"  # Ordinary login identifiers are always 64 hex digits.
 COMMON_PASSWORDS = frozenset({
     "password", "password1", "password!", "password123", "passw0rd", "p@ssw0rd", "letmein!",
     "qwertyui", "qwertyuiop", "qwerty123", "qwerty1234", "qwer1234", "abc12345", "abc123456",
@@ -36,8 +47,46 @@ def _derive(password, salt, rounds):
     return hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, rounds)
 
 
-def _invalid_login():
-    return DiscoveryError("invalid_credentials", "用户名或密码不正确。", "请核对后重新登录。", status=401)
+def _invalid_login(action):
+    if action == "migrate":
+        return DiscoveryError("invalid_credentials", "未能确认原账号。",
+                              "请核对原用户名和密码。已补充过的账号请用手机号、邮箱或 GitHub 登录。", status=401)
+    if action == "password":
+        return DiscoveryError("invalid_credentials", "当前密码不正确。", "请核对当前密码后再试。", field="password", status=401)
+    return DiscoveryError("invalid_credentials", "手机号、邮箱或密码不正确。", "请核对登录信息后再试。", status=401)
+
+
+def _phone(value):
+    number = re.sub(r"[ ()-]", "", value)
+    if number.startswith("00"):
+        number = "+" + number[2:]
+    if re.fullmatch(r"(?:\+86)?1[3-9][0-9]{9}", number):
+        return number if number.startswith("+") else "+86" + number
+    if not number.startswith("+86") and re.fullmatch(r"\+[1-9][0-9]{7,14}", number):
+        return number
+    return None
+
+
+def _contact(value):
+    """Return a canonical login identifier, never a display value."""
+    if not isinstance(value, str) or not value.strip():
+        raise DiscoveryError("invalid_contact", "没有填写手机号或邮箱。", "请填写一项常用的登录方式。", field="contact")
+    value = value.strip()
+    if "@" in value:
+        local, _, domain = value.partition("@")
+        labels = domain.split(".")
+        if (len(value) <= 254 and re.fullmatch(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}", local)
+                and not local.startswith(".") and not local.endswith(".") and ".." not in local
+                and len(labels) >= 2 and not labels[-1].isdigit()
+                and all(re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", part)
+                        for part in labels)):
+            return value.lower()
+        raise DiscoveryError("invalid_contact", "邮箱格式不正确。", "请填写完整邮箱，例如 name@example.com。", field="contact")
+    number = _phone(value)
+    if number:
+        return number
+    raise DiscoveryError("invalid_contact", "手机号或邮箱格式不正确。",
+                         "请填 11 位大陆手机号、带 + 区号的其他号码或完整邮箱。", field="contact")
 
 
 def _expired():
@@ -53,7 +102,7 @@ def _password(value, username, field):
     # Compare whole values only. Never strip digits or punctuation from a passphrase.
     normal = value.casefold()
     if normal == username.casefold():
-        raise DiscoveryError("password_username", "密码与用户名相同。", "请换一个不同的密码。", field=field)
+        raise DiscoveryError("password_username", "密码与昵称相同。", "请换一个不同的密码。", field=field)
     if value.isspace() or len(set(value)) == 1:
         raise DiscoveryError("password_repeated", "密码不能全是空格或同一个字符。", "请换用不同的字符。", field=field)
     sequences = ("0123456789" * 14, "abcdefghijklmnopqrstuvwxyz")
@@ -66,6 +115,7 @@ class Accounts:
         self.published = catalog.store.is_published
         self.repository = catalog.store.published_repository
         self.github = github or GitHubAccess(clock=clock)
+        self.owner_github_id = os.environ.get("GITANIDEA_OWNER_GITHUB_ID", "").strip()
         self.star_locks = [threading.Lock() for _ in range(64)]
         self.path = catalog.config.database_path.with_name("accounts.sqlite3")
         self.clock = clock
@@ -74,12 +124,15 @@ class Accounts:
         self.path.parent.mkdir(exist_ok=True, parents=True)
         os.close(os.open(self.path, os.O_CREAT | os.O_RDWR, 0o600))
         with self._db() as db:
-            if db.execute("PRAGMA user_version").fetchone()[0] not in (0, 1):
-                raise ValueError("不支持此账号数据库版本。")
             db.executescript("""
+                BEGIN IMMEDIATE;
                 CREATE TABLE IF NOT EXISTS members(
                     id INTEGER PRIMARY KEY, name TEXT NOT NULL COLLATE NOCASE UNIQUE,
                     salt BLOB NOT NULL, verifier BLOB NOT NULL, rounds INTEGER NOT NULL);
+                CREATE TABLE IF NOT EXISTS registrations(
+                    member INTEGER PRIMARY KEY REFERENCES members ON DELETE CASCADE,
+                    day TEXT NOT NULL);
+                CREATE INDEX IF NOT EXISTS registrations_day ON registrations(day);
                 CREATE TABLE IF NOT EXISTS sessions(
                     digest TEXT PRIMARY KEY, member INTEGER NOT NULL REFERENCES members ON DELETE CASCADE,
                     created INTEGER NOT NULL, used INTEGER NOT NULL);
@@ -87,11 +140,46 @@ class Accounts:
                 CREATE TABLE IF NOT EXISTS favorites(
                     member INTEGER NOT NULL REFERENCES members ON DELETE CASCADE,
                     project TEXT NOT NULL, PRIMARY KEY(member,project));
+                -- A timestamp is the latest visit. NULL permanently closes this one invitation.
+                CREATE TABLE IF NOT EXISTS star_invites(
+                    member INTEGER PRIMARY KEY REFERENCES members ON DELETE CASCADE,
+                    last_seen INTEGER);
+                -- Both local and GitHub-backed Stars insert into favorites. Retain
+                -- only membership in this set, even after the last Star is removed.
+                CREATE TABLE IF NOT EXISTS star_members(
+                    member INTEGER PRIMARY KEY REFERENCES members ON DELETE CASCADE);
+                CREATE TRIGGER IF NOT EXISTS remember_star_member AFTER INSERT ON favorites
+                BEGIN
+                    INSERT OR IGNORE INTO star_members(member) VALUES(NEW.member);
+                END;
+                INSERT OR IGNORE INTO star_members(member) SELECT DISTINCT member FROM favorites;
                 CREATE TABLE IF NOT EXISTS attempts(bucket TEXT NOT NULL, expires INTEGER NOT NULL);
                 CREATE INDEX IF NOT EXISTS bucket_idx ON attempts(bucket);
                 CREATE INDEX IF NOT EXISTS expiry_idx ON attempts(expires);
-                PRAGMA user_version=1;
+                CREATE TABLE IF NOT EXISTS login_ids(
+                    member INTEGER PRIMARY KEY REFERENCES members ON DELETE CASCADE,
+                    contact TEXT NOT NULL UNIQUE, nickname TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS login_key(checksum BLOB PRIMARY KEY);
+                CREATE TABLE IF NOT EXISTS migration_prompts(
+                    digest TEXT PRIMARY KEY, member INTEGER NOT NULL REFERENCES members ON DELETE CASCADE,
+                    expires INTEGER NOT NULL);
             """)
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+            if version not in (0, 1, 2):
+                raise ValueError("不支持此账号数据库版本。")
+            self.key = self._login_key(db, version)
+            if version < 2:
+                # A v1 cookie can only select the onboarding form, never identify
+                # the person to the client, authorize a write or supply credentials.
+                now = int(self.clock())
+                db.execute("""INSERT INTO migration_prompts
+                              SELECT s.digest, s.member, s.created+? FROM sessions s JOIN members m ON m.id=s.member
+                              WHERE s.created>? AND s.used>? AND m.name NOT LIKE '@%'""",
+                           (7 * DAY, now - 7 * DAY, now - DAY))
+                db.execute("DELETE FROM sessions")
+                db.execute("PRAGMA user_version=2")
+            db.execute("DELETE FROM migration_prompts WHERE expires<=?", (int(self.clock()),))
+            db.commit()
 
             if self.github.enabled:
                 db.executescript("""
@@ -103,8 +191,54 @@ class Accounts:
                         member INTEGER NOT NULL REFERENCES github_links(member) ON DELETE CASCADE,
                         project TEXT NOT NULL, PRIMARY KEY(member,project),
                         FOREIGN KEY(member,project) REFERENCES favorites(member,project) ON DELETE CASCADE);
+                    CREATE TABLE IF NOT EXISTS github_grants(
+                        session TEXT PRIMARY KEY REFERENCES sessions(digest) ON DELETE CASCADE,
+                        member INTEGER NOT NULL REFERENCES github_links(member) ON DELETE CASCADE,
+                        github_id INTEGER NOT NULL, expires INTEGER NOT NULL, sealed BLOB NOT NULL);
+                    CREATE INDEX IF NOT EXISTS grants_expiry ON github_grants(expires);
                     COMMIT;
                 """)
+                db.execute("DELETE FROM github_grants WHERE expires<=?", (int(self.clock()),))
+        with self._db(write=True) as db:
+            self._init_hours(db)
+
+    def _login_key(self, db, version):
+        # Serialize first use under the schema write lock. A DB-only copy
+        # cannot be used to enumerate phone numbers. Never silently rotate.
+        path = self.path.with_name("accounts.key")
+        if version < 2 and not path.exists():
+            with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as out:
+                out.write(secrets.token_bytes(32))
+                out.flush()
+                os.fsync(out.fileno())
+        if not path.is_file() or path.stat().st_mode & 0o077:
+            raise ValueError("请恢复账号库对应的私有登录密钥及 0600 权限。")
+        key = path.read_bytes()
+        checksum = hashlib.sha256(key).digest()
+        if len(key) != 32:
+            raise ValueError("登录密钥长度不正确。")
+        if version < 2:
+            db.execute("INSERT INTO login_key VALUES (?)", (checksum,))
+        elif not db.execute("SELECT 1 FROM login_key WHERE checksum=?", (checksum,)).fetchone():
+            raise ValueError("登录密钥与账号库不匹配。")
+        return key
+
+    def _index(self, value):
+        return hmac.new(self.key, value.encode("utf-8"), hashlib.sha256).hexdigest()
+
+    def _legacy_contact(self, uid, github_id):
+        # Record the explicit choice without inventing a phone/email or changing the password.
+        return LEGACY_GITHUB + self._index(f"legacy-github/{uid}/{github_id}")
+
+    def _check_legacy_contact(self, db, uid, contact):
+        if contact is None or (isinstance(contact, str) and re.fullmatch(r"[a-f0-9]{64}", contact)):
+            return False
+        if not isinstance(contact, str) or not contact.startswith(LEGACY_GITHUB):
+            raise _expired()
+        link = db.execute("SELECT github_id FROM github_links WHERE member=?", (uid,)).fetchone()
+        if not link or not hmac.compare_digest(contact.encode(), self._legacy_contact(uid, link[0]).encode()):
+            raise _expired()
+        return True
 
     def require_github(self):
         if not self.github.enabled:
@@ -115,6 +249,10 @@ class Accounts:
         db = sqlite3.connect(self.path, timeout=3)
         db.row_factory = sqlite3.Row
         try:
+            # Production, old applications and direct SQL all use SQLite's native UTC clock.
+            if self.clock is not time.time:
+                db.create_function("current_timestamp", 0, lambda: datetime.fromtimestamp(
+                    self.clock(), timezone.utc).strftime("%Y-%m-%d %H:%M:%S"))
             db.execute("PRAGMA foreign_keys=ON")
             with db:
                 if write:
@@ -123,10 +261,95 @@ class Accounts:
         finally:
             db.close()
 
-    def counts(self):
+    @staticmethod
+    def _stock_tables(db):
+        # The optional links table survives disabling OAuth on an existing installation.
+        tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        return {table: key for table, key in STOCKS.items() if table in tables}
+
+    def _init_hours(self, db):
+        db.execute("""CREATE TABLE IF NOT EXISTS account_hours(
+            hour TEXT PRIMARY KEY, startedAt TEXT,
+            registrations INTEGER NOT NULL DEFAULT 0, newStars INTEGER NOT NULL DEFAULT 0,
+            members INTEGER NOT NULL DEFAULT 0, stars INTEGER NOT NULL DEFAULT 0,
+            starredMembers INTEGER NOT NULL DEFAULT 0, githubLinked INTEGER NOT NULL DEFAULT 0)""")
+        tables = self._stock_tables(db)
+        if not db.execute("SELECT 1 FROM account_hours LIMIT 1").fetchone():
+            # Earlier records have no reliable hour. Seed only the four current stocks.
+            now = datetime.fromtimestamp(self.clock(), BEIJING)
+            columns = ", ".join(tables.values())
+            values = ", ".join(f"(SELECT COUNT(*) FROM {table})" for table in tables)
+            db.execute(f"INSERT INTO account_hours(hour, startedAt, {columns}) SELECT ?, ?, {values}",
+                       (now.strftime("%Y-%m-%dT%H"), now.isoformat(timespec="seconds")))
+
+        # Carry forward stocks on the first change in a new hour. Everything below
+        # runs in the source transaction, including cascading deletes and rollbacks.
+        def track(table, event, updates, condition=""):
+            db.execute(f"""CREATE TRIGGER IF NOT EXISTS account_hours_{table}_{event.replace(' ', '_')}
+                           {event} ON {table} {condition}
+                           BEGIN
+                             INSERT INTO account_hours(hour, members, stars, starredMembers, githubLinked)
+                             SELECT {SQL_HOUR}, members, stars, starredMembers, githubLinked
+                             FROM account_hours ORDER BY hour DESC LIMIT 1 ON CONFLICT(hour) DO NOTHING;
+                             UPDATE account_hours SET {updates} WHERE hour={SQL_HOUR};
+                           END""")
+
+        # REPLACE may silently remove a conflicting row without firing DELETE.
+        # Count transitions before insertion, and read the affected stock afterwards.
+        for table, key in tables.items():
+            for event in ("AFTER INSERT", "AFTER DELETE"):
+                track(table, event, f"{key}=(SELECT count(*) FROM {table})")
+        track("favorites", "BEFORE INSERT", "newStars=newStars+1",
+              """WHEN NEW.member IS NOT NULL AND NEW.project IS NOT NULL
+                 AND NOT EXISTS(SELECT 1 FROM favorites WHERE member=NEW.member AND project=NEW.project)""")
+        track("registrations", "BEFORE INSERT", "registrations=registrations+1",
+              """WHEN NEW.day=date(CURRENT_TIMESTAMP, '+8 hours')
+                 AND NOT EXISTS(SELECT 1 FROM registrations WHERE member=NEW.member)""")
+
+    def _history(self, db, first, last, totals):
+        start = db.execute("SELECT startedAt FROM account_hours WHERE startedAt IS NOT NULL LIMIT 1").fetchone()[0]
+        current = datetime.fromtimestamp(self.clock(), BEIJING).strftime("%Y-%m-%dT%H")
+        begin, end = max(start[:13], first + "T00"), min(current, last + "T23")
+        hours = {}
+        if begin <= end:
+            # One earlier snapshot also covers quiet hours at the beginning of the window.
+            previous = db.execute("SELECT * FROM account_hours WHERE hour<=? ORDER BY hour DESC LIMIT 1",
+                                  (begin,)).fetchone()
+            rows = {r["hour"]: r for r in db.execute("SELECT * FROM account_hours WHERE hour BETWEEN ? AND ?",
+                                                      (begin, end))}
+            cursor = datetime.fromisoformat(begin)
+            while (hour := cursor.strftime("%Y-%m-%dT%H")) <= end:
+                row = rows.get(hour)
+                if row:
+                    previous = row
+                stock = totals if hour == current else previous
+                hours[hour] = {**{key: stock[key] for key in STOCKS.values()},
+                               "registrations": row["registrations"] if row else 0,
+                               "newStars": row["newStars"] if row else 0}
+                cursor += timedelta(hours=1)
+        return {"startedAt": start, "hours": hours}
+
+    def counts(self, first, last, *, timeline=False):
+        # Membership and daily registrations must describe the same snapshot.
         with self._db() as db:
-            return dict(db.execute("""SELECT (SELECT COUNT(*) FROM members) AS members,
-                                     (SELECT COUNT(*) FROM favorites) AS stars""").fetchone())
+            db.execute("BEGIN")
+            totals = {"githubLinked": 0}
+            for table, key in self._stock_tables(db).items():
+                totals[key] = db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            totals["undated"] = totals["members"] - db.execute("SELECT COUNT(*) FROM registrations").fetchone()[0]
+            daily = dict(db.execute("""SELECT day, COUNT(*) FROM registrations
+                                       WHERE day BETWEEN ? AND ? GROUP BY day""", (first, last)))
+            totals["registrations"] = sum(daily.values())
+            if timeline:
+                return totals, daily, self._history(db, first, last, totals)
+            return totals, daily
+
+    def _record_registration(self, db, member):
+        # Start the first visit in the registration transaction, even across midnight.
+        now = int(self.clock())
+        db.execute("""INSERT INTO registrations(member,day)
+                      VALUES(?,date(?, 'unixepoch', '+8 hours'))""", (member, now))
+        db.execute("INSERT INTO star_invites VALUES(?,?)", (member, now))
 
     def _throttle(self, action, address, name):
         now = int(self.clock())
@@ -149,31 +372,41 @@ class Accounts:
         now = int(self.clock())
         if context is not None and not hmac.compare_digest(_digest("form/" + token), context):
             raise _expired()
-        row = db.execute("""SELECT m.*, s.used FROM sessions s JOIN members m ON m.id=s.member
-                            WHERE digest=? AND created>? AND used>?""",
-                         (_digest(token), now - LIFETIME, now - DAY)).fetchone()
-        if not row:
+        row = db.execute("""SELECT m.*, l.contact, l.nickname FROM sessions s JOIN members m ON m.id=s.member
+                            LEFT JOIN login_ids l ON l.member=m.id WHERE digest=? AND created>?""",
+                         (_digest(token), now - LIFETIME)).fetchone()
+        if not row or (row["contact"] is None and not row["name"].startswith("@")):
             raise _expired()
-        if row["used"] <= now - 300:
-            db.execute("UPDATE sessions SET used=? WHERE digest=?", (now, _digest(token)))
+        self._check_legacy_contact(db, row["id"], row["contact"])
         return row
 
     def _state(self, db, member, token):
         saved = db.execute("SELECT project FROM favorites WHERE member=? ORDER BY project", (member["id"],))
-        state = {"user": member["name"], "favorites": [r[0] for r in saved], "context": _digest("form/" + token)}
+        profile = db.execute("SELECT nickname, contact FROM login_ids WHERE member=?", (member["id"],)).fetchone()
+        legacy = bool(profile and self._check_legacy_contact(db, member["id"], profile["contact"]))
+        state = {"user": profile["nickname"] if profile else member["name"], "favorites": [r[0] for r in saved],
+                 "accountKey": self._index("account/" + member["name"]), "context": _digest("form/" + token)}
         if self.github.enabled:
             state["githubEnabled"] = True
+            state["githubSyncAvailable"] = self.github.sync_available
             uid = member["id"]
             link = db.execute("SELECT * FROM github_links WHERE member=?", (uid,)).fetchone()
             if link:
+                # Only controls navigation. Administrative requests still require independent authentication.
+                if self.owner_github_id == str(link["github_id"]):
+                    state["showManagement"] = True
                 sent = db.execute("SELECT project FROM github_sent WHERE member=? ORDER BY project", (uid,))
-                state["github"] = {"login": link["login"], "only": member["name"].startswith("@"),
-                                   "connected": bool(self.github.access(token, uid, link["github_id"])),
+                grant, _ = self._grant(db, token, uid, link["github_id"])
+                state["github"] = {"login": link["login"], "only": legacy or member["name"].startswith("@"),
+                                   "syncAvailable": self.github.sync_available,
+                                   "connected": bool(grant), "syncUntil": grant.expires if grant else None,
                                    "synced": [r[0] for r in sent]}
+                if legacy:
+                    state["github"]["legacy"] = True
         return state
 
     def _guest(self):
-        return dict(GUEST, githubEnabled=True) if self.github.enabled else GUEST
+        return dict(GUEST, githubEnabled=True, githubSyncAvailable=self.github.sync_available) if self.github.enabled else GUEST
 
     def session(self, token):
         if not token:
@@ -182,13 +415,19 @@ class Accounts:
             try:
                 return self._state(db, self._member(db, token), token)
             except DiscoveryError:
+                if db.execute("SELECT 1 FROM migration_prompts WHERE digest=? AND expires>?",
+                              (_digest(token), int(self.clock()))).fetchone():
+                    return dict(self._guest(), needsContact=True)
                 return self._guest()
 
     def _issue(self, db, member, previous):
         now, token = int(self.clock()), secrets.token_urlsafe(32)
         uid = member["id"]
-        db.execute("DELETE FROM sessions WHERE created<=? OR used<=? OR digest=?",
-                   (now - LIFETIME, now - DAY, _digest(previous)))
+        if self.github.enabled:
+            db.execute("DELETE FROM github_grants WHERE expires<=?", (now,))
+        db.execute("DELETE FROM sessions WHERE created<=? OR digest=?", (now - LIFETIME, _digest(previous)))
+        db.execute("DELETE FROM migration_prompts WHERE expires<=? OR member=? OR digest=?",
+                   (now, uid, _digest(previous)))
         db.execute("""DELETE FROM sessions WHERE digest IN
                       (SELECT digest FROM sessions WHERE member=? ORDER BY created DESC,rowid DESC LIMIT -1 OFFSET 4)""",
                    (uid,))
@@ -197,11 +436,14 @@ class Accounts:
         return self._state(db, member, token), token
 
     def _confirm_password(self, member, data, address):
+        if not member["contact"] or member["contact"].startswith(LEGACY_GITHUB):
+            raise DiscoveryError("github_unlink_required_login", "GitHub 是当前账号唯一的登录方式。",
+                                 "请保留关联。如只想停止同步，请在账号设置中关闭 Star 同步。", status=403)
         password = data.get("password")
         if (not isinstance(password, str) or not 1 <= len(password) <= 128
                 or re.search(r"[\ud800-\udfff]", password) or member["name"].startswith("@")):
             raise DiscoveryError("password_required", "请填写当前本站密码。", "核对密码后再继续。", field="password")
-        self._throttle("login", address, member["name"])
+        self._throttle("login", address, member["contact"] or member["name"])
         if not self.slots.acquire(blocking=False):
             raise DiscoveryError("account_busy", "正在处理其他登录请求。", "请稍后再试。", status=429)
         try:
@@ -210,9 +452,58 @@ class Accounts:
         finally:
             self.slots.release()
 
+    def _verify_login(self, member, password, action):
+        check = _derive(password, member["salt"] if member else self.dummy, member["rounds"] if member else ROUNDS)
+        if not hmac.compare_digest(check, member["verifier"] if member else bytes(32)) or not member:
+            raise _invalid_login(action)
+
+    @staticmethod
+    def _legacy_candidate(db, *, name=None, uid=None):
+        # Both checks exclude prior password migrations and pre-existing GitHub links.
+        return db.execute("""SELECT m.* FROM members m LEFT JOIN login_ids l ON l.member=m.id
+                             LEFT JOIN github_links g ON g.member=m.id
+                             WHERE (m.name=? OR m.id=?) AND l.member IS NULL AND g.member IS NULL""",
+                          (name, uid)).fetchone()
+
+    def _legacy_version(self, member):
+        # Bind the short-lived proof to the exact password record, without retaining it.
+        return self._index("legacy-proof/{}/{}/{}/{}/{}".format(
+            member["id"], member["name"], member["rounds"], member["salt"].hex(), member["verifier"].hex()))
+
+    def _begin_legacy_github(self, data, token, context, address):
+        sync = data.get("withStarSync") is True
+        if (data.keys() - {"legacy", "username", "password", "withStarSync"}
+                or ("withStarSync" in data and not sync) or (self.github.sync_available and not sync)):
+            raise DiscoveryError("unexpected_fields", "原账号关联请求的授权选项不正确。", "请刷新页面后重新授权。")
+        if context or self.session(token)["user"]:
+            raise _expired()
+        name, password = data.get("username"), data.get("password")
+        if not isinstance(name, str) or not NAME.fullmatch(name):
+            raise DiscoveryError("invalid_name", "原用户名格式不正确。",
+                                 "请用 3 至 24 个汉字、字母、数字、下划线或短横线。", field="username")
+        if not isinstance(password, str) or not 1 <= len(password) <= 128 or re.search(r"[\ud800-\udfff]", password):
+            raise DiscoveryError("invalid_password", "原密码为空或格式不正确。", "请填写原账号密码。", field="password")
+        self._throttle("migrate", address, name)
+        if not self.slots.acquire(blocking=False):
+            raise DiscoveryError("account_busy", "正在处理其他登录请求。", "请稍后再试。", status=429)
+        try:
+            with self._db() as db:
+                member = self._legacy_candidate(db, name=name)
+            self._verify_login(member, password, "migrate")
+        finally:
+            self.slots.release()
+        return self.github.begin(token, member["id"], purpose="legacy_sync" if sync else "legacy",
+                                 legacy_version=self._legacy_version(member))
+
     def begin_github(self, data, token, context, address):
         self.require_github()
-        if data.keys() - {"password"}:
+        if data.get("legacy") is True:
+            return self._begin_legacy_github(data, token, context, address)
+        # Older clients never displayed the sync notice. Keep their requests sign-in only.
+        sync_only = data.get("sync") is True
+        combined = data.get("withStarSync") is True
+        allowed = {"sync"} if sync_only else {"password", "withStarSync"} if combined else {"password"}
+        if data.keys() - allowed:
             raise DiscoveryError("unexpected_fields", "授权请求包含多余字段。", "请刷新页面后重试。")
         self._throttle("github", address, "")
         uid = None
@@ -221,21 +512,67 @@ class Accounts:
                 member = self._member(db, token, context)
                 uid = member["id"]
                 linked = db.execute("SELECT 1 FROM github_links WHERE member=?", (uid,)).fetchone()
+            if linked and combined:
+                raise DiscoveryError("github_sync_mismatch", "此账号已关联 GitHub。",
+                                     "请刷新页面，在当前账号中设置同步。", status=403)
             if not linked:
+                if sync_only:
+                    raise DiscoveryError("github_sync_mismatch", "当前账号尚未关联 GitHub，同步未开启。",
+                                         "请先在账号中关联 GitHub。", status=403)
                 self._confirm_password(member, data, address)
-        elif self.session(token)["user"] or data:
+        elif self.session(token)["user"] or sync_only or "password" in data:
             raise _expired()
-        return self.github.begin(token, uid)
+        purpose = "sync" if sync_only else "login_sync" if combined else "login"
+        return self.github.begin(token, uid, purpose=purpose)
+
+    def _store_grant(self, db, token, uid, github_id, grant):
+        session = db.execute("SELECT created FROM sessions WHERE digest=? AND member=?",
+                             (_digest(token), uid)).fetchone()
+        if not session:
+            raise expired()
+        grant = grant.limit(session["created"] + LIFETIME)
+        if grant.expires <= self.clock():
+            raise expired()
+        sealed = star_grants.seal(grant, self.key, token, self.github.sync_id, uid, github_id)
+        db.execute("DELETE FROM github_grants WHERE expires<=?", (int(self.clock()),))
+        db.execute("INSERT OR REPLACE INTO github_grants VALUES (?,?,?,?,?)",
+                   (_digest(token), uid, github_id, grant.expires, sealed))
 
     def finish_github(self, data, token, proof):
         self.require_github()
         if set(data) != {"state", "code"}:
             raise expired()
-        expected, verifier = self.github.consume(data["state"], proof, token)
-        github_id, login, access, ttl = self.github.exchange(data["code"], verifier)
+        flow = self.github.consume(data["state"], proof, token)
+        expected = flow.member
+        github_id, login, grant = self.github.exchange(data["code"], flow.verifier, sync=flow.sync)
         with self._db(write=True) as db:
+            if flow.sync:
+                self.github.confirm_sync(flow, data["state"])
+            if flow.purpose == "sync":
+                # Settings can only authorize the existing, already-linked session.
+                member = self._member(db, token)
+                if member["id"] != expected:
+                    raise expired()
+                linked = db.execute("SELECT github_id FROM github_links WHERE member=?", (expected,)).fetchone()
+                if not linked or linked[0] != github_id:
+                    raise DiscoveryError("github_sync_mismatch", "这次授权的 GitHub 账号与已关联的账号不同，同步未开启。",
+                                         "请切换到已关联的 GitHub 账号后再试。", status=403)
+                self._store_grant(db, token, expected, github_id, grant)
+                return self._state(db, member, token), None
+
             link = db.execute("SELECT member FROM github_links WHERE github_id=?", (github_id,)).fetchone()
-            if expected is not None:
+            if flow.legacy:
+                member = self._legacy_candidate(db, uid=expected)
+                if (not member or flow.expires <= self.clock() or not flow.legacy_version
+                        or not hmac.compare_digest(flow.legacy_version, self._legacy_version(member))):
+                    raise expired()
+                if link:
+                    raise DiscoveryError("github_conflict", "该 GitHub 账号已关联其他本站账号。",
+                                         "未修改原账号。请换用未关联的 GitHub 账号，或补充手机号或邮箱。", status=409)
+                db.execute("INSERT INTO login_ids(member,contact,nickname) VALUES(?,?,?)",
+                           (expected, self._legacy_contact(expected, github_id), member["name"]))
+                db.execute("DELETE FROM attempts WHERE bucket=?", (_digest("name/" + member["name"].lower()),))
+            elif expected is not None:
                 member = self._member(db, token)
                 if member["id"] != expected:
                     raise expired()
@@ -251,7 +588,12 @@ class Accounts:
                     uid = db.execute("INSERT INTO members(name,salt,verifier,rounds) VALUES(?,?,?,?)",
                                      ("@" + str(github_id), secrets.token_bytes(16), secrets.token_bytes(32),
                                       ROUNDS)).lastrowid
+                    self._record_registration(db, uid)
                 member = db.execute("SELECT * FROM members WHERE id=?", (uid,)).fetchone()
+                if not member["name"].startswith("@") and not db.execute(
+                        "SELECT 1 FROM login_ids WHERE member=?", (uid,)).fetchone():
+                    raise DiscoveryError("github_migrate", "请先补充本站登录方式。",
+                                         "请返回登录页，点「以前用用户名登录？」后再继续。", status=403)
             uid = member["id"]
             if not link:
                 db.execute("INSERT INTO github_links VALUES(?,?,?)", (uid, github_id, login))
@@ -259,9 +601,61 @@ class Accounts:
                 self.github.discard(member_id=uid)
             else:
                 db.execute("UPDATE github_links SET login=? WHERE member=?", (login, uid))
-            _, cookie = self._issue(db, member, token)
-        self.github.grant(cookie, uid, github_id, access, ttl)
-        return self.session(cookie), cookie
+            state, cookie = self._issue(db, member, token)
+            if flow.sync:
+                # Link, rotate the session and bind the grant atomically. No Star is sent here.
+                self._store_grant(db, cookie, uid, github_id, grant)
+                state = self._state(db, member, cookie)
+            return state, cookie
+
+    def _grant(self, db, token, uid, github_id):
+        if not self.github.sync_available:
+            return None, None
+        row = db.execute("""SELECT * FROM github_grants
+                            WHERE session=? AND member=? AND github_id=? AND expires>?""",
+                         (_digest(token), uid, github_id, int(self.clock()))).fetchone()
+        if not row:
+            return None, None
+        return star_grants.unseal(row, self.key, token, self.github.sync_id), row["sealed"]
+
+    def _rotate(self, token, uid, github_id, previous, grant):
+        # Never restore a disconnected session or overwrite a newer authorization.
+        sealed = star_grants.seal(grant, self.key, token, self.github.sync_id, uid, github_id)
+        with self._db(write=True) as db:
+            if grant.expires <= self.clock() or not db.execute(
+                    """UPDATE github_grants SET expires=?, sealed=?
+                       WHERE session=? AND member=? AND github_id=? AND sealed=? AND expires>?""",
+                    (grant.expires, sealed, _digest(token), uid, github_id, previous, int(self.clock()))).rowcount:
+                raise expired()
+        return sealed
+
+    def _sync_star(self, repo, token, uid, github_id, grant, sealed):
+        def current():
+            with self._db() as db:
+                return bool(db.execute("""SELECT 1 FROM github_grants
+                                          WHERE session=? AND sealed=? AND expires>?""",
+                                       (_digest(token), sealed, int(self.clock()))).fetchone())
+
+        try:
+            if grant.renew_at <= self.clock():
+                grant = self.github.refresh(grant)
+                # GitHub invalidates the previous pair. Save the replacement before
+                # checking identity so an interrupted /user check is recoverable.
+                sealed = self._rotate(token, uid, github_id, sealed, grant)
+            if grant.pending:
+                if self.github.profile(grant.access)[0] != github_id:
+                    raise expired()
+                grant = replace(grant, pending=False)
+                sealed = self._rotate(token, uid, github_id, sealed, grant)
+            status = self.github.star(repo, grant.access, current) if current() else "expired"
+        except DiscoveryError as error:
+            if error.status == 503 and current():
+                return "retry"
+            status = "expired"
+        if status == "expired":
+            with self._db(write=True) as db:
+                db.execute("DELETE FROM github_grants WHERE session=? AND sealed=?", (_digest(token), sealed))
+        return status
 
     def _star(self, project, token, context):
         with self._db() as db:
@@ -270,18 +664,22 @@ class Accounts:
         if not repo:
             raise DiscoveryError("unknown_project", "项目不在公开目录中。", "请刷新项目列表后再试。", field="project")
         key = (uid, project)
-        # Serialize duplicate clicks without holding a SQLite transaction during GitHub I/O.
-        with self.star_locks[hash(key) % len(self.star_locks)]:
+        # Different projects share a single-use refresh token. Serialize by
+        # member, keeping all GitHub I/O outside SQLite transactions.
+        with self.star_locks[uid % len(self.star_locks)]:
             with self._db(write=True) as db:
                 member = self._member(db, token, context)
                 db.execute("INSERT OR IGNORE INTO favorites VALUES (?,?)", key)
                 link = db.execute("SELECT github_id FROM github_links WHERE member=?", (uid,)).fetchone()
                 if db.execute("SELECT 1 FROM github_sent WHERE member=? AND project=?", key).fetchone():
                     return dict(self._state(db, member, token), sync="synced"), None
-                access = link and self.github.access(token, uid, link[0])
-            status = self.github.star(repo, access) if access else "expired"
-            if status == "expired":
-                self.github.discard(session=token)
+                if not link:
+                    return dict(self._state(db, member, token), sync="expired"), None
+                grant, sealed = self._grant(db, token, uid, link[0])
+                if not grant:
+                    db.execute("DELETE FROM github_grants WHERE session=?", (_digest(token),))
+                    return dict(self._state(db, member, token), sync="expired"), None
+            status = self._sync_star(repo, token, uid, link[0], grant, sealed)
             with self._db(write=True) as db:
                 member = self._member(db, token, context)
                 if status == "synced":
@@ -290,18 +688,66 @@ class Accounts:
                                   WHERE f.member=? AND f.project=? AND g.github_id=?""", key + (link[0],))
                 return dict(self._state(db, member, token), sync=status), None
 
+    def _star_invite(self, data, token, context):
+        if "afterSync" in data and data["afterSync"] is not True:
+            raise DiscoveryError("invalid_after_sync", "同步完成标记只能为 true。",
+                                 "普通访问请省略 afterSync，刷新页面后再试。", field="afterSync")
+        # The catalog exposes only the normalized owner/repository key of a published project.
+        target = self.repository(INVITE_PROJECT)
+        with self._db(write=True) as db:
+            member = self._member(db, token, context or "")
+            uid = member["id"]
+            state = dict(self._state(db, member, token), starInvite=False, starInviteDone=False)
+            previous = db.execute("SELECT last_seen FROM star_invites WHERE member=?", (uid,)).fetchone()
+            if previous and previous[0] is None:
+                state["starInviteDone"] = True
+                return state, None
+            saved = INVITE_PROJECT in state["favorites"]
+            if not saved and (not target or target.lower() != INVITE_REPOSITORY):
+                return state, None
+            now = int(self.clock())
+            if previous:
+                due = now - previous[0] >= INVITE_GAP
+            else:
+                # A previous sign-in can establish an earlier visit even on the signup day.
+                # A date alone cannot distinguish two visits in the same day.
+                registered = db.execute("SELECT day FROM registrations WHERE member=?", (uid,)).fetchone()
+                prior = db.execute("SELECT 1 FROM sessions WHERE member=? AND created<=? LIMIT 1",
+                                   (uid, now - INVITE_GAP)).fetchone()
+                due = bool(prior) or not registered or registered[0] < datetime.fromtimestamp(now, BEIJING).date().isoformat()
+            if not saved and not due and data.get("afterSync") and state.get("github", {}).get("connected"):
+                link = db.execute("SELECT github_id FROM github_links WHERE member=?", (uid,)).fetchone()
+                grant, _ = self._grant(db, token, uid, link[0])
+                due = bool(grant and not grant.pending)
+            state["starInvite"] = due and not saved
+            state["starInviteDone"] = saved or due
+            db.execute("""INSERT INTO star_invites(member,last_seen) VALUES(?,?)
+                          ON CONFLICT(member) DO UPDATE SET last_seen=excluded.last_seen""",
+                       (uid, None if saved or due else now))
+            return state, None
+
     def post(self, action, data, token, context, address):
-        fields = {"login": {"username", "password"}, "register": {"username", "password"},
+        fields = {"login": {"contact", "password"}, "register": {"username", "contact", "password"},
+                  "migrate": {"username", "contact", "password"},
                   "password": {"password", "newPassword"}, "logout": set(), "favorite": {"project", "saved"},
-                  "github/star": {"project"}, "github/unlink": {"password"}}
+                  "star-invite": {"afterSync"},
+                  "github/star": {"project"}, "github/unlink": {"password"}, "github/disconnect": set()}
         if action not in fields:
             raise DiscoveryError("unknown_account_action", "没有这个账号操作。", "请刷新页面。", status=404)
         if data.keys() - fields[action]:
             raise DiscoveryError("unexpected_fields", "请求中含有不支持的账号字段。", "请刷新页面后重新提交。")
         if action.startswith("github/"):
             self.require_github()
+        if action == "star-invite":
+            return self._star_invite(data, token, context)
         if action == "github/star":
             return self._star(data.get("project"), token, context)
+        if action == "github/disconnect":
+            with self._db(write=True) as db:
+                member = self._member(db, token, context)
+                db.execute("DELETE FROM github_grants WHERE session=?", (_digest(token),))
+                self.github.discard(session=token)
+                return self._state(db, member, token), None
         if action == "github/unlink":
             with self._db() as db:
                 member = self._member(db, token, context)
@@ -329,54 +775,101 @@ class Accounts:
                 db.execute(statement, (member["id"], project))
                 return self._state(db, member, token), None
 
-        if action == "password":
-            with self._db() as db:
-                name = self._member(db, token, context)["name"]
-        else:
-            name = data.get("username")
+        return self._authenticate(action, data, token, context, address)
+
+    def _authenticate(self, action, data, token, context, address):
+        signup, migrate, change = action == "register", action == "migrate", action == "password"
+        name = data.get("username")
+        if signup or migrate:
+            label = "昵称" if signup else "原用户名"
             if not isinstance(name, str) or not NAME.fullmatch(name):
-                raise DiscoveryError("invalid_name", "用户名格式不正确。", "请用 3 至 24 个汉字、字母、数字、下划线或短横线。", field="username")
+                raise DiscoveryError("invalid_name", label + "格式不正确。",
+                                     "请用 3 至 24 个汉字、字母、数字、下划线或短横线。", field="username")
+            if signup and name.lower() in RESERVED:
+                raise DiscoveryError("unavailable_name", "这个昵称无法用于注册。", "请换一个昵称。", field="username", status=409)
+            if signup and _phone(name):
+                raise DiscoveryError("phone_nickname", "请勿用手机号做昵称。", "请换一个昵称。", field="username")
+            if signup and "contact" not in data:
+                raise DiscoveryError("invalid_contact", "注册需要手机号或邮箱。",
+                                     "请填写一项常用的登录方式。没有输入框时请先刷新页面。", field="contact")
+        if change:
+            with self._db() as db:
+                member = self._member(db, token, context)
+                name, contact = member["nickname"], member["contact"]
+                if not contact or contact.startswith(LEGACY_GITHUB):
+                    raise _expired()
+        else:
+            contact = self._index("login/" + _contact(data.get("contact")))
         password = data.get("password")
         if not isinstance(password, str) or not password or len(password) > 128 or re.search(r"[\ud800-\udfff]", password):
             raise DiscoveryError("invalid_password", "密码为空或格式不正确。", "请输入不超过 128 个字符的密码。", field="password")
-        if action != "login":
-            new = password if action == "register" else data.get("newPassword")
-            _password(new, name.lower(), "password" if action == "register" else "newPassword")
-        self._throttle(action, address, name)
+        new = data.get("newPassword") if change else password
+        field = "newPassword" if change else "password"
+        if signup or change:
+            _password(new, name, field)
+        if signup or change or migrate:
+            try:
+                same = self._index("login/" + _contact(new)) == contact
+            except DiscoveryError:
+                same = False
+            if same:
+                raise DiscoveryError("password_contact", "密码与登录方式相同。",
+                                     "请改用另一个手机号或邮箱。" if migrate else "请换一个不同的密码。",
+                                     field="contact" if migrate else field)
+
+        # Throttle each canonical identifier, including guesses for unknown accounts.
+        bucket = name if migrate else contact
+        self._throttle(action, address, bucket)
         if not self.slots.acquire(blocking=False):
             raise DiscoveryError("account_busy", "正在处理其他登录请求。", "请稍后再试。", status=429)
         try:
-            # Never hold the database write lock during the password derivation.
-            with self._db() as db:
-                member = db.execute("SELECT * FROM members WHERE name=?", (name,)).fetchone()
-            if action != "register":
-                check = _derive(password, member["salt"] if member else self.dummy, member["rounds"] if member else ROUNDS)
-                if not hmac.compare_digest(check, member["verifier"] if member else bytes(32)) or not member:
-                    raise _invalid_login()
-            if action != "login":
+            if not signup:
+                if not change:
+                    with self._db() as db:
+                        if migrate:
+                            member = db.execute("""SELECT m.* FROM members m LEFT JOIN login_ids l ON m.id=l.member
+                                                   WHERE m.name=? AND l.member IS NULL""", (name,)).fetchone()
+                        else:
+                            member = db.execute("""SELECT m.* FROM login_ids l JOIN members m ON m.id=l.member
+                                                   WHERE l.contact=?""", (contact,)).fetchone()
+                self._verify_login(member, password, action)
+            if signup or change:
                 salt = secrets.token_bytes(16)
                 verifier = _derive(new, salt, ROUNDS)
+
+            # Commit the identifier, registration, and session together. Never
+            # hold a write lock while deriving passwords.
             with self._db(write=True) as db:
-                if action == "register":
-                    if name.lower() in RESERVED or not db.execute(
-                            "INSERT OR IGNORE INTO members(name,salt,verifier,rounds) VALUES(?,?,?,?)",
-                            (name, salt, verifier, ROUNDS)).rowcount:
-                        raise DiscoveryError("unavailable_name", "这个用户名无法用于注册。", "请换一个用户名，或使用已有账号登录。", field="username", status=409)
-                    member = db.execute("SELECT * FROM members WHERE name=?", (name,)).fetchone()
+                if signup:
+                    # Non-registrable namespace, separate from legacy names and GitHub.
+                    uid = db.execute("INSERT INTO members(name,salt,verifier,rounds) VALUES(?,?,?,?)",
+                                     ("~" + secrets.token_hex(16), salt, verifier, ROUNDS)).lastrowid
+                    member = db.execute("SELECT * FROM members WHERE id=?", (uid,)).fetchone()
+                    self._record_registration(db, uid)
                 else:
-                    current = db.execute("SELECT verifier FROM members WHERE id=?", (member["id"],)).fetchone()
-                    if not current or current[0] != member["verifier"]:
+                    uid = member["id"]
+                    current = db.execute("""SELECT m.verifier, l.contact FROM members m
+                                            LEFT JOIN login_ids l ON l.member=m.id WHERE m.id=?""", (uid,)).fetchone()
+                    if not current or current["verifier"] != member["verifier"]:
                         raise _expired()
-                    if action == "password":
-                        if self._member(db, token, context)["id"] != member["id"]:
+                    if current["contact"] != (None if migrate else contact):
+                        raise _invalid_login(action)
+                    if change:
+                        if self._member(db, token, context)["id"] != uid:
                             raise _expired()
                         if password == new:
                             raise DiscoveryError("unchanged_password", "新密码与当前密码相同。", "请设置不同的新密码。", field="newPassword")
-                        db.execute("UPDATE members SET salt=?,verifier=?,rounds=? WHERE id=?",
-                                   (salt, verifier, ROUNDS, member["id"]))
-                        db.execute("DELETE FROM sessions WHERE member=?", (member["id"],))
-                        self.github.discard(member_id=member["id"])
-                    db.execute("DELETE FROM attempts WHERE bucket=?", (_digest("name/" + name.lower()),))
+                        db.execute("UPDATE members SET salt=?,verifier=?,rounds=? WHERE id=?", (salt, verifier, ROUNDS, uid))
+                    if change or migrate:
+                        db.execute("DELETE FROM sessions WHERE member=?", (uid,))
+                        self.github.discard(member_id=uid)
+                    db.execute("DELETE FROM attempts WHERE bucket=?", (_digest("name/" + bucket.lower()),))
+                if signup or migrate:
+                    nickname = name if signup else member["name"]
+                    if not db.execute("""INSERT INTO login_ids(member,contact,nickname) VALUES(?,?,?)
+                                         ON CONFLICT(contact) DO NOTHING""", (uid, contact, nickname)).rowcount:
+                        raise DiscoveryError("unavailable_contact", "这个手机号或邮箱暂时无法使用。",
+                                             "请换一个，或用已有的登录方式登录。", field="contact", status=409)
                 return self._issue(db, member, token)
         finally:
             self.slots.release()

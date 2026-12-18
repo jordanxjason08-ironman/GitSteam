@@ -2,6 +2,7 @@ import copy
 import hashlib
 import json
 import re
+import shutil
 import threading
 import uuid
 from datetime import timedelta
@@ -14,6 +15,7 @@ from .guides import display_project, load_guides
 from .model import ModelEvaluator
 from .localization import ChineseLocalizer
 from .net import SafeHttpClient
+from .previews import PreviewCache
 from .releases import ReleaseLookup
 from .scoring import build_project, evaluate
 from .store import Store
@@ -51,6 +53,7 @@ class DiscoveryService:
         self.store = store or Store(config.database_path)
         self.store.import_seeds(config.root / "dist")
         self.releases = ReleaseLookup()
+        self.store.initialize_featured()
         self.store.recover_jobs()
         self.guides = load_guides(config.root / "src/project-guides.json")
         self.github = github or GitHubClient(SafeHttpClient(timeout=config.timeout, max_bytes=config.max_bytes), token=config.github_token)
@@ -63,6 +66,8 @@ class DiscoveryService:
         self.wake = threading.Event()
         self.stopped = threading.Event()
         self.worker = None
+        self.previews = PreviewCache(config.database_path.parent / "previews")
+        self.preview_worker = None
         self.closed = False
         if self.store.get_meta("nextRunAt", "missing") == "missing":
             self.store.set_meta({"nextRunAt": self._next_run(utcnow()), "lastRunAt": None})
@@ -71,7 +76,9 @@ class DiscoveryService:
         cadence = (settings or self.store.get_meta("settings"))["cadence"]
         return None if cadence == "manual" else iso(now + timedelta(days=7 if cadence == "weekly" else 30))
 
-    def start(self):
+    def start(self, *, previews=False):
+        if previews and self.preview_worker is None and shutil.which("ffmpeg"):
+            self.preview_worker = self.previews.start(self.store, self.stopped, self.catalog)
         if self.worker is None:
             self.worker = threading.Thread(target=self._loop, name="atlas-discovery", daemon=True)
             self.worker.start()
@@ -81,20 +88,25 @@ class DiscoveryService:
             return
         self.stopped.set()
         self.wake.set()
+        if self.preview_worker:
+            self.preview_worker.join(timeout=2)
         if self.worker and self.worker is not threading.current_thread():
             self.worker.join(timeout=self.config.timeout + 2)
         # An in-flight daemon must not use a closed connection. The process will
         # close it on exit; restart recovery marks remaining work interrupted.
-        if not self.worker or not self.worker.is_alive():
+        if not any(thread and thread.is_alive() for thread in (self.worker, self.preview_worker)):
             if self.localizer:
                 self.localizer.close()
             self.store.close()
         self.closed = True
 
     def status(self):
-        return {"settings": self.store.get_meta("settings"), "nextRunAt": self.store.get_meta("nextRunAt"),
-                "lastRunAt": self.store.get_meta("lastRunAt"), "activeJob": self.store.active_job(),
-                "lastJob": self.store.last_job(), "catalogVersion": self.store.get_meta("catalogVersion", 1),
+        with self.store.lock:
+            snapshot = {"settings": self.store.get_meta("settings"), "nextRunAt": self.store.get_meta("nextRunAt"),
+                        "lastRunAt": self.store.get_meta("lastRunAt"), "activeJob": self.store.active_job(),
+                        "lastJob": self.store.last_job(), "catalogVersion": self.store.get_meta("catalogVersion", 1),
+                        "featured": self.store.featured(), "recentPublications": self.store.get_meta("recentPublications", [])}
+        return {**snapshot,
                 "githubTokenConfigured": bool(self.config.github_token), "modelConfigured": self.config.model_configured,
                 "scoringMode": "model" if self.config.model_configured else "rules",
                 "translations": self.localizer.status() if self.localizer else {"enabled": False}}
@@ -106,6 +118,7 @@ class DiscoveryService:
     def catalog(self):
         result = self.store.catalog()
         result["projects"] = [self._display(project) for project in result["projects"]]
+        self.previews.decorate(result)
         return result
 
     def downloads(self, project_id):
@@ -163,7 +176,8 @@ class DiscoveryService:
             job = {"id": uuid.uuid4().hex, "state": "queued", "phase": "queued", "done": 0,
                    "total": len(repositories) if repositories is not None else 0,
                    "counts": {"discovered": len(repositories) if repositories is not None else 0, "processed": 0,
-                              "published": 0, "candidates": 0, "skipped": skipped, "failed": 0},
+                              "published": 0, "updated": 0, "candidates": 0, "skipped": skipped, "failed": 0},
+                   "publishedProjects": [], "updatedProjects": [],
                    "errors": [], "startedAt": None, "finishedAt": None, "createdAt": iso(now),
                    "trigger": trigger, "repositories": repositories, "settings": settings}
             result = self.store.create_or_reuse_job(job, idempotency_key, signature)
@@ -242,12 +256,8 @@ class DiscoveryService:
                     evaluation["weaknesses"].extend(collected.get("warnings", []))
                     project = build_project(collected, evaluation)
                     repository = repository_snapshot(collected["metadata"])
-                    result = self.store.upsert_result(project, repository, evaluation, github_id=collected["metadata"].get("id"))
-                    if self.localizer:
-                        self._display(result["project"])
-                        self.localizer.process_one(preferred=project["subtitle"])
-                    job["counts"]["published" if result["status"] == "published" else "candidates"] += 1
-                    job["counts"]["processed"] += 1
+                    result = self.store.upsert_result(project, repository, evaluation,
+                                                      github_id=collected["metadata"].get("id"), job=job)
                 except Exception as exc:
                     self._error(job, exc, full_name)
                     # Stop further API requests immediately after a rate limit;
@@ -260,8 +270,16 @@ class DiscoveryService:
                         job["done"] += 1
                         self.store.save_job(job)
                         break
-                job["done"] += 1
-                self.store.save_job(job)
+                    job["done"] += 1
+                    self.store.save_job(job)
+                    continue
+                if self.localizer:
+                    try:
+                        self._display(result["project"])
+                        self.localizer.process_one(preferred=project["subtitle"])
+                    except Exception:
+                        # Publication is committed. The background translator can retry independently.
+                        pass
         except Exception as exc:
             self._error(job, exc)
         if job["state"] != "interrupted":

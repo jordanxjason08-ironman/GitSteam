@@ -8,9 +8,10 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlsplit
 
+from backend import star_grants
 from backend.accounts import Accounts
 from backend.config import Config
 from backend.errors import DiscoveryError
@@ -18,6 +19,11 @@ from backend.github_account import API, CALLBACK, FLOW_TTL, SITE, GitHubAccess
 from backend.httpd import make_server
 from backend.net import Response
 from backend.service import DiscoveryService
+
+
+DAY = 86400
+TOKEN_URL = "https://github.com/login/oauth/access_token"
+requires_crypto = unittest.skipIf(star_grants.AESGCM is None, "Star sync requires cryptography")
 
 
 def response(status=204, **values):
@@ -30,14 +36,32 @@ class GitHubTests(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         root = Path(folder.name)
         (root / "dist").mkdir()
-        (root / "dist/projects.js").write_text('window.ATLAS_PROJECTS = [{"id":"cat","repo":"https://github.com/studio/cat"}];')
+        projects = [{"id": name, "repo": "https://github.com/studio/" + name} for name in ("cat", "dog")]
+        (root / "dist/projects.js").write_text('window.ATLAS_PROJECTS = ' + json.dumps(projects) + ';')
         self.catalog = DiscoveryService(Config(root))
         self.addCleanup(self.catalog.close)
         self.now = 1700000000
         self.http = Mock()
         self.secret, self.access, self.password = (secrets.token_urlsafe(22) for _ in range(3))
-        self.gh = GitHubAccess("example", self.secret, clock=lambda: self.now, http=self.http)
+        self.sync_secret, self.sync_access = (secrets.token_urlsafe(22) for _ in range(2))
+        self.refresh = "ghr_" + secrets.token_hex(38)
+        self.restart()
+
+    def restart(self):
+        self.gh = GitHubAccess("example", self.secret, sync_id="sync", sync_secret=self.sync_secret,
+                               clock=lambda: self.now, http=self.http)
         self.a = Accounts(self.catalog, clock=lambda: self.now, github=self.gh)
+
+    def grants(self):
+        with self.a._db() as db:
+            if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='github_grants'").fetchone():
+                return []
+            return db.execute("SELECT * FROM github_grants").fetchall()
+
+    def assert_private(self, state, *values):
+        payload, database = json.dumps(state), self.a.path.read_bytes()
+        for value in values:
+            self.assertFalse(value in payload or value.encode() in database, "Unexpected plaintext credential")
 
     def start(self, session="", context="", data=None):
         url, proof = self.a.begin_github(data or {}, session, context, "local")
@@ -45,7 +69,14 @@ class GitHubTests(unittest.TestCase):
         self.assertEqual(params["redirect_uri"], [SITE + CALLBACK])
         self.assertEqual(params["code_challenge_method"], ["S256"])
         self.assertNotIn(self.secret, url["url"])
-        self.assertNotIn("scope", params)
+        self.assertNotIn(self.sync_secret, url["url"])
+        self.assertNotIn(self.password, url["url"])
+        if data == {"sync": True} or (data and data.get("withStarSync") is True):
+            self.assertEqual(params["client_id"], ["sync"])
+            self.assertEqual(params["scope"], ["public_repo"])
+        else:
+            self.assertEqual(params["client_id"], ["example"])
+            self.assertNotIn("scope", params)
         self.challenge = params["code_challenge"][0]
         return {"state": params["state"][0], "code": secrets.token_urlsafe(12)}, session, proof
 
@@ -54,34 +85,587 @@ class GitHubTests(unittest.TestCase):
                                          response(200, id=uid, login=login)]
         return self.a.finish_github(*self.start(**kwargs))
 
+    def sync_start(self, who):
+        state, cookie = who
+        return self.start(cookie, state["context"], {"sync": True})
+
+    def start_with_sync(self, local=None):
+        if local is None:
+            return self.start(data={"withStarSync": True})
+        return self.start(local[1], local[0]["context"], {"password": self.password, "withStarSync": True})
+
+    def login_with_sync(self, local=None):
+        args = self.start_with_sync(local)
+        self.http.request.reset_mock()
+        self.sync_responses()
+        state, cookie = self.a.finish_github(*args)
+        self.assertTrue(cookie)
+        self.assertNotEqual(cookie, args[1])
+        self.assertEqual(self.a.session(cookie), state)
+        self.assertTrue(state["github"]["connected"])
+        self.assertEqual(state["github"]["syncUntil"], self.now + 15 * DAY)
+        self.assert_exchange("sync", self.sync_secret, self.sync_access, state)
+        self.assert_private(state, self.refresh, cookie)
+        return state, cookie
+
+    def register_local(self):
+        credentials = {"username": "local_fan", "contact": "local@example.org", "password": self.password}
+        return self.a.post("register", credentials, "", "", "local")
+
+    def assert_no_accounts(self):
+        with self.a._db() as db:
+            for table in ("members", "registrations", "sessions", "github_links", "github_grants"):
+                self.assertEqual(db.execute("SELECT count(*) FROM " + table).fetchone()[0], 0, table)
+
+    def sync_responses(self, uid=345, scope="public_repo", **overrides):
+        grant = dict(access_token=self.sync_access, expires_in=600, scope=scope,
+                     refresh_token=self.refresh, refresh_token_expires_in=15897600)
+        grant.update(overrides)
+        self.http.request.side_effect = [
+            response(200, **{k: v for k, v in grant.items() if v is not None}),
+            response(200, id=uid, login="octocat")]
+
+    def connect(self, who, uid=345, **overrides):
+        args = self.sync_start(who)
+        self.http.request.reset_mock()
+        self.sync_responses(uid, **overrides)
+        state, issued = self.a.finish_github(*args)
+        self.assertIsNone(issued)
+        self.assertEqual(state["context"], who[0]["context"])
+        self.assertTrue(state["github"]["connected"])
+        self.assertEqual(self.a.session(who[1]), state)
+        self.assert_exchange("sync", self.sync_secret, self.sync_access, state)
+        self.assert_private(state, self.refresh, who[1])
+        return state, who[1]
+
+    def renewed(self, **overrides):
+        grant = dict(access_token=secrets.token_urlsafe(32), expires_in=600, scope="public_repo",
+                     refresh_token="ghr_" + secrets.token_hex(38), refresh_token_expires_in=15897600)
+        return dict(grant, **overrides)
+
     def action(self, who, action="github/star", **body):
         state, cookie = who
-        return self.a.post(action, body or {"project": "cat"}, cookie, state["context"], "local")
+        if action == "github/star" and not body:
+            body = {"project": "cat"}
+        return self.a.post(action, body, cookie, state["context"], "local")
 
-    def test_pkce_identity_and_credential_lifetime(self):
-        state, cookie = self.auth()
-        self.assertTrue(state["github"]["connected"])
-        self.assertTrue(state["github"]["only"])
-        self.assertNotIn(self.access, json.dumps(state))
-        self.assertNotIn(self.access.encode(), self.a.path.read_bytes())
+    def assert_exchange(self, client_id, secret, token, state):
+        self.assert_private(state, token, secret)
         exchange, profile = self.http.request.call_args_list
+        self.assertEqual(exchange.args, (TOKEN_URL,))
+        self.assertEqual(exchange.kwargs["method"], "POST")
         params = parse_qs(exchange.kwargs["data"].decode())
+        self.assertNotIn("password", params)
+        self.assertEqual(params["client_id"], [client_id])
+        self.assertEqual(params["client_secret"], [secret])
+        self.assertEqual(params["redirect_uri"], [SITE + CALLBACK])
         check = base64.urlsafe_b64encode(hashlib.sha256(params["code_verifier"][0].encode()).digest())
         self.assertEqual(check.decode().strip("="), self.challenge)
         self.assertEqual(profile.args, (API + "/user",))
+        self.assertEqual(profile.kwargs["headers"]["Authorization"], "Bearer " + token)
         self.assertFalse(profile.kwargs["allow_redirects"])
         self.assertFalse(exchange.kwargs["allow_redirects"])
+
+    def test_management_hint_only_for_configured_numeric_identity(self):
+        import os
+        with patch.dict(os.environ, {"GITANIDEA_OWNER_GITHUB_ID": "456"}):
+            self.restart()
+        self.assertNotIn("showManagement", self.a.session(""))
+        namesake, _ = self.auth(uid=123, login="Jason")
+        self.assertNotIn("showManagement", namesake)
+        owner, cookie = self.auth(uid=456, login="owner")
+        self.assertIs(owner["showManagement"], True)
+        self.assertIs(self.a.session(cookie)["showManagement"], True)
+        self.assertIs(self.auth(uid=456, login="renamed")[0]["showManagement"], True)
+        with patch.dict(os.environ, {"GITANIDEA_OWNER_GITHUB_ID": ""}):
+            self.restart()
+        self.assertNotIn("showManagement", self.a.session(cookie))
+
+    def test_pkce_identity_and_login_without_star_access(self):
+        state, cookie = self.auth()
+        self.assertFalse(state["github"]["connected"])
+        self.assertEqual(state["github"]["syncAvailable"], star_grants.AESGCM is not None)
+        self.assertTrue(state["github"]["only"])
+        self.assertFalse(self.grants())
+        self.assert_exchange("example", self.secret, self.access, state)
+        self.http.request.reset_mock()
+        self.assertEqual(self.action((state, cookie))[0]["sync"], "expired")
+        self.http.request.assert_not_called()
         second = self.auth(login="renamed")
         self.assertEqual(second[0]["user"], state["user"])
+        self.assertEqual(self.a.counts("1970-01-01", "2100-01-01")[0]["registrations"], 1)
         self.assertEqual(self.a.session(cookie)["github"]["login"], "renamed")
         different = self.auth(456, "octocat")
         self.assertNotEqual(different[0]["user"], state["user"])
+
+    @patch("backend.star_grants.AESGCM", None)
+    def test_missing_crypto_preserves_login_and_local_stars_but_disables_sync(self):
+        self.restart()
+        self.assertIs(self.a.session("")["githubSyncAvailable"], False)
+        local = self.register_local()
+        self.assertIs(local[0]["githubSyncAvailable"], False)
+        for account in (None, local):
+            with self.assertRaises(DiscoveryError) as caught:
+                self.start_with_sync(account)
+            self.assertEqual(caught.exception.code, "github_sync_unavailable")
+        self.http.request.assert_not_called()
+        who = self.auth()
+        self.assertTrue(who[0]["github"]["only"])
+        self.assertFalse(who[0]["github"]["syncAvailable"])
+        self.assertFalse(who[0]["github"]["connected"])
+        self.http.request.reset_mock()
+        with self.assertRaises(DiscoveryError) as caught:
+            self.sync_start(who)
+        self.assertEqual(caught.exception.code, "github_sync_unavailable")
+        self.action(who, "favorite", project="cat", saved=True)
+        self.assertEqual(self.a.session(who[1])["favorites"], ["cat"])
+        self.http.request.assert_not_called()
+
+    @requires_crypto
+    def test_login_with_sync_registers_once_and_refreshes_only_on_explicit_star(self):
+        self.assertIs(self.a.session("")["githubSyncAvailable"], True)
+        first = self.login_with_sync()
+        self.assertTrue(first[0]["github"]["only"])
+        self.assertEqual(first[0]["favorites"], [])
+        self.action(first, "favorite", project="cat", saved=True)
+        self.action(first, "logout")
+        self.assertFalse(self.grants())
+
+        # A login-only client still receives no grant, even for a previously authorized identity.
+        plain = self.auth()
+        self.assertFalse(plain[0]["github"]["connected"])
+        self.assertFalse(self.grants())
+        again = self.login_with_sync()
+        self.assertEqual(first[0]["accountKey"], again[0]["accountKey"])
+        self.assertEqual(again[0]["favorites"], ["cat"])
+        self.assertEqual(again[0]["github"]["synced"], [])
+        self.assertFalse(self.a.session(plain[1])["github"]["connected"])
+        self.assertEqual(self.a.counts("1970-01-01", "2100-01-01")[0]["registrations"], 1)
+        self.assertEqual(len(self.grants()), 1)
+
+        self.now += 601
+        self.http.request.reset_mock()
+        self.restart()
+        self.assertEqual(self.a.session(again[1]), again[0])
+        self.http.request.assert_not_called()
+        self.http.request.side_effect = [response(200, **self.renewed()), response(200, id=345, login="octocat"),
+                                         response(404), response(204)]
+        result = self.action(again, project="dog")[0]
+        self.assertEqual(result["sync"], "synced")
+        self.assertEqual(result["github"]["synced"], ["dog"])
+        self.assertEqual(result["github"]["syncUntil"], again[0]["github"]["syncUntil"])
+        target = API + "/user/starred/studio/dog"
+        self.assertEqual([c.args[0] for c in self.http.request.call_args_list],
+                         [TOKEN_URL, API + "/user", target, target])
+
+    @requires_crypto
+    def test_link_with_sync_requires_password_and_current_session_preserves_account(self):
+        local = self.register_local()
+        self.assertIs(local[0]["githubSyncAvailable"], True)
+        self.action(local, "favorite", project="cat", saved=True)
+        context, old = local[0]["context"], local[1]
+        for fields, code in (({}, "password_required"), ({"password": "wrong"}, "wrong_password")):
+            with self.assertRaises(DiscoveryError) as caught:
+                self.start(old, context, dict(fields, withStarSync=True))
+            self.assertEqual(caught.exception.code, code)
+            self.assertEqual(caught.exception.field, "password")
+        for stale in ("", "0" * 64):
+            with self.assertRaises(DiscoveryError):
+                self.start(old, stale, {"withStarSync": True, "password": self.password})
+        self.http.request.assert_not_called()
+        linked = self.login_with_sync(local)
+        self.assertTrue(linked[0]["github"]["connected"])
+        self.assertFalse(linked[0]["github"]["only"])
+        self.assertEqual(linked[0]["accountKey"], local[0]["accountKey"])
+        self.assertEqual(linked[0]["favorites"], ["cat"])
+        self.assertEqual(linked[0]["github"]["synced"], [])
+        self.assertIsNone(self.a.session(old)["user"])
+        self.assertNotEqual(linked[0]["context"], context)
+        self.assertEqual(self.login_with_sync()[0]["accountKey"], local[0]["accountKey"])
+        self.assertEqual(self.a.counts("1970-01-01", "2100-01-01")[0]["registrations"], 1)
+
+    @requires_crypto
+    def test_login_with_sync_rejects_mixed_modes_extra_fields_and_existing_link(self):
+        for value in (False, None, 1, "true", []):
+            with self.assertRaises(DiscoveryError):
+                self.start(data={"withStarSync": value})
+        for extra in ({"sync": True}, {"scope": "repo"}, {"password": self.password}, {"project": "cat"}):
+            with self.assertRaises(DiscoveryError):
+                self.start(data=dict(extra, withStarSync=True))
+        self.http.request.assert_not_called()
+        linked = self.auth()
+        for extra in ({}, {"password": self.password}):
+            with self.assertRaises(DiscoveryError):
+                self.start(linked[1], linked[0]["context"], dict(extra, withStarSync=True))
+        self.assertEqual(self.a.session(linked[1]), linked[0])
+        self.assertFalse(self.grants())
+        self.connect(linked)
+
+    @requires_crypto
+    def test_login_with_sync_wrong_scope_or_failed_seal_cannot_create_account(self):
+        for scope in (None, "", "repo", "public_repo,user"):
+            args = self.start_with_sync()
+            self.sync_responses(scope=scope)
+            with self.assertRaises(DiscoveryError) as caught:
+                self.a.finish_github(*args)
+            self.assertEqual(caught.exception.code, "github_sync_scope")
+            self.assert_no_accounts()
+        args = self.start_with_sync()
+        self.sync_responses()
+        failure = DiscoveryError("github_sync_unavailable", "无法保存同步授权", "请重试")
+        with patch("backend.star_grants.seal", side_effect=failure), self.assertRaises(DiscoveryError):
+            self.a.finish_github(*args)
+        self.assert_no_accounts()
+
+    @requires_crypto
+    def test_link_with_sync_rejects_conflicting_identity_or_invalid_scope_atomically(self):
+        owner = self.auth()
+        local = self.register_local()
+        for uid, scope, code in ((345, "public_repo", "github_conflict"), (456, "repo", "github_sync_scope")):
+            args = self.start_with_sync(local)
+            self.sync_responses(uid, scope)
+            with self.assertRaises(DiscoveryError) as caught:
+                self.a.finish_github(*args)
+            self.assertEqual(caught.exception.code, code)
+            self.assertEqual(self.a.session(local[1]), local[0])
+            self.assertEqual(self.a.session(owner[1]), owner[0])
+            self.assertFalse(self.grants())
+
+    @requires_crypto
+    def test_link_with_sync_cannot_finish_after_disconnect_or_logout_during_exchange(self):
+        local = self.register_local()
+        for action in ("github/disconnect", "logout"):
+            with self.subTest(action=action):
+                args = self.start_with_sync(local)
+
+                def reply(url, **kwargs):
+                    if url == TOKEN_URL:
+                        return response(200, access_token=self.sync_access, scope="public_repo")
+                    self.assertEqual(url, API + "/user")
+                    self.action(local, action)
+                    return response(200, id=345, login="octocat")
+
+                self.http.request.side_effect = reply
+                with self.assertRaises(DiscoveryError):
+                    self.a.finish_github(*args)
+                self.assertFalse(self.grants())
+                with self.a._db() as db:
+                    self.assertEqual(db.execute("SELECT count(*) FROM github_links").fetchone()[0], 0)
+                if action == "logout":
+                    self.assertIsNone(self.a.session(local[1])["user"])
+                else:
+                    self.assertEqual(self.a.session(local[1]), local[0])
+
+    @requires_crypto
+    def test_two_guest_logins_with_sync_use_independent_states_and_grants(self):
+        first, second = self.start_with_sync(), self.start_with_sync()
+        self.assertNotEqual(first[0]["state"], second[0]["state"])
+        with self.assertRaises(DiscoveryError):
+            self.a.finish_github(first[0], "", second[2])
+        self.http.request.assert_not_called()
+        self.sync_responses(uid=345)
+        left, left_cookie = self.a.finish_github(*first)
+        self.sync_responses(uid=456)
+        right, right_cookie = self.a.finish_github(*second)
+        self.assertNotEqual(left["accountKey"], right["accountKey"])
+        self.assertTrue(self.a.session(left_cookie)["github"]["connected"])
+        self.assertTrue(self.a.session(right_cookie)["github"]["connected"])
+        self.assertEqual({r["github_id"] for r in self.grants()}, {345, 456})
+        self.assertEqual(self.http.request.call_count, 4)
+
+    @requires_crypto
+    def test_login_with_sync_concurrent_callback_exchanges_only_once(self):
+        args = self.start_with_sync()
+        self.sync_responses()
+        barrier = threading.Barrier(2)
+
+        def finish(_):
+            barrier.wait(timeout=5)
+            try:
+                return self.a.finish_github(*args)[0]["github"]["connected"]
+            except DiscoveryError as error:
+                return error.code
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertCountEqual(pool.map(finish, range(2)), [True, "github_flow_expired"])
+        self.assertEqual(self.http.request.call_count, 2)
+        self.assertEqual(len(self.grants()), 1)
+        self.assertEqual(self.a.counts("1970-01-01", "2100-01-01")[0]["registrations"], 1)
+
+    @requires_crypto
+    def test_sync_lifetime_and_logout_isolated_by_session(self):
+        state, cookie = self.auth()
+        second = self.auth()
+        self.connect((state, cookie))
+        self.assertFalse(self.a.session(second[1])["github"]["connected"])
+        self.connect(second)
         self.a.post("logout", {}, cookie, state["context"], "local")
         self.assertIsNone(self.a.session(cookie)["user"])
+        self.assertEqual(len(self.grants()), 1)
         self.assertTrue(self.a.session(second[1])["github"]["connected"])
+        self.http.request.reset_mock()
         self.now += 601
+        self.assertTrue(self.a.session(second[1])["github"]["connected"])
+        self.now += 15 * DAY - 601
         self.assertFalse(self.a.session(second[1])["github"]["connected"])
         self.assertEqual(self.action(second)[0]["sync"], "expired")
+        self.http.request.assert_not_called()
+
+    @requires_crypto
+    def test_sync_deadline_bounded_by_remaining_login_and_upstream_lifetimes(self):
+        who = self.auth()
+        login_end = self.now + 30 * DAY
+        self.now += 28 * DAY
+        state, cookie = self.connect(who)
+        self.assertEqual(state["github"]["syncUntil"], login_end)
+        self.assertEqual(self.grants()[0]["expires"], login_end)
+        self.now = login_end
+        self.assertIsNone(self.a.session(cookie)["user"])
+        self.auth()  # Issuing a new session removes expired sessions and their grants.
+        self.assertFalse(self.grants())
+
+        short = self.connect(self.auth(), refresh_token_expires_in=3600)
+        self.assertGreater(short[0]["github"]["syncUntil"], self.now + 600)
+        self.assertLessEqual(short[0]["github"]["syncUntil"], self.now + 3600)
+        self.now += 3600
+        self.http.request.reset_mock()
+        self.assertFalse(self.a.session(short[1])["github"]["connected"])
+        self.assertEqual(self.action(short)[0]["sync"], "expired")
+        self.http.request.assert_not_called()
+
+    @requires_crypto
+    def test_expiring_access_without_refresh_and_nonexpiring_oauth_token(self):
+        no_refresh = dict(refresh_token=None, refresh_token_expires_in=None)
+        short = self.connect(self.auth(), **no_refresh)
+        self.assertGreater(short[0]["github"]["syncUntil"], self.now)
+        self.assertLessEqual(short[0]["github"]["syncUntil"], self.now + 600)
+        self.now += 600
+        self.http.request.reset_mock()
+        self.assertFalse(self.a.session(short[1])["github"]["connected"])
+        self.assertEqual(self.action(short)[0]["sync"], "expired")
+        self.http.request.assert_not_called()
+
+        long = self.connect(self.auth(), expires_in=None, **no_refresh)
+        end = self.now + 15 * DAY
+        self.assertEqual(long[0]["github"]["syncUntil"], end)
+        self.now += 14 * DAY
+        self.http.request.reset_mock()
+        self.http.request.side_effect = [response(204)]
+        self.assertEqual(self.action(long)[0]["sync"], "synced")
+        self.assertEqual(self.http.request.call_args.args, (API + "/user/starred/studio/cat",))
+        self.now = end
+        self.assertFalse(self.a.session(long[1])["github"]["connected"])
+        self.assertEqual(self.action(long, project="dog")[0]["sync"], "expired")
+        self.http.request.assert_called_once()
+
+    @requires_crypto
+    def test_sealed_grant_rejects_tampering_and_same_member_session_swap(self):
+        first = self.connect(self.auth())
+        row = self.grants()[0]
+        self.assertIsInstance(row["sealed"], bytes)
+        other = self.connect(self.auth())
+        # The two sessions share a member and GitHub identity. Only the cookie differs.
+        with self.a._db(write=True) as db:
+            db.execute("UPDATE github_grants SET sealed=? WHERE session<>?", (row["sealed"], row["session"]))
+        self.http.request.reset_mock()
+        self.assertTrue(self.a.session(first[1])["github"]["connected"])
+        self.assertFalse(self.a.session(other[1])["github"]["connected"])
+        self.assertEqual(self.action(other)[0]["sync"], "expired")
+        broken = bytearray(row["sealed"])
+        broken[-1] ^= 1
+        with self.a._db(write=True) as db:
+            db.execute("UPDATE github_grants SET sealed=? WHERE session=?", (broken, row["session"]))
+        self.assertFalse(self.a.session(first[1])["github"]["connected"])
+        self.assertEqual(self.action(first)[0]["sync"], "expired")
+        self.http.request.assert_not_called()
+
+    @requires_crypto
+    def test_restart_refresh_rotation_only_on_explicit_star_and_no_deadline_extension(self):
+        who = self.connect(self.auth(), expires_in=28800)
+        end = self.now + 15 * DAY
+        self.assertEqual(who[0]["github"]["syncUntil"], end)
+        current = self.refresh
+        for elapsed, project in ((28801, "cat"), (14 * DAY, "dog")):
+            self.now += elapsed
+            self.http.request.reset_mock()
+            self.restart()
+            github = self.a.session(who[1])["github"]
+            self.assertTrue(github["connected"])
+            self.assertEqual(github["syncUntil"], end)
+            self.action(who, "favorite", project=project, saved=True)
+            self.http.request.assert_not_called()
+            renewed = self.renewed()
+            self.http.request.side_effect = [response(200, **renewed), response(200, id=345, login="renamed"),
+                                             response(404), response(204)]
+            result = self.action(who, project=project)[0]
+            self.assertEqual(result["sync"], "synced")
+            self.assertEqual(result["github"]["syncUntil"], end)
+            self.assertEqual(self.grants()[0]["expires"], end)
+            self.assert_private(result, renewed["access_token"], renewed["refresh_token"], current)
+            request, profile, check, write = self.http.request.call_args_list
+            self.assertEqual(request.args, (TOKEN_URL,))
+            self.assertEqual(request.kwargs["method"], "POST")
+            self.assertEqual(request.kwargs["retries"], 0)
+            self.assertFalse(request.kwargs["allow_redirects"])
+            form = parse_qs(request.kwargs["data"].decode())
+            self.assertEqual(form["grant_type"], ["refresh_token"])
+            self.assertEqual(form["client_id"], ["sync"])
+            self.assertEqual(form["client_secret"], [self.sync_secret])
+            self.assertEqual(form["refresh_token"], [current])
+            self.assertEqual(profile.args, (API + "/user",))
+            self.assertEqual(check.args, (API + "/user/starred/studio/" + project,))
+            self.assertEqual(write.args, check.args)
+            self.assertEqual([call.kwargs["method"] for call in (profile, check, write)], ["GET", "GET", "PUT"])
+            for call in (profile, check, write):
+                self.assertEqual(call.kwargs["headers"]["Authorization"], "Bearer " + renewed["access_token"])
+            current = renewed["refresh_token"]
+        self.now = end
+        self.http.request.reset_mock()
+        self.action(who, "favorite", project="cat", saved=False)
+        self.assertEqual(self.action(who)[0]["sync"], "expired")
+        self.http.request.assert_not_called()
+
+    @requires_crypto
+    def test_refresh_rejections_remove_grant_without_trying_to_star(self):
+        for reason, replies in (
+                ("unauthorized", [response(401)]),
+                ("revoked", [response(200, error="bad_refresh_token")]),
+                ("partial rotation", [response(200, **self.renewed(refresh_token=None))]),
+                ("wrong scope", [response(200, **self.renewed(scope="repo"))]),
+                ("different user", [response(200, **self.renewed()), response(200, id=456, login="octocat")]),
+                ("profile unauthorized", [response(200, **self.renewed()), response(401)])):
+            with self.subTest(reason=reason):
+                who = self.connect(self.auth())
+                self.now += 601
+                self.http.request.reset_mock()
+                self.http.request.side_effect = replies
+                result = self.action(who)[0]
+                self.assertEqual(result["sync"], "expired")
+                self.assertEqual(result["favorites"], ["cat"])
+                self.assertEqual(result["github"]["synced"], [])
+                self.assertFalse(result["github"]["connected"])
+                self.assertFalse(self.grants())
+                self.assertEqual(self.action(who)[0]["sync"], "expired")
+                urls = [c.args[0] for c in self.http.request.call_args_list]
+                self.assertEqual(urls, [TOKEN_URL, API + "/user"][:len(replies)])
+
+    @requires_crypto
+    def test_transient_refresh_failure_retains_local_star_and_waits_for_user_retry(self):
+        who = self.connect(self.auth())
+        self.now += 601
+        for failure in (DiscoveryError("network_timeout", "timeout", "later"), response(503)):
+            self.http.request.reset_mock()
+            self.http.request.side_effect = [failure]
+            result = self.action(who)[0]
+            self.assertEqual(result["sync"], "retry")
+            self.assertEqual(result["favorites"], ["cat"])
+            self.assertEqual(result["github"]["synced"], [])
+            self.assertTrue(self.a.session(who[1])["github"]["connected"])
+            self.assertEqual(len(self.grants()), 1)
+            self.http.request.assert_called_once()
+            self.assertEqual(self.http.request.call_args.args, (TOKEN_URL,))
+        self.http.request.side_effect = [response(200, **self.renewed()), response(200, id=345, login="octocat"),
+                                         response(204)]
+        self.assertEqual(self.action(who)[0]["sync"], "synced")
+
+    @requires_crypto
+    def test_profile_failure_after_rotation_rechecks_identity_without_refresh_replay(self):
+        who = self.connect(self.auth())
+        self.now += 601
+        rotated = self.renewed()
+        self.http.request.reset_mock()
+        self.http.request.side_effect = [response(200, **rotated), response(503)]
+        pending = self.action(who)[0]
+        self.assertEqual(pending["sync"], "retry")
+        self.assertEqual(pending["favorites"], ["cat"])
+        self.assertEqual(pending["github"]["synced"], [])
+        self.assert_private(pending, rotated["access_token"], rotated["refresh_token"])
+        self.restart()
+        self.assertTrue(self.a.session(who[1])["github"]["connected"])
+        self.http.request.side_effect = [response(200, id=345, login="octocat"), response(404), response(204)]
+        result = self.action(who)[0]
+        self.assertEqual(result["sync"], "synced")
+        self.assertEqual(result["github"]["syncUntil"], who[0]["github"]["syncUntil"])
+        star_url = API + "/user/starred/studio/cat"
+        calls = self.http.request.call_args_list
+        self.assertEqual([(c.kwargs["method"], c.args[0]) for c in calls],
+                         [("POST", TOKEN_URL), ("GET", API + "/user"), ("GET", API + "/user"),
+                          ("GET", star_url), ("PUT", star_url)])
+        for call in calls[1:]:
+            self.assertEqual(call.kwargs["headers"]["Authorization"], "Bearer " + rotated["access_token"])
+
+    @requires_crypto
+    def test_concurrent_stars_on_different_projects_share_one_refresh(self):
+        who = self.connect(self.auth())
+        self.now += 601
+        renewal = self.renewed()
+        self.http.request.reset_mock()
+        ready = threading.Barrier(2)
+
+        def reply(url, **kwargs):
+            if url == TOKEN_URL:
+                return response(200, **renewal)
+            self.assertEqual(kwargs["headers"]["Authorization"], "Bearer " + renewal["access_token"])
+            if url == API + "/user":
+                return response(200, id=345, login="octocat")
+            return response(404 if kwargs["method"] == "GET" else 204)
+
+        def star(project):
+            ready.wait(timeout=5)
+            return self.action(who, project=project)[0]["sync"]
+
+        self.http.request.side_effect = reply
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertEqual(list(pool.map(star, ("cat", "dog"))), ["synced", "synced"])
+        calls = self.http.request.call_args_list
+        self.assertEqual(sum(c.args[0] == TOKEN_URL for c in calls), 1)
+        self.assertEqual(sum(c.args[0] == API + "/user" for c in calls), 1)
+        self.assertEqual(sum(c.kwargs["method"] == "PUT" for c in calls), 2)
+        self.assertEqual(self.a.session(who[1])["github"]["synced"], ["cat", "dog"])
+        totals, _ = self.a.counts("2000-01-01", "2000-01-01")
+        self.assertEqual((totals["stars"], totals["starredMembers"], totals["githubLinked"]), (2, 1, 1))
+
+    def disconnect_while_waiting(self, who, waiting_url):
+        self.http.request.reset_mock()
+        started, resume = threading.Event(), threading.Event()
+
+        def reply(url, **kwargs):
+            if url == waiting_url:
+                started.set()
+                self.assertTrue(resume.wait(timeout=5))
+                if url != TOKEN_URL:
+                    self.assertEqual(kwargs["method"], "GET")
+                    return response(404)
+                return response(200, **self.renewed())
+            self.assertEqual(url, API + "/user")
+            return response(200, id=345, login="octocat")
+
+        self.http.request.side_effect = reply
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            request = pool.submit(self.action, who)
+            try:
+                self.assertTrue(started.wait(timeout=5))
+                self.action(who, "github/disconnect")
+                self.assertFalse(self.grants())
+            finally:
+                resume.set()
+            result = request.result(timeout=5)[0]
+        self.assertEqual(result["sync"], "expired")
+        self.assertEqual(result["favorites"], ["cat"])
+        self.assertEqual(result["github"]["synced"], [])
+        self.assertFalse(self.a.session(who[1])["github"]["connected"])
+        self.assertFalse(self.grants())
+
+    @requires_crypto
+    def test_disconnect_during_refresh_never_restores_grant_or_writes_remotely(self):
+        who = self.connect(self.auth())
+        self.now += 601
+        self.disconnect_while_waiting(who, TOKEN_URL)
+
+    @requires_crypto
+    def test_disconnect_during_star_lookup_prevents_put_after_404(self):
+        self.disconnect_while_waiting(self.connect(self.auth()), API + "/user/starred/studio/cat")
+        self.http.request.assert_called_once()
 
     def test_state_cookie_session_expiry_and_replay(self):
         data, cookie, proof = self.start()
@@ -98,14 +682,190 @@ class GitHubTests(unittest.TestCase):
         self.now += FLOW_TTL
         with self.assertRaisesRegex(DiscoveryError, "授权已失效"):
             self.a.finish_github(*args)
-        self.assertEqual(len(self.gh.grants), 0)
+        self.assertFalse(self.grants())
+
+    def test_login_works_without_sync_credentials(self):
+        for sync_id, secret in (("", ""), ("sync", ""), ("", self.sync_secret)):
+            gh = GitHubAccess("example", self.secret, sync_id=sync_id, sync_secret=secret,
+                              clock=lambda: self.now, http=self.http)
+            self.a = Accounts(self.catalog, clock=lambda: self.now, github=gh)
+            self.assertIs(self.a.session("")["githubSyncAvailable"], False)
+            with self.assertRaises(DiscoveryError) as disabled:
+                self.start_with_sync()
+            self.assertEqual(disabled.exception.code, "github_sync_unavailable")
+            who = self.auth()
+            self.assertFalse(who[0]["github"]["syncAvailable"])
+            self.assertFalse(who[0]["github"]["connected"])
+            self.http.request.reset_mock()
+            with self.assertRaises(DiscoveryError) as caught:
+                self.sync_start(who)
+            self.assertEqual(caught.exception.code, "github_sync_unavailable")
+            self.http.request.assert_not_called()
+
+    def test_sync_requires_explicit_request_and_current_linked_account(self):
+        linked = self.auth()
+        credentials = {"username": "new_user", "contact": "new@example.org", "password": self.password}
+        local = self.a.post("register", credentials, "", "", "local")
+        self.http.request.reset_mock()
+        for session, context in (("", ""), (linked[1], ""), (linked[1], local[0]["context"]),
+                                 (local[1], local[0]["context"])):
+            with self.assertRaises(DiscoveryError):
+                self.a.begin_github({"sync": True}, session, context, "local")
+        for value in ("true", 1):
+            with self.assertRaises(DiscoveryError):
+                self.a.begin_github({"sync": value}, linked[1], linked[0]["context"], "local")
+        self.http.request.assert_not_called()
+
+    @requires_crypto
+    def test_sync_flow_bound_to_session_proof_and_one_use(self):
+        who = self.auth()
+        other = self.auth(456)
+        data, cookie, proof = self.sync_start(who)
+        self.http.request.reset_mock()
+        for session, nonce in (("", proof), (cookie, ""), (other[1], proof)):
+            with self.assertRaises(DiscoveryError) as caught:
+                self.a.finish_github(data, session, nonce)
+            self.assertEqual(caught.exception.code, "github_flow_expired")
+        self.http.request.assert_not_called()
+        self.sync_responses()
+        state, issued = self.a.finish_github(data, cookie, proof)
+        self.assertIsNone(issued)
+        self.assertTrue(state["github"]["connected"])
+        with self.assertRaises(DiscoveryError) as replay:
+            self.a.finish_github(data, cookie, proof)
+        self.assertEqual(replay.exception.code, "github_flow_expired")
+        self.assertEqual(self.http.request.call_count, 2)
+        self.assertFalse(self.a.session(other[1])["github"]["connected"])
+        args = self.sync_start(other)
+        self.now += FLOW_TTL
+        with self.assertRaises(DiscoveryError) as expired:
+            self.a.finish_github(*args)
+        self.assertEqual(expired.exception.code, "github_flow_expired")
+        self.assertEqual(self.http.request.call_count, 2)
+
+    @requires_crypto
+    def test_sync_refuses_other_accounts_and_unexpected_scopes(self):
+        who = self.auth()
+        for uid, scope, code in ((456, "public_repo", "github_sync_mismatch"),
+                                 (345, None, "github_sync_scope"),
+                                 (345, "", "github_sync_scope"), (345, "repo", "github_sync_scope"),
+                                 (345, "public_repo,user", "github_sync_scope")):
+            with self.subTest(uid=uid, scope=scope):
+                args = self.sync_start(who)
+                self.sync_responses(uid, scope)
+                with self.assertRaises(DiscoveryError) as caught:
+                    self.a.finish_github(*args)
+                self.assertEqual(caught.exception.code, code)
+                self.assertNotIn(self.sync_access, str(caught.exception))
+                self.assertEqual(self.a.session(who[1]), who[0])
+                self.assertFalse(self.grants())
+                with self.assertRaises(DiscoveryError) as replay:
+                    self.a.finish_github(*args)
+                self.assertEqual(replay.exception.code, "github_flow_expired")
+
+    @requires_crypto
+    def test_disconnect_only_clears_current_grant_and_can_reconnect(self):
+        who = self.connect(self.auth())
+        other = self.connect(self.auth())
+        self.action(who, "favorite", project="cat", saved=True)
+        self.http.request.reset_mock()
+        with self.assertRaises(DiscoveryError):
+            self.action((other[0], who[1]), "github/disconnect")
+        self.assertTrue(self.a.session(who[1])["github"]["connected"])
+        for _ in range(2):
+            state, issued = self.action(who, "github/disconnect")
+            self.assertIsNone(issued)
+            self.assertEqual(state["context"], who[0]["context"])
+            self.assertFalse(state["github"]["connected"])
+            self.assertEqual(state["favorites"], ["cat"])
+        self.assertTrue(self.a.session(other[1])["github"]["connected"])
+        self.assertEqual(len(self.grants()), 1)
+        self.restart()
+        self.assertFalse(self.a.session(who[1])["github"]["connected"])
+        self.assertTrue(self.a.session(other[1])["github"]["connected"])
+        self.assertEqual(self.action(who)[0]["sync"], "expired")
+        self.http.request.assert_not_called()
+        reconnected = self.connect(who)
+        self.assertEqual(reconnected[0]["github"]["synced"], [])
+
+    @requires_crypto
+    def test_disconnect_cancels_pending_and_in_flight_sync_callbacks(self):
+        who = self.auth()
+        pending = self.sync_start(who)
+        self.http.request.reset_mock()
+        self.action(who, "github/disconnect")
+        with self.assertRaises(DiscoveryError) as caught:
+            self.a.finish_github(*pending)
+        self.assertEqual(caught.exception.code, "github_flow_expired")
+        self.http.request.assert_not_called()
+
+        def reply(url, **kwargs):
+            if url == API + "/user":
+                self.action(who, "github/disconnect")
+                return response(200, id=345, login="octocat")
+            return response(200, access_token=self.sync_access, scope="public_repo")
+
+        self.http.request.side_effect = reply
+        with self.assertRaises(DiscoveryError) as caught:
+            self.a.finish_github(*self.sync_start(who))
+        self.assertEqual(caught.exception.code, "github_flow_expired")
+        self.assertEqual(self.http.request.call_count, 2)
+        self.assertEqual(self.a.session(who[1]), who[0])
+        self.assertFalse(self.grants())
+
+    @requires_crypto
+    def test_star_invite_only_shortcuts_wait_for_active_sync_in_same_session(self):
+        self.catalog.store.upsert_result(
+            {"id": "gh-repo-1498647252", "discoveredAt": "2026-12-16"},
+            {"fullName": "jordanxjason08-ironman/GitSteam"}, {"decision": "published"})
+        plain = self.auth()
+        linked = self.connect(self.auth())
+        disconnected = self.connect(self.auth())
+        self.action(disconnected, "github/disconnect")
+        self.http.request.reset_mock()
+        for who in (plain, disconnected):
+            self.assertFalse(self.action(who, "star-invite", afterSync=True)[0]["starInvite"])
+        self.assertFalse(self.action(linked, "star-invite")[0]["starInvite"])
+        invited, cookie = self.action(linked, "star-invite", afterSync=True)
+        self.assertIsNone(cookie)
+        self.assertEqual(invited, dict(linked[0], starInvite=True, starInviteDone=True))
+        self.assertFalse(self.action(linked, "star-invite", afterSync=True)[0]["starInvite"])
+        self.assertTrue(self.action(plain, "star-invite")[0]["starInviteDone"])
+        self.http.request.assert_not_called()
+
+    def test_hourly_github_links_and_local_receipts_survive_disconnect_unlink_and_restart(self):
+        # A GitHub Star attempt still creates one local Star when no sync grant is available.
+        local = self.register_local()
+        direct = self.auth()
+        self.auth(login="renamed")
+        self.now += 3600
+        linked = self.auth(789, "creator", session=local[1], context=local[0]["context"],
+                           data={"password": self.password})
+        for _ in range(2):
+            self.assertEqual(self.action(direct)[0]["sync"], "expired")
+        self.action(linked, "github/disconnect")
+        self.now += 3600
+        self.action(linked, "github/unlink", password=self.password)
+        self.action(direct, "favorite", project="cat", saved=False)
+        self.now += 3600
+        disabled = Accounts(self.catalog, clock=lambda: self.now)
+        totals, _, history = disabled.counts("2000-01-01", "2100-01-01", timeline=True)
+        rows = list(history["hours"].values())
+        self.assertEqual([r["githubLinked"] for r in rows], [1, 2, 1, 1])
+        self.assertEqual([r["registrations"] for r in rows], [2, 0, 0, 0])
+        self.assertEqual([r["newStars"] for r in rows], [0, 1, 0, 0])
+        self.assertEqual([r["stars"] for r in rows], [0, 1, 0, 0])
+        self.assertEqual([r["starredMembers"] for r in rows], [0, 1, 1, 1])
+        for key in ("members", "stars", "starredMembers", "githubLinked"):
+            self.assertEqual(rows[-1][key], totals[key])
 
     def test_optional_provider_disabled_preserves_legacy_account_and_stars(self):
         local = Accounts(self.catalog, clock=lambda: self.now)
         self.assertEqual(local.session(""), {"user": None, "favorites": []})
         with self.assertRaisesRegex(DiscoveryError, "暂未启用"):
             local.begin_github({}, "", "", "test")
-        state, cookie = local.post("register", {"username":"test_fan","password":self.password}, "", "", "local")
+        credentials = {"username": "test_fan", "contact": "fan@example.org", "password": self.password}
+        state, cookie = local.post("register", credentials, "", "", "local")
         with self.assertRaisesRegex(DiscoveryError, "暂未启用"):
             local.post("github/star", {"project":"cat"}, cookie, state["context"], "local")
         local.post("favorite", {"project":"cat","saved":True}, cookie, state["context"], "local")
@@ -113,11 +873,216 @@ class GitHubTests(unittest.TestCase):
         self.assertEqual(self.a.session(cookie)["favorites"], ["cat"])
         self.http.request.assert_not_called()
 
+    def legacy_account(self, name="Legacy"):
+        salt, cookie = secrets.token_bytes(16), secrets.token_urlsafe(32)
+        verifier = hashlib.pbkdf2_hmac("sha256", self.password.encode(), salt, 600000)
+        with self.a._db(write=True) as db:
+            uid = db.execute("INSERT INTO members(name,salt,verifier,rounds) VALUES(?,?,?,600000)",
+                             (name, salt, verifier)).lastrowid
+            db.execute("INSERT INTO registrations VALUES(?, '2023-10-01')", (uid,))
+            db.execute("INSERT INTO favorites VALUES(?, 'cat')", (uid,))
+            db.execute("INSERT INTO migration_prompts VALUES(?,?,?)",
+                       (hashlib.sha256(cookie.encode()).hexdigest(), uid, self.now + DAY))
+        data = {"legacy": True, "username": name.lower(), "password": self.password}
+        if self.gh.sync_available:
+            data["withStarSync"] = True
+        return data, cookie, uid, verifier
+
+    def test_legacy_github_only_login_preserves_member_and_protects_last_sign_in_method(self):
+        self.gh.sync_available = False
+        data, old, uid, verifier = self.legacy_account()
+        self.assertEqual(self.a.session(old), dict(self.a.session(""), needsContact=True))
+        who = self.auth(session=old, data=data)
+        state, cookie = who
+        self.assert_exchange("example", self.secret, self.access, state)
+        self.assertEqual((state["user"], state["favorites"]), ("Legacy", ["cat"]))
+        self.assertTrue(state["github"]["only"] and state["github"]["legacy"])
+        self.assertFalse(state["github"]["connected"])
+        self.assertEqual(self.a.session(old), self.a.session(""))
+        self.assertNotEqual(cookie, old)
+        with self.a._db() as db:
+            row = db.execute("SELECT * FROM members").fetchall()
+            self.assertEqual([(r["id"], r["name"], r["verifier"]) for r in row], [(uid, "Legacy", verifier)])
+            self.assertEqual(db.execute("SELECT day FROM registrations").fetchone()[0], "2023-10-01")
+            self.assertEqual(db.execute("SELECT github_id FROM github_links WHERE member=?", (uid,)).fetchone()[0], 345)
+        with self.assertRaises(DiscoveryError) as denied:
+            self.action(who, "github/unlink", password=self.password)
+        self.assertEqual(denied.exception.code, "github_unlink_required_login")
+        with self.assertRaises(DiscoveryError):
+            self.action(who, "password", password=self.password, newPassword=secrets.token_urlsafe(20))
+        self.action(who, "logout")
+        self.restart()
+        again = self.auth(login="renamed")
+        self.assertEqual(again[0]["accountKey"], state["accountKey"])
+        self.assertEqual(again[0]["favorites"], ["cat"])
+        self.assertEqual(again[0]["user"], "Legacy")
+        with self.assertRaises(DiscoveryError) as reused:
+            self.a.post("migrate", dict(username="Legacy", password=self.password, contact="new@example.org"),
+                        "", "", "local")
+        self.assertEqual(reused.exception.code, "invalid_credentials")
+
+    @requires_crypto
+    def test_legacy_guests_have_independent_proofs_and_explicit_sync_without_automatic_star(self):
+        first, _, _, _ = self.legacy_account()
+        second, _, _, _ = self.legacy_account("Other")
+        args = self.start(data=first)
+        first_challenge = self.challenge
+        other = self.start(data=second)
+        self.assertNotIn(self.password, repr(self.gh.flows))
+        for bad in ((args[0], "", other[2]), (args[0], "switched", args[2])):
+            with self.assertRaises(DiscoveryError):
+                self.a.finish_github(*bad)
+        self.http.request.assert_not_called()
+        for request, uid, name, challenge in ((args, 345, "Legacy", first_challenge),
+                                                (other, 678, "Other", self.challenge)):
+            self.challenge = challenge
+            self.http.request.reset_mock()
+            self.sync_responses(uid)
+            state, cookie = self.a.finish_github(*request)
+            self.assert_exchange("sync", self.sync_secret, self.sync_access, state)
+            self.assertEqual(self.a.session(cookie), state)
+            self.assertEqual((state["user"], state["favorites"]), (name, ["cat"]))
+            self.assertEqual(state["github"]["syncUntil"], self.now + 15 * DAY)
+            self.assertEqual(state["github"]["synced"], [])
+            with self.assertRaises(DiscoveryError):
+                self.a.finish_github(*request)
+        self.assertEqual(len(self.grants()), 2)
+
+    def test_legacy_github_rejects_missing_or_ineligible_credentials_and_shares_migration_limit(self):
+        data, old, uid, _ = self.legacy_account()
+        for bad in (dict(data, sync=True), dict(data, legacy=1), dict(data, contact="new@example.org")):
+            with self.assertRaises(DiscoveryError) as invalid:
+                self.start(old, data=bad)
+            self.assertEqual(invalid.exception.code, "unexpected_fields")
+        for field, value, reason in (("username", "@1", "invalid_name"), ("password", "", "invalid_password")):
+            with self.assertRaises(DiscoveryError) as invalid:
+                self.start(old, data=dict(data, **{field: value}))
+            self.assertEqual((invalid.exception.code, invalid.exception.field), (reason, field))
+            self.assertIn("原", invalid.exception.message)
+        errors = []
+        for attempt in (dict(data, username="Missing"), dict(data, password="wrong")):
+            with self.assertRaises(DiscoveryError) as caught:
+                self.start(old, data=attempt)
+            errors.append(caught.exception.as_dict("same-request"))
+        with self.a._db(write=True) as db:
+            db.execute("INSERT INTO github_links VALUES(?, 123, 'existing')", (uid,))
+        with self.assertRaises(DiscoveryError) as linked:
+            self.start(old, data=data)
+        self.assertEqual(errors[0], errors[1])
+        self.assertEqual(errors[0], linked.exception.as_dict("same-request"))
+        self.assertEqual(errors[0]["code"], "invalid_credentials")
+        with self.a._db(write=True) as db:
+            db.execute("DELETE FROM github_links")
+        for _ in range(6):
+            with self.assertRaises(DiscoveryError):
+                self.start(data=dict(data, password="wrong"))
+        with self.assertRaises(DiscoveryError) as limited:
+            self.a.post("migrate", dict(username="LEGACY", contact="new@example.org", password=self.password),
+                        "", "", "different-address")
+        self.assertEqual(limited.exception.status, 429)
+        self.http.request.assert_not_called()
+        self.assertFalse(self.gh.flows)
+
+    def test_legacy_github_callback_rechecks_password_version_and_contact_before_linking(self):
+        self.gh.sync_available = False
+        data, old, uid, _ = self.legacy_account()
+        args = self.start(old, data=data)
+        with self.a._db(write=True) as db:
+            db.execute("UPDATE members SET rounds=rounds+1 WHERE id=?", (uid,))
+        self.sync_responses()
+        with self.assertRaises(DiscoveryError) as stale:
+            self.a.finish_github(*args)
+        self.assertEqual(stale.exception.code, "github_flow_expired")
+        with self.a._db(write=True) as db:
+            db.execute("UPDATE members SET rounds=rounds-1 WHERE id=?", (uid,))
+        args = self.start(old, data=data)
+        credentials = dict(username="Legacy", password=self.password, contact="new@example.org")
+        local = self.a.post("migrate", credentials, old, "", "local")
+        with self.assertRaises(DiscoveryError):
+            self.a.finish_github(*args)
+        self.assertEqual(self.a.session(local[1]), local[0])
+        self.assertNotIn("github", local[0])
+        with self.assertRaises(DiscoveryError) as reused:
+            self.start(data=data)
+        self.assertEqual(reused.exception.code, "invalid_credentials")
+        self.assertEqual(self.a.counts("2000-01-01", "2100-01-01")[0]["githubLinked"], 0)
+
+    @requires_crypto
+    def test_legacy_github_grant_failure_rolls_back_member_link_session_and_prompt(self):
+        data, old, _, _ = self.legacy_account()
+        args = self.start(old, data=data)
+        self.sync_responses()
+        failure = DiscoveryError("github_sync_unavailable", "无法保存同步授权", "请重试")
+        with patch("backend.star_grants.seal", side_effect=failure), self.assertRaises(DiscoveryError) as caught:
+            self.a.finish_github(*args)
+        self.assertEqual(caught.exception.code, "github_sync_unavailable")
+        self.assertTrue(self.a.session(old)["needsContact"])
+        with self.a._db() as db:
+            for table in ("login_ids", "github_links", "sessions", "github_grants"):
+                self.assertEqual(db.execute("SELECT count(*) FROM " + table).fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT count(*) FROM favorites").fetchone()[0], 1)
+
+    def test_legacy_github_rejects_link_created_during_authorization(self):
+        self.gh.sync_available = False
+        data, old, uid, _ = self.legacy_account()
+        args = self.start(old, data=data)
+        with self.a._db(write=True) as db:
+            db.execute("INSERT INTO github_links VALUES(?, 789, 'other')", (uid,))
+        self.sync_responses()
+        with self.assertRaises(DiscoveryError) as stale:
+            self.a.finish_github(*args)
+        self.assertEqual(stale.exception.code, "github_flow_expired")
+        with self.a._db() as db:
+            self.assertEqual(db.execute("SELECT github_id FROM github_links").fetchone()[0], 789)
+            self.assertEqual(db.execute("SELECT count(*) FROM login_ids").fetchone()[0], 0)
+
+    def test_legacy_github_conflict_does_not_create_merge_or_overwrite_account(self):
+        self.gh.sync_available = False
+        data, old, _, _ = self.legacy_account()
+        other = self.auth()
+        for context in ("", other[0]["context"]):
+            with self.assertRaises(DiscoveryError):
+                self.start(other[1], context, data)
+        with self.assertRaises(DiscoveryError) as conflict:
+            self.auth(session=old, data=data)
+        self.assertEqual(conflict.exception.code, "github_conflict")
+        self.assertEqual(self.a.session(other[1]), other[0])
+        self.assertTrue(self.a.session(old)["needsContact"])
+        with self.a._db() as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM login_ids").fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT count(*) FROM members").fetchone()[0], 2)
+
+    def test_legacy_github_marker_mismatch_fails_closed(self):
+        self.gh.sync_available = False
+        data, _, _, _ = self.legacy_account()
+        state, token = self.auth(data=data)
+        with self.a._db(write=True) as db:
+            db.execute("UPDATE github_links SET github_id=456")
+        self.assertIsNone(self.a.session(token)["user"])
+        with self.assertRaises(DiscoveryError):
+            self.action((state, token), "favorite", project="cat", saved=False)
+        with self.assertRaises(DiscoveryError):
+            self.auth(uid=456)
+
+    def test_linked_legacy_password_account_must_finish_migration_first(self):
+        with self.a._db(write=True) as db:
+            uid = db.execute("INSERT INTO members(name,salt,verifier,rounds) VALUES(?,?,?,?)",
+                             ("legacy", secrets.token_bytes(16), secrets.token_bytes(32), 600000)).lastrowid
+            db.execute("INSERT INTO github_links VALUES(?,?,?)", (uid, 345, "octocat"))
+        with self.assertRaises(DiscoveryError) as caught:
+            self.auth()
+        self.assertEqual(caught.exception.code, "github_migrate")
+        self.assertIn("用户名", caught.exception.action)
+        with self.a._db() as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM sessions").fetchone()[0], 0)
+
     def test_local_link_requires_password_does_not_import_or_merge_and_can_unlink(self):
-        local = self.a.post("register", {"username":"octocat", "password":self.password}, "", "", "local")
+        credentials = {"username": "octocat", "contact": "octocat@example.org", "password": self.password}
+        local = self.a.post("register", credentials, "", "", "local")
         self.action(local, "favorite", project="cat", saved=True)
         other = self.auth()
         self.assertEqual(other[0]["favorites"], [])
+        self.assertEqual(self.a.counts("2000-01-01", "2000-01-01")[0]["githubLinked"], 1)
         opts = {"session":local[1], "context":local[0]["context"]}
         with self.assertRaisesRegex(DiscoveryError, "本站密码不正确"):
             self.start(**opts, data={"password":"wrong"})
@@ -133,17 +1098,28 @@ class GitHubTests(unittest.TestCase):
         self.assertEqual(self.auth(789, "creator")[0]["user"], "octocat")
         with self.assertRaisesRegex(DiscoveryError, "关联不匹配"):
             self.auth(session=linked[1], context=linked[0]["context"])
-        self.assertTrue(all(c.kwargs["method"] != "PUT" for c in self.http.request.call_args_list))
+        self.assertFalse(linked[0]["github"]["connected"])
+        self.assertTrue(all("/starred/" not in c.args[0] for c in self.http.request.call_args_list))
+        if star_grants.AESGCM is not None:
+            self.connect(linked, uid=789)
+            self.action(linked, "github/disconnect")
+        self.action(other, "logout")
+        # Links outlive both the session and the optional provider configuration.
+        disabled = Accounts(self.catalog, clock=lambda: self.now)
+        self.assertEqual(disabled.counts("2000-01-01", "2000-01-01")[0]["githubLinked"], 2)
         detached = self.action(linked, "github/unlink", password=self.password)
+        self.assertEqual(self.a.counts("1970-01-01", "2100-01-01")[0]["githubLinked"], 1)
+        self.assertFalse(self.grants())
         self.assertNotIn("github", detached[0])
         self.assertEqual(detached[0]["favorites"], ["cat"])
         self.assertIsNone(self.a.session(linked[1])["user"])
         self.assertNotEqual(self.auth(789)[0]["user"], "octocat")
 
+    @requires_crypto
     def test_only_published_project_explicit_star_and_no_unstar(self):
-        who = self.auth()
+        who = self.connect(self.auth())
         self.http.request.reset_mock()
-        self.http.request.side_effect = [response()]
+        self.http.request.side_effect = [response(404), response(204)]
         with self.assertRaisesRegex(DiscoveryError, "不在公开目录"):
             self.action(who, project="elsewhere")
         with self.assertRaisesRegex(DiscoveryError, "不支持"):
@@ -157,38 +1133,84 @@ class GitHubTests(unittest.TestCase):
         self.assertTrue(all(x["github"]["synced"] == ["cat"] for x in results))
         self.action(who, "favorite", project="cat", saved=False)
         self.assertEqual(self.a.session(who[1])["github"]["synced"], [])
-        self.http.request.assert_called_once()
-        call = self.http.request.call_args
-        self.assertEqual(call.args, (API + "/user/starred/studio/cat",))
-        self.assertEqual(call.kwargs["headers"]["Authorization"], "Bearer " + self.access)
-        self.assertEqual(call.kwargs["method"], "PUT")
-        self.assertFalse(call.kwargs["allow_redirects"])
-        self.assertEqual(call.kwargs["headers"]["Content-Length"], "0")
+        self.assertEqual(self.http.request.call_count, 2)
+        check, write = self.http.request.call_args_list
+        for call, method in ((check, "GET"), (write, "PUT")):
+            self.assertEqual(call.args, (API + "/user/starred/studio/cat",))
+            self.assertEqual(call.kwargs["headers"]["Authorization"], "Bearer " + self.sync_access)
+            self.assertEqual(call.kwargs["method"], method)
+            self.assertFalse(call.kwargs["allow_redirects"])
+            self.assertEqual(call.kwargs["retries"], 0)
+        self.assertEqual(write.kwargs["headers"]["Content-Length"], "0")
 
-    def test_remote_failure_preserves_local_data_and_checks_uncertain_write(self):
-        who = self.auth()
-        self.http.request.side_effect = [response(403), response(500), response(404), response(401)]
-        for status in ("blocked", "unknown", "expired"):
+    @requires_crypto
+    def test_already_starred_only_reads_once(self):
+        who = self.connect(self.auth())
+        self.http.request.reset_mock()
+        self.restart()
+        self.http.request.side_effect = [response(204)]
+        for _ in range(2):
             result = self.action(who)[0]
-            self.assertEqual(result["sync"], status)
+            self.assertEqual(result["sync"], "synced")
             self.assertEqual(result["favorites"], ["cat"])
-            self.assertEqual(result["github"]["synced"], [])
-        self.assertFalse(result["github"]["connected"])
-        who = self.auth()
-        self.http.request.side_effect = [DiscoveryError("timeout", "timeout", "later"), response()]
-        self.assertEqual(self.action(who)[0]["sync"], "synced")
-        self.assertEqual([c.kwargs["method"] for c in self.http.request.call_args_list[-2:]], ["PUT", "GET"])
+            self.assertEqual(result["github"]["synced"], ["cat"])
+        self.http.request.assert_called_once()
+        self.assertEqual(self.http.request.call_args.kwargs["method"], "GET")
+        self.assertEqual(self.http.request.call_args.kwargs["headers"]["Authorization"], "Bearer " + self.sync_access)
 
-    def test_callback_inert_until_same_origin_cookie_post(self):
+    @requires_crypto
+    def test_remote_failure_keeps_local_star_without_replaying(self):
+        for step in ("GET", "PUT"):
+            who = self.connect(self.auth())
+            cases = [(403, "blocked"), (422, "blocked"), (429, "blocked"), (401, "expired")]
+            if step == "GET":
+                cases[:0] = [(503, "unknown"), (200, "unknown")]
+            else:
+                cases.insert(0, (404, "blocked"))
+            for code, expected in cases:
+                with self.subTest(step=step, code=code):
+                    self.http.request.reset_mock()
+                    replies = [response(404)] if step == "PUT" else []
+                    replies.append(response(code, message=self.sync_access))
+                    self.http.request.side_effect = replies
+                    result = self.action(who)[0]
+                    self.assertEqual(result["sync"], expected)
+                    self.assertNotIn(self.sync_access, json.dumps(result))
+                    self.assertEqual(result["favorites"], ["cat"])
+                    self.assertEqual(result["github"]["synced"], [])
+                    self.assertEqual(result["github"]["connected"], code != 401)
+                    methods = [c.kwargs["method"] for c in self.http.request.call_args_list]
+                    self.assertEqual(methods, ["GET", "PUT"] if step == "PUT" else ["GET"])
+            self.assertFalse(self.a.session(who[1])["github"]["connected"])
+
+    @requires_crypto
+    def test_uncertain_write_checks_once_without_repeating_put(self):
+        who = self.connect(self.auth())
+        timeout = DiscoveryError("network_timeout", "timeout", "later")
+        for failure, confirmation, expected in ((response(502), response(404), "unknown"),
+                                                 (timeout, timeout, "unknown"),
+                                                 (timeout, response(204), "synced")):
+            self.http.request.reset_mock()
+            self.http.request.side_effect = [response(404), failure, confirmation]
+            result = self.action(who)[0]
+            self.assertEqual(result["sync"], expected)
+            self.assertEqual(result["favorites"], ["cat"])
+            self.assertEqual(result["github"]["synced"], ["cat"] if expected == "synced" else [])
+            self.assertEqual([c.kwargs["method"] for c in self.http.request.call_args_list],
+                             ["GET", "PUT", "GET"])
+
+    def github_client(self):
         server = make_server(self.catalog, port=0)
         server.accounts = self.a
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
-        def call(path, data=None, cookie="", site="same-origin"):
+        def call(path, data=None, cookie="", site="same-origin", context=""):
             conn = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5)
             headers = {"Content-Type":"application/json","X-Atlas-Client":"web","Sec-Fetch-Site":site,
                        "Cookie":cookie,"X-Real-IP":"192.0.2.14","X-Forwarded-Proto":"https"}
+            if context:
+                headers["X-Atlas-Context"] = context
             if data is not None:
                 headers["Origin"] = "http://127.0.0.1:%s" % server.server_port
             try:
@@ -198,6 +1220,39 @@ class GitHubTests(unittest.TestCase):
                 return r.status, r.read(), r.getheader("Set-Cookie")
             finally:
                 conn.close()
+        return call
+
+    @requires_crypto
+    def test_login_with_sync_http_callback_requires_origin_proof_and_issues_new_session(self):
+        call = self.github_client()
+        request = {"withStarSync": True}
+        self.assertEqual(call("start", request, site="cross-site")[0], 403)
+        status, body, proof = call("start", request)
+        self.assertEqual(status, 200)
+        params = parse_qs(urlsplit(json.loads(body)["url"]).query)
+        self.assertEqual(params["client_id"], ["sync"])
+        self.assertEqual(params["scope"], ["public_repo"])
+        data = {"state": params["state"][0], "code": "testCode"}
+        nonce = proof.split(";")[0]
+        self.assertEqual(call("finish", data, nonce, site="cross-site")[0], 403)
+        self.assertEqual(call("finish", data)[0], 401)
+        self.assertEqual(call("finish", dict(data, withStarSync=True), nonce)[0], 401)
+        self.http.request.assert_not_called()
+        self.assert_no_accounts()
+        self.sync_responses()
+        status, body, issued = call("finish", data, nonce)
+        self.assertEqual(status, 200)
+        self.assertTrue(issued.startswith("__Host-atlas="))
+        self.assertIn("HttpOnly; SameSite=Strict; Secure", issued)
+        session = issued.split(";")[0].split("=", 1)[1]
+        self.assertEqual(self.a.session(session), json.loads(body))
+        self.assertTrue(json.loads(body)["github"]["connected"])
+        self.assertEqual(call("finish", data, nonce)[0], 401)
+        self.assertEqual(self.http.request.call_count, 2)
+        self.assertEqual(len(self.grants()), 1)
+
+    def test_callback_inert_until_same_origin_cookie_post(self):
+        call = self.github_client()
         status, body, cookie = call("start", {})
         self.assertEqual(status, 200)
         self.assertIn("__Host-atlas-gh=", cookie)
@@ -214,5 +1269,32 @@ class GitHubTests(unittest.TestCase):
         status, body, auth = call("finish", data, cookie.split(";")[0])
         self.assertEqual(status, 200)
         self.assertIn("__Host-atlas=", auth)
-        self.assertTrue(json.loads(body)["github"]["connected"])
+        self.assertFalse(json.loads(body)["github"]["connected"])
         self.assertNotIn(self.access.encode(), body)
+
+        context, session = json.loads(body)["context"], auth.split(";")[0]
+        status, body, proof = call("start", {"sync": True}, session, context=context)
+        if star_grants.AESGCM is None:
+            self.assertEqual(json.loads(body)["error"]["code"], "github_sync_unavailable")
+            return
+        self.assertEqual(status, 200)
+        params = parse_qs(urlsplit(json.loads(body)["url"]).query)
+        self.assertEqual(params["scope"], ["public_repo"])
+        data = {"state": params["state"][0], "code": "syncCode"}
+        self.http.request.reset_mock()
+        self.assertEqual(call("finish", data, session)[0], 401)
+        nonce = proof.split(";")[0]
+        self.assertEqual(call("finish", data, nonce)[0], 401)
+        self.http.request.assert_not_called()
+        self.sync_responses(uid=99)
+        status, body, issued = call("finish", data, session + "; " + nonce)
+        self.assertEqual(status, 200)
+        self.assertIsNone(issued)
+        self.assertTrue(json.loads(body)["github"]["connected"])
+        self.assertEqual(json.loads(body)["context"], context)
+        self.assertNotIn(self.sync_access.encode(), body)
+        self.assertEqual(self.http.request.call_count, 2)
+        status, body, issued = call("disconnect", {}, session, context=context)
+        self.assertEqual(status, 200)
+        self.assertFalse(json.loads(body)["github"]["connected"])
+        self.assertIsNone(issued)

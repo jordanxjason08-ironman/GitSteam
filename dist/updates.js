@@ -26,6 +26,8 @@
   let lastJob = null, observedRunAt, timer, started = false, polling = false, runPending = false;
   let mounted = null, mountedSettings = false, candidateFilter = 'candidate';
   let items = [], candidateLoading = false;
+  let submittedId, progressMarkup, pollAgain = false;
+  let featured, pinDraft, savingPins = false, pinsConflict = false;
   const mutations = new Set();
   const active = () => mounted && mounted.isConnected && location.hash === '#updates' && mounted.querySelector('[data-updates-root]');
   const $ = selector => active() ? mounted.querySelector(selector) : null;
@@ -50,6 +52,10 @@
     idempotency_conflict: 'That request ID was used for a different batch. Start a new request.',
     candidate_not_found: 'Candidate not found. Refresh the candidate list and try again.',
     already_published: 'This project is already published. Refresh the catalog to view it.',
+    invalid_featured: 'Choose a project or Automatic for each of the five slots, then save again.',
+    duplicate_featured: 'A project can only be pinned once. Choose a different project or Automatic.',
+    featured_unavailable: 'A selected project is unavailable. Choose a published project or Automatic.',
+    featured_conflict: 'The homepage selection changed elsewhere. Review your draft or load the saved selection.',
     job_not_found: 'Update not found. Refresh the page to see the current update.',
     service_restarted: 'The service restarted mid-update. Completed work is safe. Run the update again to finish the batch.',
     collection_error: 'Couldn’t collect this repository. Completed work is safe. Try this repository again later.',
@@ -92,19 +98,62 @@
     return repo + '：' + (error.message || error.error || '资料读取未完成') + (error.action ? ' ' + error.action : '');
   }
 
+  function errorText(error) {
+    if (typeof error === 'string') return error;
+    if (english) return error.status || error.requestId || (error.code && error.code !== 'SERVICE_UNAVAILABLE') ? serverError(error) : error.message;
+    return error.message + (error.action ? ' ' + error.action : '') +
+      (error.requestId ? '（问题编号：' + error.requestId + '）' : '');
+  }
+
   function message(error, success = false) {
     const node = $('#updates-message');
     if (!node) return;
     node.hidden = false;
     node.className = 'updates-message ' + (success ? 'is-success' : 'is-error');
     node.setAttribute('role', success ? 'status' : 'alert');
-    if (typeof error === 'string') node.textContent = error;
-    else if (english) node.textContent = error.status || error.requestId || (error.code && error.code !== 'SERVICE_UNAVAILABLE') ? serverError(error) : error.message;
-    else node.textContent = error.message + (error.action ? ' ' + error.action : '') +
-      (error.requestId ? '（问题编号：' + error.requestId + '）' : '');
+    node.textContent = errorText(error);
     if (error.field) {
       const input = mounted.querySelector('[name="' + CSS.escape(error.field) + '"]');
       if (input) { input.setAttribute('aria-invalid', 'true'); input.focus(); }
+    }
+  }
+
+  const starCount = stars => Number.isFinite(stars) ? stars.toLocaleString(t('zh-CN', 'en-US')) + t(' Star', stars === 1 ? ' star' : ' stars') :
+    t('Star 待核对', 'Star count pending');
+
+  function projectAnchor(project) {
+    const url = '/' + t('zh', 'en') + '/projects/' + encodeURIComponent(project.id);
+    return '<a href="' + esc(url) + '" target="_blank" rel="noopener" title="' + esc(project.fullName || project.repo) +
+      '">' + esc(project.name || project.fullName) + '</a>';
+  }
+
+  function projectList(title, projects) {
+    if (!projects?.length) return '';
+    return '<div class="update-results"><h3>' + esc(title) + '</h3><ul>' +
+      projects.map(p => '<li>' + projectAnchor(p) + ' <span>' + starCount(p.stars) + '</span></li>').join('') +
+      '</ul></div>';
+  }
+
+  function feedback(html) {
+    const node = $('#repository-feedback');
+    if (node) node.innerHTML = html;
+  }
+
+  function showSubmission(job) {
+    if (!submittedId || job?.id !== submittedId || running(job)) return;
+    submittedId = null;
+    const added = job.publishedProjects?.[0], updated = job.updatedProjects?.[0];
+    if (added || updated) {
+      const p = added || updated;
+      feedback('<strong>' + (added ? t('已自动收录', 'Published automatically') : t('已更新现有项目', 'Existing project updated')) +
+        '</strong> ' + projectAnchor(p) + ' · ' + starCount(p.stars) +
+        (Number.isFinite(p.score) ? ' · ' + p.score + t(' 分', ' pts') : ''));
+    } else if (job.errors?.length) {
+      feedback(esc(jobError(job.errors[0])));
+    } else if (job.counts?.candidates) {
+      feedback(t('已采集，请在下方「候选项目」中查看评分和收录选项。', 'Collected. See Candidates below for the score and publishing options.'));
+    } else {
+      feedback(t('采集已结束，请查看上方更新结果。', 'Collection finished. See the update results above.'));
     }
   }
 
@@ -119,23 +168,40 @@
     const model = status.modelConfigured ? t('规则评分 + 模型辅助', 'Rules with AI assistance') : t('规则评分', 'Rules');
     const errors = job && Array.isArray(job.errors) ? job.errors : [];
     const threshold = esc(settings.threshold == null ? 70 : settings.threshold);
-    node.innerHTML = '<div class="update-schedule"><div><span class="update-label">' + t('自动发现', 'Discovery schedule') + '</span><strong>' + cadence +
+    const earlier = (status.recentPublications || []).filter(batch => batch.id !== job?.id && batch.publishedProjects?.length);
+    const html = '<div class="update-schedule"><div><span class="update-label">' + t('自动发现', 'Discovery schedule') + '</span><strong>' + cadence +
       '</strong><span>' + t('下次：', 'Next run · ') + esc(next) + '</span></div><div><span class="update-label">' + t('筛选方式', 'Scoring') + '</span><strong>' + model +
       '</strong><span>' + t('达到 ' + threshold + ' 分且资料符合条件后自动收录',
         'Automatically publish eligible projects that score ' + threshold + ' or higher.') + '</span></div></div>' +
       '<div class="job-summary"><div><h2>' + esc(job ? stateNames[job.state] || job.state : t('准备好发现新项目', 'Ready to find new projects')) + '</h2><p>' +
-      esc(job ? (phaseNames[job.phase] || t('正在读取项目资料', 'Loading project details')) + (job.currentRepository ? ' · ' + job.currentRepository : '') : t('上次更新：', 'Last update · ') + date(status.lastRunAt)) + '</p></div>' +
+      esc(job ? (phaseNames[job.phase] || t('正在读取项目资料', 'Loading project details')) + (job.currentRepository ? ' · ' + job.currentRepository : '') : t('上次更新：', 'Last update · ') + date(status.lastRunAt)) +
+      (job?.finishedAt ? ' · ' + date(job.finishedAt) + t('（北京时间）', ' · Beijing time') : '') + '</p></div>' +
       '<button class="button button-primary" type="button" data-run ' + (runPending || running(job) ? 'disabled' : '') + '>' +
       (runPending || running(job) ? t('正在更新…', 'Updating…') : t('立即更新', 'Update now')) + '</button></div>' +
       (job ? '<div class="update-counts"><span>' + t('已处理 ', 'Processed ') + '<strong>' + esc(counts.processed || job.done || 0) +
       '</strong> / ' + esc(job.total || counts.discovered || 0) + '</span><span>' + t('自动收录 ', 'Published ') + '<strong>' + esc(counts.published || 0) +
-      '</strong></span><span>' + t('留作候选 ', 'Candidates ') + '<strong>' + esc(counts.candidates || 0) + '</strong></span>' +
+      '</strong></span>' + (counts.updated ? '<span>' + t('已更新 ', 'Refreshed ') + '<strong>' + esc(counts.updated) + '</strong></span>' : '') +
+      '<span>' + t('留作候选 ', 'Candidates ') + '<strong>' + esc(counts.candidates || 0) + '</strong></span>' +
       (counts.failed ? '<span>' + t('待重试 ', 'To retry ') + '<strong>' + esc(counts.failed) + '</strong></span>' : '') + '</div>' : '') +
       (running(job) ? '<progress aria-label="' + t('项目采集进度', 'Project collection progress') + '" max="' + Math.max(1, job.total || 1) + '" value="' + (job.done || 0) + '"></progress>' : '') +
+      projectList(t('本次自动收录', 'Published automatically'), job?.publishedProjects) +
+      projectList(t('已更新现有项目', 'Existing projects refreshed'), job?.updatedProjects) +
+      (earlier.length ? '<details id="publication-history"><summary>' + t('此前自动收录', 'Previous automatic publications') + '</summary>' +
+        earlier.map(batch => projectList(date(batch.finishedAt) + t('（北京时间）', ' · Beijing time'), batch.publishedProjects)).join('') + '</details>' : '') +
       (errors.length ? '<details class="update-errors"><summary>' +
       t('查看 ' + errors.length + ' 条未完成说明', 'View issues (' + errors.length + ')') + '</summary><ul>' +
       errors.map(error => '<li>' + esc(jobError(error)) + '</li>').join('') +
       '</ul></details>' : '') + '<p class="update-footnote">' + t('服务运行时按计划采集；关闭服务后，下次启动会检查错过的更新。', 'Scheduled updates run while the service is online. When it restarts, it checks for missed updates.') + '</p>';
+    if (html !== progressMarkup || !node.querySelector('.job-summary')) {
+      const expanded = $('#publication-history')?.open;
+      node.innerHTML = progressMarkup = html;
+      if (expanded && $('#publication-history')) $('#publication-history').open = true;
+    }
+    const submit = $('#repository-submit');
+    if (submit) {
+      submit.disabled = runPending || !!submittedId || !!running(job);
+      submit.textContent = submit.disabled ? t('正在采集…', 'Collecting…') : t('采集这个项目', 'Collect project');
+    }
     const indicator = document.querySelector('#update-indicator');
     if (indicator) indicator.textContent = running(job) ? t('更新中', 'Updating') : '';
   }
@@ -148,6 +214,147 @@
       if (input && settings[name] != null) input.value = settings[name];
     });
     mountedSettings = true;
+  }
+
+  function featuredPanel() {
+    return '<section id="featured-panel" class="update-panel" aria-labelledby="featured-title" tabindex="-1" hidden>' +
+      '<div class="featured-heading"><h2 id="featured-title">' + t('首页大屏', 'Homepage features') + '</h2>' +
+      '<a target="_blank" rel="noopener" href="/' + t('zh', 'en') + '/">' + t('查看首页', 'View homepage') + '</a></div>' +
+      '<p>' + t('每次更新后，按 GitHub Star 从高到低推荐本批项目。选择项目可固定位置，改回「自动推荐」即可取消固定。',
+        'Each update ranks the batch by GitHub stars. Pick a project to pin it in place, or choose Automatic to unpin it.') + '</p>' +
+      '<form id="featured-form"><div class="featured-slots">' + Array.from({length: 5}, (_, i) =>
+        '<div class="featured-slot"><label for="featured-' + i + '">' + t('第 ' + (i + 1) + ' 位', 'Slot ' + (i + 1)) +
+        ' · <span data-pin-mode></span></label><div class="featured-preview"></div>' +
+        '<select id="featured-' + i + '" data-slot="' + i + '"></select></div>').join('') +
+      '</div><div class="featured-actions"><button type="submit" class="button button-primary" id="featured-save">' + t('保存大屏', 'Save features') +
+      '</button><button type="button" class="button" id="featured-auto">' + t('全部改为自动', 'Set all to automatic') +
+      '</button><button type="button" class="button" id="featured-undo">' + t('撤销更改', 'Undo changes') +
+      '</button><span id="featured-feedback" role="status"></span></div></form></section>';
+  }
+
+  function featuredNotice(text) {
+    const node = $('#featured-feedback');
+    if (node && node.textContent !== text) node.textContent = text;
+  }
+
+  function renderFeatured(next) {
+    const panel = $('#featured-panel');
+    if (!panel) return;
+    if (next && (!featured || next.revision >= featured.revision)) {
+      if (pinDraft && next.revision !== featured.revision) {
+        if (pinDraft.every((id, i) => id === next.pins[i])) {
+          pinDraft = null;
+          pinsConflict = false;
+          featuredNotice(t('首页大屏已更新。', 'Homepage updated.'));
+        } else pinsConflict = true;
+      }
+      featured = next;
+    }
+    if (!featured || !api.state.ready) return;
+    panel.hidden = false;
+    $('#jump-featured').disabled = false;
+    const projects = new Map(window.ATLAS_PROJECTS.map(p => [p.id, p]));
+    const repositories = window.ATLAS_REPOSITORY_SNAPSHOT.repositories;
+    const pins = pinDraft || featured.pins;
+    const automatic = featured.automaticIds.filter(id => !pins.includes(id));
+    const ids = pinDraft ? pins.map(id => id || automatic.shift()) : featured.ids;
+    const options = '<option value="">' + t('自动推荐', 'Automatic') + '</option><optgroup label="' + t('固定项目', 'Pin a project') + '">' +
+      [...projects.values()].sort((a, b) => a.name.localeCompare(b.name)).map(p =>
+        '<option value="' + esc(p.id) + '">' + esc(p.name) + (repositories[p.id]?.fullName ? ' · ' + esc(repositories[p.id].fullName.split('/')[0]) : '') +
+        '</option>').join('') + '</optgroup>';
+    panel.querySelectorAll('.featured-slot').forEach((slot, index) => {
+      const select = slot.querySelector('select'), preview = slot.querySelector('.featured-preview');
+      const p = projects.get(ids[index]);
+      slot.querySelector('[data-pin-mode]').textContent = pins[index] ? t('固定', 'Pinned') : t('自动', 'Automatic');
+      // Keep select elements and drafts alive when a poll adds new projects.
+      if (select.dataset.version !== String(api.state.catalogVersion) && document.activeElement !== select) {
+        select.innerHTML = options;
+        select.dataset.version = String(api.state.catalogVersion);
+      }
+      select.querySelectorAll('option').forEach(option => {
+        const taken = !!option.value && pins.includes(option.value) && option.value !== pins[index];
+        if (option.disabled !== taken) option.disabled = taken;
+      });
+      select.disabled = savingPins;
+      if (select.value !== (pins[index] || '')) select.value = pins[index] || '';
+      const key = JSON.stringify([api.state.catalogVersion, ids[index]]);
+      if (preview.dataset.key === key) return;
+      preview.dataset.key = key;
+      if (!p) {
+        preview.textContent = ids[index] ? t('正在读取项目…', 'Loading project…') : t('等待收录', 'No project yet');
+        return;
+      }
+      const url = safe(window.ATLAS_DISCOVERY?.featuredPoster?.(p));
+      preview.innerHTML = '<span class="featured-poster" aria-hidden="true"><span>' + esc(p.name) + '</span>' +
+        (url ? '<img src="' + esc(url) + '" alt="" loading="lazy" decoding="async">' : '') + '</span>' +
+        projectAnchor(p) + '<span class="featured-stars">' + starCount(repositories[p.id]?.stars) + '</span>';
+      const image = preview.querySelector('img');
+      if (image) {
+        const ready = () => { image.dataset.ready = 'true'; };
+        image.addEventListener('load', ready, {once: true});
+        if (image.complete && image.naturalWidth) ready();
+      }
+    });
+    $('#featured-save').disabled = savingPins || !pinDraft;
+    $('#featured-auto').disabled = savingPins || !pins.some(Boolean);
+    $('#featured-undo').hidden = !pinDraft;
+    $('#featured-undo').disabled = savingPins;
+    $('#featured-undo').textContent = pinsConflict ? t('载入已保存设置', 'Load saved settings') : t('撤销更改', 'Undo changes');
+    if (pinsConflict && !savingPins) featuredNotice(t('大屏设置已在其他页面更改。已保留你的选择，请载入已保存设置，或核对后再次保存。',
+      'The selection changed elsewhere. Load the saved settings or review your draft and save again.'));
+  }
+
+  function editPins(pins) {
+    if (savingPins) return;
+    pinDraft = pins.some((id, i) => id !== featured.pins[i]) ? pins : null;
+    if (!pinDraft) pinsConflict = false;
+    featuredNotice(!pinDraft ? '' : pins.every(Boolean) ?
+      t('保存后五个位置都会固定，更新时不再自动更换。', 'Saving will pin all five slots. New batches won’t change the homepage.') :
+      t('正在预览，保存后生效。', 'Preview only. Save to apply.'));
+    renderFeatured();
+  }
+
+  async function savePins() {
+    if (!pinDraft || savingPins) return;
+    const pins = pinDraft, revision = featured.revision;
+    const duplicate = pins.findIndex((id, i) => id && pins.indexOf(id) !== i);
+    if (duplicate >= 0) {
+      featuredNotice(t('同一项目只能固定一次。请换一个项目或改为「自动推荐」。', errorMessages.duplicate_featured));
+      $('#featured-' + duplicate).focus();
+      return;
+    }
+    savingPins = true;
+    pinsConflict = false;
+    featuredNotice(t('正在保存…', 'Saving…'));
+    renderFeatured();
+    try {
+      const result = await api.request('/api/discovery/featured', {method: 'POST', body: JSON.stringify({pins, revision})});
+      if (!Array.isArray(result.featured?.pins)) throw new Error(t('未收到完整的大屏设置。请检查首页后再重试。',
+        'The save response was incomplete. Check the homepage before trying again.'));
+      pinDraft = null;
+      pinsConflict = false;
+      featured = result.featured;
+      featuredNotice(t('首页大屏已更新。', 'Homepage updated.'));
+      try {
+        await api.refresh(true);
+      } catch {
+        featuredNotice(t('已保存大屏设置，当前目录未刷新。请检查网络后刷新页面。', 'Saved. Check your connection and reload to refresh this catalog.'));
+      }
+    } catch (error) {
+      featuredNotice(errorText(error));
+      if (error.code === 'featured_conflict') {
+        try {
+          const status = await api.status(true);
+          renderFeatured(status.featured);
+          if (status.catalogVersion !== api.state.catalogVersion) await api.refresh(true);
+        } catch {
+          featuredNotice(t('暂时无法载入最新设置。选择已保留，请检查网络后重试。', 'Could not load the latest settings. Your draft is safe. Check your connection and try again.'));
+        }
+      }
+    } finally {
+      savingPins = false;
+      renderFeatured();
+    }
   }
 
   function renderCandidates() {
@@ -211,8 +418,11 @@
     finally { candidateLoading = false; renderCandidates(); }
   }
 
-  async function poll() {
-    if (polling) return;
+  async function poll(force = false) {
+    if (polling) {
+      if (force) pollAgain = true;
+      return;
+    }
     polling = true;
     const management = !!active();
     try {
@@ -228,13 +438,20 @@
         const response = await api.request('/api/discovery/jobs/' + encodeURIComponent(lastJob.id));
         lastJob = response.job;
       }
+      if (submittedId && submittedId !== lastJob?.id) {
+        const response = await api.request('/api/discovery/jobs/' + encodeURIComponent(submittedId));
+        showSubmission(response.job);
+      } else showSubmission(lastJob);
       renderProgress(status);
       fillSettings(status);
       const completedBetweenPolls = status.lastRunAt && status.lastRunAt !== observedRunAt;
       const catalogChanged = status.catalogVersion != null && status.catalogVersion !== api.state.catalogVersion;
       if (completedBetweenPolls || catalogChanged || previous && running(previous) && lastJob && !running(lastJob)) {
         await api.refresh(true);
+        renderFeatured(status.featured);
         if (active()) await candidates();
+      } else {
+        renderFeatured(status.featured);
       }
       observedRunAt = status.lastRunAt;
       const indicator = document.querySelector('#update-indicator');
@@ -245,6 +462,7 @@
         const node = $('#discovery-progress');
         if (node && !api.state.status) node.innerHTML = '<h2>' + t('暂时无法读取更新状态', 'Can’t load the update status') + '</h2><p>' + t('现有项目和输入已保留。', 'Your projects and input are still here.') + '</p>' +
           '<button class="button" type="button" data-status-retry>' + t('重新连接', 'Reconnect') + '</button>';
+        if (submittedId) feedback(esc(errorText(error)));
         message(error);
       }
     } finally {
@@ -253,17 +471,20 @@
       timer = setTimeout(() => {
         if (document.visibilityState === 'visible' || running(lastJob)) poll();
         else { timer = setTimeout(poll, 60000); }
-      }, active() && running(lastJob) ? 2500 : 60000);
-      if (!management && active()) poll();
+      }, active() && (running(lastJob) || submittedId) ? 2500 : 60000);
+      if (pollAgain || (!management && active())) { pollAgain = false; poll(); }
     }
   }
 
   async function run(repositories) {
-    if (runPending || running(lastJob)) {
-      message(t('已有更新任务正在运行。输入已保留，请等当前任务结束后再采集这个地址。', 'An update is already running. Your input is still here. Submit the repository again when this update finishes.'));
+    const busy = t('已有更新任务正在运行。输入已保留，请等当前任务结束后再采集这个地址。', 'An update is already running. Your input is still here. Submit the repository again when this update finishes.');
+    if (runPending || submittedId || running(lastJob)) {
+      if (repositories) feedback(busy);
+      else message(busy);
       return;
     }
     runPending = true;
+    if (repositories) feedback(t('正在提交仓库…', 'Submitting repository…'));
     if (api.state.status) renderProgress(api.state.status);
     try {
       const payload = await api.request('/api/discovery/run', {
@@ -272,9 +493,18 @@
       });
       if (!payload.job || !payload.job.id) throw new Error(t('更新请求没有返回任务编号，请先查看更新状态。', 'No job ID was returned. Check the update status before trying again.'));
       lastJob = payload.job;
-      message(repositories ? t('已提交仓库，正在提取资料和评分。输入已保留，便于再次查看。', 'Repository submitted. We’re collecting and scoring the project. The address is still in the form.') : t('已开始发现项目，完成后会自动更新网站。', 'Discovery started. The site will update automatically when it finishes.'), true);
-      await poll();
-    } catch (error) { message(error); }
+      if (repositories) {
+        const key = name => name.toLowerCase().replace(/\.git$/, '');
+        if (lastJob.repositories?.length === 1 && key(lastJob.repositories[0]) === key(repositories[0])) {
+          submittedId = lastJob.id;
+          feedback(t('已提交，正在提取资料和评分。', 'Submitted. Collecting details and scoring…'));
+        } else feedback(busy);
+      }
+      await poll(true);
+    } catch (error) {
+      if (repositories) feedback(esc(errorText(error)));
+      else message(error);
+    }
     finally {
       runPending = false;
       if (api.state.status) renderProgress(api.state.status);
@@ -288,41 +518,54 @@
     try {
       await api.request('/api/discovery/candidates/' + encodeURIComponent(id) + '/' + action,
         {method: 'POST', headers: {'Idempotency-Key': api.key()}, body: '{}'});
-      if (action === 'publish') await api.refresh();
+      if (action === 'publish') {
+        await api.refresh(true);
+        await poll(true);
+      }
       await candidates();
-      message(action === 'publish' ? t('项目已收录，可以从“最新项目”或搜索打开。', 'Project published. Find it in Latest or use search.') : t('已标记为暂不收录，之后可以重新收录。', 'Project dismissed. You can still publish it later.'), true);
+      message(action === 'publish' ? t('项目已收录。可在「首页大屏」查看推荐顺序或固定位置。', 'Published. Check the homepage lineup or pin the project to a slot.') : t('已标记为暂不收录，之后可以重新收录。', 'Project dismissed. You can still publish it later.'), true);
     } catch (error) { message(error); }
     finally { mutations.delete(id); renderCandidates(); }
   }
 
   function render(node) {
-    if (location.protocol === 'https:' && location.pathname !== '/manage') {
-      node.innerHTML = '<section class="discovery-empty"><h2>' + t('内容更新需要管理权限', 'Admin access required') + '</h2>' +
-        '<p>' + t('个人账号用于保存 Star。采集与审核需要单独登录管理后台。', 'Your personal account saves your stars. Sign in to the admin panel separately to collect and review projects.') + '</p>' +
-        '<a class="button button-primary" href="/manage#updates">' + t('进入管理后台', 'Open admin panel') + '</a></section>';
+    const personal = window.ATLAS_ACCOUNT;
+    // /manage is served only after the owner's separate authentication. Don't
+    // leave a previously open panel visible when a different member signs in.
+    const restricted = location.protocol === 'https:' || personal?.githubEnabled;
+    if (restricted && (location.pathname !== '/manage' ||
+        (personal && (!personal.ready || personal.offline || (personal.user && !personal.showManagement))))) {
+      mounted = null;
+      const checking = location.pathname === '/manage' && personal && !personal.ready;
+      node.innerHTML = '<section class="discovery-empty"><h2>' + (checking ? t('正在确认账号…', 'Checking account…') :
+        t('当前账号没有访问权限', 'Admin access required')) + '</h2>' +
+        '<a class="button button-primary" href="#discover">' + t('返回发现', 'Back to Discover') + '</a></section>';
       return;
     }
     mounted = node;
     mountedSettings = false;
     node.innerHTML = '<div data-updates-root class="updates-page"><div class="discovery-title"><div><h1>' + t('管理后台', 'Admin panel') + '</h1>' +
-      '<p>' + t('查看网站流量，管理项目收录与自动更新。', 'Review website traffic, submissions and automatic updates.') + '</p></div></div>' +
+      '<p>' + t('查看网站流量，管理项目收录与自动更新。', 'Review website traffic, submissions and automatic updates.') + '</p></div>' +
+      '<div class="update-shortcuts"><button class="button" type="button" data-jump="discovery-progress">' + t('收录结果', 'Update results') +
+      '</button><button class="button" type="button" id="jump-featured" data-jump="featured-panel" disabled>' + t('首页大屏', 'Homepage features') + '</button></div></div>' +
       '<section id="site-traffic" class="update-panel" aria-labelledby="traffic-title"></section>' +
       '<div id="updates-message" class="updates-message" hidden></div>' +
-      '<section id="discovery-progress" class="update-panel" aria-label="' + t('自动采集状态', 'Discovery status') + '" aria-live="polite"><h2>' + t('正在读取更新状态', 'Loading update status') + '</h2></section>' +
+      '<section id="discovery-progress" class="update-panel" tabindex="-1" aria-label="' + t('自动采集状态', 'Discovery status') + '" aria-live="polite"><h2>' + t('正在读取更新状态', 'Loading update status') + '</h2></section>' +
       '<div class="update-form-grid"><section class="update-panel"><h2>' + t('提交一个项目', 'Submit a project') + '</h2><p>' + t('粘贴 GitHub 仓库地址，程序会提取图片和演示，再判断是否收录。', 'Paste a GitHub repository URL to collect images and demos and check whether the project qualifies for publication.') + '</p>' +
       '<form id="repository-form" novalidate><label for="repository-url">' + t('GitHub 仓库地址（必填）', 'GitHub repository URL (required)') + '</label><input id="repository-url" name="repositories" type="text" ' +
-      'placeholder="https://github.com/owner/repo" autocomplete="off" maxlength="250" required><button class="button button-primary" type="submit">' + t('采集这个项目', 'Collect project') + '</button></form></section>' +
+      'placeholder="https://github.com/owner/repo" autocomplete="off" maxlength="250" required aria-describedby="repository-feedback"><button id="repository-submit" class="button button-primary" type="submit">' + t('采集这个项目', 'Collect project') + '</button><div id="repository-feedback" role="status"></div></form></section>' +
       '<section class="update-panel"><h2>' + t('自动更新设置', 'Automatic updates') + '</h2><form id="discovery-settings" novalidate><label for="discovery-cadence">' + t('更新频率', 'Update frequency') + '</label>' +
       '<select id="discovery-cadence" name="cadence"><option value="weekly">' + t('每周', 'Weekly') + '</option><option value="monthly">' + t('每 30 天', 'Every 30 days') + '</option><option value="manual">' + t('仅手动', 'Manual only') + '</option></select>' +
       '<div class="settings-number-row"><label for="discovery-threshold">' + t('自动收录分数', 'Minimum score') + '<input id="discovery-threshold" name="threshold" type="number" min="0" max="100" value="70" required></label>' +
       '<label for="discovery-max">' + t('每批最多项目数', 'Projects per batch') + '<input id="discovery-max" name="maxRepos" type="number" min="1" max="12" value="8" required></label></div>' +
       '<button class="button" type="submit">' + t('保存设置', 'Save settings') + '</button></form></section></div>' +
+      featuredPanel() +
       '<section class="candidate-section"><div class="section-heading"><div><h2>' + t('候选项目 ', 'Candidates ') + '<span id="candidate-count">0</span></h2><p>' + t('分数未达门槛或资料需要再判断的项目，会附上原因留在这里。', 'Review projects below the score threshold or missing key information. Each includes a reason.') + '</p></div>' +
       '<button type="button" class="quiet-action" data-candidates-refresh>' + t('刷新候选', 'Refresh candidates') + '</button></div><div class="category-tabs" role="toolbar" aria-label="' + t('候选状态', 'Candidate status') + '">' +
       '<button type="button" data-candidate-filter="candidate" aria-pressed="' + (candidateFilter === 'candidate') + '">' + t('待判断', 'Needs review') + '</button>' +
       '<button type="button" data-candidate-filter="dismissed" aria-pressed="' + (candidateFilter === 'dismissed') + '">' + t('暂不收录', 'Dismissed') + '</button></div><div id="candidate-list"></div></section></div>';
     window.ATLAS_TRAFFIC?.mount(node.querySelector('#site-traffic'));
-    if (api.state.status) { renderProgress(api.state.status); fillSettings(api.state.status); }
+    if (api.state.status) { renderProgress(api.state.status); fillSettings(api.state.status); renderFeatured(api.state.status.featured); }
     renderCandidates();
     poll();
     candidates();
@@ -330,9 +573,18 @@
 
   document.addEventListener('click', event => {
     if (!active()) return;
+    const jump = event.target.closest('[data-jump]');
+    if (jump) {
+      const section = $('#' + jump.dataset.jump);
+      section.focus({preventScroll: true});
+      section.scrollIntoView({block: 'start'});
+      return;
+    }
     if (event.target.closest('[data-run]')) run();
     if (event.target.closest('[data-status-retry]')) { api.refresh().catch(message); poll(); }
     if (event.target.closest('[data-candidates-refresh]')) candidates();
+    if (event.target.closest('#featured-auto')) editPins(Array(5).fill(null));
+    if (event.target.closest('#featured-undo')) editPins(featured.pins);
     const publish = event.target.closest('[data-publish]');
     if (publish) mutate(publish.dataset.publish, 'publish');
     const dismiss = event.target.closest('[data-dismiss]');
@@ -346,8 +598,30 @@
     }
   });
 
+  document.addEventListener('change', event => {
+    if (!active() || !event.target.matches('[data-slot]')) return;
+    const pins = [...(pinDraft || featured.pins)];
+    pins[Number(event.target.dataset.slot)] = event.target.value || null;
+    editPins(pins);
+  });
+
+  document.addEventListener('focusout', event => {
+    if (active() && event.target.matches('[data-slot]') && event.target.dataset.version !== String(api.state.catalogVersion)) {
+      renderFeatured();
+    }
+  });
+
+  document.addEventListener('input', event => {
+    if (active() && event.target.id === 'repository-url' && !submittedId && !runPending) feedback('');
+  });
+
   document.addEventListener('submit', async event => {
     if (!active()) return;
+    if (event.target.id === 'featured-form') {
+      event.preventDefault();
+      await savePins();
+      return;
+    }
     if (event.target.id === 'repository-form') {
       event.preventDefault();
       const input = $('#repository-url'), value = input.value.trim();
@@ -355,7 +629,7 @@
         !/\/\.{1,2}\/?$/.test(value);
       if (!valid) {
         input.setAttribute('aria-invalid', 'true'); input.focus();
-        message(t('GitHub 仓库地址不完整。请输入 owner/repo，或完整的 https://github.com/owner/repo 地址。已保留输入。', 'Enter a GitHub repository as owner/repo or https://github.com/owner/repo. Your input is still here.'));
+        feedback(t('GitHub 仓库地址不完整。请输入 owner/repo，或完整的 https://github.com/owner/repo 地址。已保留输入。', 'Enter a GitHub repository as owner/repo or https://github.com/owner/repo. Your input is still here.'));
         return;
       }
       input.removeAttribute('aria-invalid');
@@ -387,6 +661,9 @@
       } catch (error) { message(error); }
       finally { button.disabled = false; }
     }
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (started && document.visibilityState === 'visible') poll();
   });
   window.ATLAS_UPDATES = {render, start() { if (!started) { started = true; poll(); } }};
 })();

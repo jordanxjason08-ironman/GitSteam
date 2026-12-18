@@ -162,6 +162,10 @@ test('public polling uses only catalog version and refreshes without management 
   await fixture.respond('/api/discovery/status',{catalogVersion:2});
   await fixture.respond('/api/catalog',catalog([seed(),added()],2));
   assert.equal(fixture.window.ATLAS_PROJECTS.length,2);
+  fixture.document.dispatchEvent({type:'visibilitychange'});
+  await fixture.respond('/api/discovery/status',{catalogVersion:3});
+  await fixture.respond('/api/catalog',{...catalog([seed(),added()],3),featuredIds:[added().id,'unknown',added().id,seed().id]});
+  assert.deepEqual([...fixture.window.ATLAS_CATALOG.state.featuredIds],[added().id,seed().id]);
   assert.equal(fixture.window.ATLAS_CATALOG.state.status,null);
   assert.ok(fixture.requests.every(r=>['/api/catalog','/api/discovery/status'].includes(r.path)));
 });
@@ -349,4 +353,141 @@ test('repository guide opens in place, escapes excerpts and keeps the original a
     'Pick a demo song','用 &lt;button&gt; 播放','自动摘自官方 README'])
     assert.ok(fixture.main.innerHTML.includes(text), text);
   assert.doesNotMatch(fixture.main.innerHTML,/玩法笔记待整理|用 <button> 播放|借鉴思路待整理/);
+});
+
+const slots = ['seed', 'gh-202', 'studio', 'sketch', 'paper', 'demo'];
+const noPins = () => Array(5).fill(null);
+const featured = (pins = noPins(), revision = 0, automaticIds = slots) => {
+  const queue = automaticIds.filter(id => !pins.includes(id));
+  return {pins, revision, automaticIds, ids: pins.map(pin => pin || queue.shift())};
+};
+const featuredCatalog = (version = 1, layout = featured()) => ({
+  ...catalog([seed(), added(), ...slots.slice(2).map(id => project(id, 'Project ' + id))], version),
+  repositories: Object.fromEntries(slots.map((id, i) => [id, {fullName: 'owner/' + id, stars: 12000 - i}])),
+  featuredIds: layout.ids
+});
+
+async function mountFeatured() {
+  const fixture = harness({hash:'#updates', updates:true});
+  const {main, document} = fixture;
+  const byId = id => main.querySelector('#' + id);
+  const interact = (type, id) => document.dispatchEvent({type, target: byId(id), preventDefault() {}});
+  await fixture.respond('/api/catalog', featuredCatalog());
+  await fixture.respond('/api/discovery/management', status({featured: featured()}));
+  await fixture.respond('/api/discovery/candidates', {items:[]});
+  return {...fixture, byId, interact, pin(i, id) {
+    byId('featured-' + i).value = id;
+    interact('change', 'featured-' + i);
+  }};
+}
+
+test('a repository submitted by URL shows its own publication, score, stars and link beside the input', async () => {
+  const {byId, interact, respond, tickPoll, requests} = await mountFeatured();
+  const input = byId('repository-url'), feedback = byId('repository-feedback');
+  input.value = 'https://github.com/studio';
+  interact('submit', 'repository-form');
+  assert.match(feedback.innerHTML, /GitHub 仓库地址不完整.*owner\/repo/);
+  assert.equal(requests.some(item => item.path.endsWith('/run')), false);
+  input.value = 'https://github.com/studio/demo';
+  interact('submit', 'repository-form');
+  const job = {id:'manual',state:'running',phase:'collecting',repositories:['studio/demo'],total:1};
+  await respond('/api/discovery/run', {job}, 202);
+  await respond('/api/discovery/management', status({activeJob:job, featured:featured()}));
+  assert.match(feedback.innerHTML, /正在提取资料/);
+  assert.equal(byId('repository-submit').disabled, true);
+  const result = {...job, state:'completed',phase:'completed',done:1,counts:{processed:1,published:1},publishedProjects:[
+    {id:'demo', name:'Demo <test>',fullName:'studio/demo',stars:19002,score:76}
+  ]};
+  const earlier = {id:'prior',finishedAt:'2026-12-17T01:02:00Z',publishedProjects:[
+    {id:'old',name:'Published earlier',stars:34}
+  ]};
+  await tickPoll();
+  await respond('/api/discovery/management', status({catalogVersion:2, featured:featured(), lastJob:result, recentPublications:[result, earlier]}));
+  await respond('/api/catalog', featuredCatalog(2));
+  await respond('/api/discovery/candidates', {items:[]});
+  assert.match(feedback.innerHTML, /已自动收录.*href="\/zh\/projects\/demo".*Demo &lt;test&gt;.*19,002 Star.*76 分/);
+  assert.equal(byId('repository-submit').disabled, false);
+  assert.equal(input.value, 'https://github.com/studio/demo');
+  const progress = byId('discovery-progress').innerHTML;
+  assert.match(progress, /本次自动收录.*Demo &lt;test&gt;.*此前自动收录.*Published earlier/);
+  assert.equal(progress.match(/href="\/zh\/projects\/demo"/g).length, 1);
+  interact('input', 'repository-url');
+  assert.equal(feedback.innerHTML, '');
+});
+
+test('the newest automatic publications, refreshed projects and earlier results stay distinct when the user is editing', async () => {
+  const {byId, pin, tickPoll, respond, main, document} = await mountFeatured();
+  const selected = byId('featured-1');
+  assert.equal(main.querySelectorAll('[data-slot]').length, 5);
+  assert.match(main.querySelector('.featured-preview').innerHTML, /Seed project.*12,000 Star/);
+  pin(1, 'seed');
+  assert.match(main.querySelector('.featured-preview').innerHTML, /Discovered project/);
+  assert.equal(byId('featured-0').querySelector('[value="seed"]').disabled, true);
+  document.activeElement = selected;
+  const before = selected.htmlWrites;
+  const queue = featured(noPins(), 0, [...slots].reverse());
+  await tickPoll();
+  await respond('/api/discovery/management', status({featured: queue, catalogVersion:2,
+    lastJob: {id:'refresh', state:'completed', phase:'completed', counts:{published:1,updated:1},
+      publishedProjects:[{id:'demo',name:'Demo',stars:300}],
+      updatedProjects:[{id:'seed',name:'Seed project',stars:12000}]}}));
+  await respond('/api/catalog', featuredCatalog(2, queue));
+  await respond('/api/discovery/candidates', {items:[]});
+  assert.match(byId('discovery-progress').innerHTML, /本次自动收录.*Demo.*300 Star.*已更新现有项目.*Seed project.*12,000 Star/);
+  assert.equal(byId('featured-1'), selected);
+  assert.equal(selected.htmlWrites, before);
+  assert.equal(selected.value, 'seed');
+  assert.match(main.querySelector('.featured-preview').innerHTML, /Project demo/);
+  assert.equal(byId('featured-save').disabled, false);
+});
+
+test('save is single-flight, pins keep their order, and resetting to automatic requires an explicit save', async () => {
+  const {byId, pin, interact, requests, respond} = await mountFeatured();
+  pin(4, 'demo');
+  pin(0, 'sketch');
+  const pins = ['sketch',null,null,null,'demo'];
+  interact('submit','featured-form');
+  interact('submit','featured-form');
+  const sent = requests.filter(item => item.path === '/api/discovery/featured');
+  assert.equal(sent.length, 1);
+  assert.deepEqual(JSON.parse(sent[0].options.body), {pins,revision:0});
+  assert.equal(byId('featured-save').disabled,true);
+  const saved = featured(pins, 1);
+  await respond('/api/discovery/featured', {featured:saved, catalogVersion:2});
+  await respond('/api/catalog', featuredCatalog(2,saved));
+  assert.match(byId('featured-feedback').textContent, /已更新/);
+  assert.equal(byId('featured-save').disabled,true);
+  interact('click','featured-auto');
+  assert.equal(byId('featured-0').value,'');
+  assert.equal(requests.filter(item => item.path.endsWith('/featured')).length, 1);
+  interact('click','featured-undo');
+  assert.equal(byId('featured-0').value,'sketch');
+  interact('click','featured-auto');
+  interact('submit','featured-form');
+  assert.deepEqual(JSON.parse(requests.at(-1).options.body), {pins:noPins(),revision:1});
+  await respond('/api/discovery/featured', {featured:featured(noPins(),2), catalogVersion:3});
+  await respond('/api/catalog', featuredCatalog(3));
+  assert.equal(byId('featured-auto').disabled,true);
+});
+
+test('a conflicting editor does not overwrite an unsaved homepage selection, and a failed save keeps the draft', async () => {
+  const {byId, pin, interact, requests, respond} = await mountFeatured();
+  pin(0,'demo');
+  interact('submit','featured-form');
+  await respond('/api/discovery/featured',{error:{code:'featured_conflict',message:'其他页面已修改。'}},409);
+  const remote = featured(['paper',null,null,null,null],2);
+  await respond('/api/discovery/management', status({featured:remote,catalogVersion:3}));
+  await respond('/api/catalog', featuredCatalog(3,remote));
+  assert.match(byId('featured-feedback').textContent,/其他页面更改.*已保留.*再次保存/);
+  assert.equal(byId('featured-0').value, 'demo');
+  assert.equal(requests.filter(item => item.path.endsWith('/featured')).length, 1);
+  interact('click','featured-undo');
+  assert.equal(byId('featured-0').value,'paper');
+  pin(0,'sketch');
+  interact('submit','featured-form');
+  assert.equal(JSON.parse(requests.at(-1).options.body).revision, 2);
+  await respond('/api/discovery/featured',{error:{code:'featured_unavailable',message:'第 1 位没有可用的已收录项目。', action:'请重新选择。'}},400);
+  assert.equal(byId('featured-0').value,'sketch');
+  assert.match(byId('featured-feedback').textContent,/第 1 位.*已收录项目.*请重新选择/);
+  assert.equal(byId('featured-save').disabled, false);
 });

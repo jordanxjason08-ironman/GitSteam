@@ -12,13 +12,44 @@ GitSteam 是一个中英双语的 GitHub 创意项目发现网站。独立开发
 
 [Explore GitSteam in English](https://gitsteam.51winwin.com/en/). Discover creative GitHub projects through demos, guides and charts.
 
+## 演示
+
+[![GitSteam 实际界面：发现项目、查看榜单、观看演示和收藏](docs/media/overview.gif)](docs/media/README.md)
+
+| 视频 | 内容 |
+| --- | --- |
+| [▶ 发现项目 · 22 秒](docs/media/discover.mp4) | 首页推荐、新作、榜单与创意专题 |
+| [▶ 看演示与下载 · 30 秒](docs/media/watch-download.mp4) | 模糊搜索、项目介绍、实际播放、媒体筛选与系统下载选项 |
+| [▶ 收藏与回看 · 13 秒](docs/media/save-revisit.mp4) | 游客本机 Star、愿望单与最近浏览 |
+| [▶ 手机浏览 · 27 秒](docs/media/mobile.mp4) | 中文界面、底部导航、项目介绍与下载 |
+| [▶ 自托管后台 · 19 秒](docs/media/self-hosted-admin.mp4) | 本地演示数据：采集设置、首页推荐与候选区 |
+
+[全部视频、19 张截图与素材说明](docs/media/README.md)。点击视频链接打开 MP4；不便播放时可下载观看。画面录于 2026-12-18，项目目录和版本会随网站更新。
+
+<details>
+<summary>查看桌面与手机截图</summary>
+
+| 中文首页 | 项目演示与上手指南 |
+| --- | --- |
+| ![GitSteam 中文首页](docs/media/home-zh.jpg) | ![项目播放器与上手指南](docs/media/project-en.jpg) |
+
+<p>
+  <img src="docs/media/mobile-home-zh.jpg" width="240" alt="手机中文首页">
+  <img src="docs/media/mobile-project-zh.jpg" width="240" alt="手机项目详情">
+  <img src="docs/media/mobile-download-zh.jpg" width="240" alt="手机下载选项">
+</p>
+
+</details>
+
 ## 怎么找到值得一试的项目？
 
 首页可以切换推荐，点击「观看演示」打开当前画面对应的视频、图片、动图或音频。按 ⌘K 或 Ctrl+K 快速搜索，支持中英文、同义词和拼写容错。桌面从左栏切换栏目，手机从底栏切换。右上角的「…」可打开快速查找、最近浏览和管理入口。
 
 **榜单怎么排？** [热榜和新作榜](https://gitsteam.51winwin.com/zh/charts) 只比较 GitSteam 已收录的项目。热榜按各仓库最近一次采集时的累计 GitHub Star 数排序，新作榜按仓库创建时间排序。各仓库的采集时间可能不同。
 
-**在 GitSteam 点 Star 会同步到 GitHub 吗？** 不会。你可以把项目存在当前浏览器，也可以登录 GitSteam 账号跨设备同步。最近浏览记录只保存在本机。
+**在 GitSteam 点 Star 会同步到 GitHub 吗？** 游客的 Star 只留在当前浏览器。如果你已登录但未开启 GitHub 同步，Star 只存入本站账号，可跨设备查看。最近浏览记录只保存在本机。
+
+开启 GitHub Star 同步后，点项目上的星标会先保存到本站，再尝试给原仓库加星。请以「已同步到 GitHub」提示为准。已有 Star 不会批量同步，可在「我的 Star」中逐个同步。每次开启后，在当前登录中最长可用 15 天。GitSteam 会在你点 Star 时按需续期。退出、关闭同步或授权到期后，请重新开启。取消 Star 只影响本站。
 
 **下载需要登录吗？** 不需要。首次访问点「先逛逛」，打开项目详情，点「下载」就能按系统查看 GitHub 正式版中的安装包。没有合适的安装包时，可查看作者的发行页或下载源码 ZIP。文件由 GitHub 直接提供。
 
@@ -35,13 +66,19 @@ GitSteam 的名称由 Git 和 Steam 连写而成。引用网站时，请附上�
 ## 语言和访问
 
 - 分享指定语言的页面可用 [中文站](https://gitsteam.51winwin.com/zh/) 或 [英文站](https://gitsteam.51winwin.com/en/)，以往的 `?lang=zh` 和 `?lang=en` 链接仍可用。[自动选择语言的首页](https://gitsteam.51winwin.com/) 在中国大陆 IP 默认显示简体中文，其他公网 IP 默认显示英文。内网和本地预览参考浏览器语言。页头和登录窗口都能切换语言，当前浏览器会记住选择。选择「自动（按地区）」即可恢复自动判断。
-- [管理后台](https://gitsteam.51winwin.com/manage#updates) 的流量看板、采集设置与候选区需要独立的管理账号。个人注册不会获得管理权限。
+- [管理后台](https://gitsteam.51winwin.com/manage#updates) 的流量看板、采集设置与候选区需要独立的管理账号。只有站主指定的 GitHub 数字 ID 所关联的账号能看到菜单入口。个人注册不会获得管理权限。
 
 公网后台由独立的 systemd 服务持续运行，开发机关闭后仍按每周计划采集。管理入口使用独立的 HTTPS 登录，服务端再次校验管理请求。公开状态接口仅返回目录版本。浏览、搜索和演示均可匿名访问。
 
 ## 流量看板如何估算使用人数？
 
 管理员可以按北京时间查看今天、近 7 天或近 30 天的数据，后两项都包含今天。访客数按所选时段内有活动的浏览器去重。其中，打开项目详情、点击下载或点击原仓库链接的访客才计入使用人数。点击下载不代表文件下载完成。
+
+管理后台的流量看板默认显示近 7 天的活跃访客时间线。点击任意指标可查看峰值，点击有小时记录的日期可查看当天分布。选择「今天」直接按小时查看。时间按北京时间显示。短横线表示未统计或尚未到达。新增 Star 按本站账号成功添加的收藏计数，取消后重加会再计一次。
+
+「二次回访率」展示回访人数占同期统计访客的比例。按浏览器去重，同一浏览器至少 30 分钟没有活动后再访问，算作回访。可识别近 30 天的记录，从启用时开始统计。
+
+「全站账号」显示累计注册、点过 Star 的人数、已绑定 GitHub 的账号数和当前 Star 总数，不随日期筛选变化。账号点过多个项目或后来取消，只计一人。游客本机的 Star 不计入，统计启用前已取消且没有留下记录的 Star 无法补回。绑定包含 GitHub 直接登录和手动关联，关闭同步后仍算绑定，解绑后不再计入。
 
 浏览器用随机标识参与统计。统计从启用时开始，尊重浏览器的 GPC 和 DNT 信号。换设备或清除本地数据可能重复计数，多人共用同一浏览器可能少计。流量库按日汇总活动，只保留标识摘要，不关联账号，也不记录具体项目、搜索词或原始网址。各来源分别去重，同一位访客可能出现在多个来源中。
 
@@ -55,13 +92,21 @@ GitSteam 的旧网址会自动跳转到新站，项目链接仍会打开对应�
 
 ## 个人账号
 
+官网使用 GitHub 登录或关联时，只需在 GitHub 授权 GitSteam Star Sync 一次，同步随即开启。仅用本站密码登录不会开启同步。点右上角账号名可查看到期时间或重新开启。GitHub 要求的 [public_repo 权限](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps#available-scopes)也包括公开仓库代码读写，GitSteam 仅用于核对身份及查询、添加 Star。可在同一窗口关闭本次会话的同步，也可在 [GitHub 授权设置](https://github.com/settings/applications) 撤销应用。
+
 首次确认未登录时自动打开登录框。点「先逛逛」即可浏览和下载。同一标签页不会反复提示。点项目星标时可登录或注册并把该项目存入账号，也可选「只存到当前浏览器」。账号查询失败时可在弹窗里重试。原游客收藏保留在本机。
 
-右上角也可以登录或注册。最窄的手机屏幕可从登录窗口切到注册。用户名支持中文，密码至少 8 个字符，最长 128 个，不要求混合大小写、数字或特殊符号。暂不支持忘记密码找回。点击登录后的用户名可以修改密码或退出。个人账号和站点管理凭据分开。
+**已有 GitSteam 账号？** 先用密码登录，在提示框中选「使用 GitHub 登录」，确认本站密码后前往 GitHub 授权。点「暂时不用」后仍可在账号中选择「关联 GitHub」。这样会保留原账号和 Star。首次用尚未关联的 GitHub 账号直接登录，会创建独立的 GitSteam 账号。两个账号不会合并。
+
+注册页可直接选「使用 GitHub 注册」。如果选择用密码注册，请填昵称、本人常用的手机号或邮箱（二选一）及密码。昵称支持中文，可以重名。以后用手机号或邮箱和密码登录，登录状态保留 30 天。大陆手机号可直接填 11 位，其他地区请带国际区号，例如 +1。邮箱不区分大小写。请核对输入，本站不发送验证码，也暂不支持更换登录方式或找回密码。密码为 8–128 个字符，不要求混合大小写、数字或特殊符号。点昵称可修改密码或退出。
+
+原先只用用户名登录的用户可以用原用户名和原密码验证账号，再关联 GitHub。关联后只通过 GitHub 登录，原昵称和 Star 保留。关闭提示会进入「继续登录」，也可改用手机号或邮箱和原密码登录。未看到提示时，点登录框的「以前用用户名登录？」。
+
+开启 GitHub Star 同步后或老账号回访时，可能会看到一次为 GitSteam 点 Star 的邀请。只有点击愿意才会收藏，弹窗会说明是否同步到 GitHub。关闭不影响使用。可以在「我的 Star」查看本站收藏或跳转到 GitHub 查看旧收藏。GitSteam 不读取或导入 GitHub 的历史收藏列表。
 
 ## 启动与预览
 
-在 macOS 或 Linux 上用 Python 3.9 或更高版本启动服务。运行时只需 Python 标准库。首次使用可从 GitHub 克隆项目后直接启动。
+在 macOS 或 Linux 上用 Python 3.9 或更高版本启动服务。本地预览只需 Python 标准库。首次使用可从 GitHub 克隆项目后直接启动。
 
 ```sh
 git clone https://github.com/jordanxjason08-ironman/GitSteam.git
@@ -122,17 +167,18 @@ python3 -m backend --host 127.0.0.1 --port 4183
 | `backend/seo.py`、`backend/traffic.py` | 双语公开页面、站点地图和项目索引，以及管理后台的流量统计。 |
 | `dist/` | 直接维护的界面源码。`search.js` 负责模糊搜索，`catalog.js` 合并目录，`updates.js` 管理采集与候选。 |
 | `.work/discovery.sqlite3` | 目录、候选、任务和设置。采集批次和迁移前自动在线备份到 `.work/backups/`。 |
-| `.work/accounts.sqlite3` | 个人账号和账号内 Star，需要单独备份。 |
+| `.work/accounts.sqlite3` | 个人账号和 Star，登录方式只保留带密钥的摘要。 |
+| `.work/accounts.key` | 登录索引密钥。请在受限位置单独备份，和账号库配对恢复，权限 0600。 |
 | `.work/traffic.sqlite3` | 独立的流量统计库。启动与写入时分批清理超过 30 个自然日的数据。 |
 | `.work/chinese-cache.sqlite3` | 翻译缓存、待译队列、每日字符用量及退避状态。持久保存可避免重启后重复翻译。 |
 
 `.work/` 不提交到 Git。恢复本地目录前先停后台，另存当前数据库，再用选定备份恢复 `.work/discovery.sqlite3`。启动后核对项目数，验证浏览、候选与更新流程。仅回看旧版界面时可使用上一提交的静态预览。
 
-公网发布前分别备份目录、账号、流量和翻译缓存数据库。回滚程序时保留线上实时数据，切勿用本机数据库覆盖线上目录。
+公网发布前分别备份目录、账号、流量和翻译缓存数据库及已有登录密钥。首次启动账号库 v2 会一次性撤销 v1 会话。新密钥生成后立即单独备份，缺失或不匹配时请恢复原密钥。已有账号补填或注册后只回退到兼容 v2 的程序。回滚程序时保留线上实时数据，切勿用本机数据库覆盖线上目录。
 
 ## 测试与生成
 
-使用支持 `node --test` 的 Node.js 运行前端测试。后端测试使用 Python 标准库。
+使用支持 `node --test` 的 Node.js 运行前端测试。后端测试使用 unittest。要运行完整的 GitHub 同步测试或部署此选项，请在服务的 Python 环境中运行 `python3 -m pip install cryptography`。缺少此依赖时，GitHub 登录仍可用，同步按钮隐藏，对应测试跳过。
 
 ```sh
 node --test tests/*.test.mjs
@@ -149,4 +195,4 @@ node scripts/assemble.mjs
 
 [部署目录](deploy/) 提供 Nginx、systemd、地区判断和发布检查示例。对外部署前，请替换域名、证书路径、服务配置及 [公开网址](backend/seo.py) 中的 `SITE` 和 `SOURCE`，为管理入口单独设置认证。开发预览只供本机使用。账号和采集服务的生产模式由 `python3 -m backend --production` 启动，依赖服务管理器提供的凭据。
 
-本站默认关闭 GitHub 授权登录和外部点星。自行部署时请检查 [GitHub 回调地址](backend/github_account.py) 和旧域名入口。项目和媒体归原作者所有，下载链接指向作者的 GitHub 发布页或文件。字体许可见 [dist/fonts/LICENSE.txt](dist/fonts/LICENSE.txt)。
+GitHub 登录和 Star 同步在生产配置中默认关闭，目前仅在 GitSteam 官网启用。自行部署时请检查 [GitHub 回调地址](backend/github_account.py) 和旧域名入口。项目和媒体归原作者所有，下载链接指向作者的 GitHub 发布页或文件。字体许可见 [dist/fonts/LICENSE.txt](dist/fonts/LICENSE.txt)。

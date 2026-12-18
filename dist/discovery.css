@@ -91,6 +91,7 @@ body:not(.is-discover) .discovery-header{border-bottom:1px solid var(--line)}
   min-height:clamp(530px,40vw,650px);margin:calc(-1 * var(--header)) calc(-1 * var(--gutter)) 0;
   padding:89px var(--gutter) 30px;
 }
+.feature[aria-busy]{justify-content:center;color:var(--muted)}
 .cinema{position:absolute;inset:0;z-index:-1;overflow:hidden;background:#151e31}
 .cinema .project-art{position:absolute;inset:0 0 0 auto;width:85%;background:#151e31}
 .cinema::after{content:"";position:absolute;inset:0;
@@ -116,12 +117,20 @@ body:not(.is-discover) .discovery-header{border-bottom:1px solid var(--line)}
 [data-feature="candela"] .film h1{font-size:min(5.45vw,78px)}
 [data-feature="cat"] .cinema .project-art{width:65%}
 [data-feature="cat"] .cinema::after{background:linear-gradient(0deg,#101115,transparent 31%,transparent 83%,#090a0f9c),linear-gradient(90deg,#0c0e17 0%,#0d1221 35%,transparent 69%)}
-.film{width:43%;max-width:460px}
+/* Newly collected covers can contain a bright UI or long README copy. */
+[data-feature^="project-"] .cinema .project-art{width:68%}
+[data-feature^="project-"] .cinema::after{
+  background:linear-gradient(0deg,var(--page),transparent 30%,transparent 76%,#0a0b0fe6),
+    linear-gradient(90deg,var(--page) 32%,#101115c9 43%,transparent 69%)}
+.film{width:43%;max-width:460px;min-width:0}
 .film h1{font:650 82px/1.04 var(--font-ui);letter-spacing:-.036em;overflow-wrap:anywhere;margin:0}
+.film h1.long-name{font-size:clamp(33px,4vw,58px);line-height:1.12}
+.film h1.long-name,.film p{display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;-webkit-line-clamp:2}
 .film-meta{gap:14px;margin-top:18px;font-size:14px;color:#e1e4ec;font-weight:460}
 .film-meta i{width:3px;height:3px;border-radius:50%;background:#c0c4d1}
 .film-meta .star-number{color:inherit;font-size:inherit}
-.film p{margin:22px 0 28px;max-width:368px;font-size:16px;line-height:1.86;color:#d9dce7;text-wrap:balance}
+.film-meta>span:first-child{min-width:0;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+.film p{margin:22px 0 28px;max-width:368px;font-size:16px;line-height:1.86;color:#d9dce7;text-wrap:balance;overflow-wrap:anywhere;-webkit-line-clamp:3}
 .film-actions{gap:13px}
 .film .hero-button,.film .film-save{display:inline-flex;border-radius:28px;height:48px;
   align-items:center;justify-content:center;gap:9px;width:auto;font-size:15px;padding-inline:24px;white-space:nowrap}
@@ -139,7 +148,7 @@ body:not(.is-discover) .discovery-header{border-bottom:1px solid var(--line)}
 .reel-pager button svg{width:17px;height:17px}
 .reel-pager button:first-child svg{transform:rotate(180deg)}
 .film-preview{visibility:hidden}
-[data-feature="cat"] .film-preview{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.feature:not([data-feature="candela"]) .film-preview{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .film-preview.playing{visibility:visible}
 .project-art:has(.film-preview.playing)>img{visibility:hidden}
 .reel-strip .preview-toggle{display:grid;place-items:center}
@@ -172,7 +181,8 @@ body:not(.is-discover) .discovery-header{border-bottom:1px solid var(--line)}
 .art-fallback{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
   flex-direction:column;gap:9px;color:var(--muted);background:var(--side);padding:8px;text-align:center;font-size:14px;overflow-wrap:anywhere}
 .art-fallback>svg{width:28px;height:28px}
-.cinema .art-fallback{visibility:hidden}
+.cinema .art-fallback{background:none}
+.cinema .project-art:has(>img:not([hidden]),.film-preview.playing) .art-fallback{visibility:hidden}
 .media-total{position:absolute;right:10px;bottom:10px;gap:5px;border-radius:5px;color:#fff;background:#131315c9;padding:3px 8px;font-size:12px;font-weight:500}
 .media-total svg{width:14px;height:14px}
 .cover-play{position:absolute;inset:0;display:grid;place-items:center;opacity:0;transition:opacity .18s}
@@ -587,6 +597,7 @@ input,select,progress{accent-color:var(--accent)}
   .feature{min-height:530px;display:flex;align-items:flex-end;padding:194px var(--gutter) 68px}
   .feature .cinema{background:var(--page)}
   .feature .cinema .project-art{inset:0;width:100%;height:69%}
+  .feature .cinema .art-fallback{padding-bottom:25%}
   .feature[data-feature="valley"] .cinema img{object-position:38% center}
   .feature[data-feature="candela"] .cinema::after{
     background:linear-gradient(0deg,#101115 0%,#101115 31%,#101115d9 45%,transparent 67%,transparent 80%,#09080edb)}
@@ -720,4 +731,14 @@ body:has(#download-dialog[open]){overflow:hidden}
   .discovery-header{gap:3px}
   :lang(en) .film-meta{gap:7px;font-size:13px}
   :lang(en) .film .hero-button,:lang(en) .film .film-save{padding-inline:14px}
+}
+
+/* Keep the lettering on the official GitSteam poster clear of the headline. */
+.feature[data-feature="gitsteam"] .cinema{background:var(--page)}
+.feature[data-feature="gitsteam"] .cinema .project-art{inset:14% 4% auto auto;width:51%;height:75%;background:transparent}
+.feature[data-feature="gitsteam"] .cinema img{object-fit:contain}
+.feature[data-feature="gitsteam"] .cinema::after{background:none}
+@media(max-width:740px){
+  .feature[data-feature="gitsteam"] .cinema .project-art{inset:62px 6% auto;width:88%;height:171px}
+  .feature[data-feature="gitsteam"]{padding-top:249px}
 }

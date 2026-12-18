@@ -49,7 +49,7 @@ async function client(session = guest) {
     submit:() => get('account-form').dispatchEvent(new Event('submit',{cancelable:true}))};
 }
 
-test('English sign-up validates the username and password, and disables language switching during a request', async () => {
+test('English sign-up validates the display name, contact and password, and disables language switching during a request', async () => {
   const {get, account, click, submit, responses} = await client();
   assert.equal(account.dialogMode, 'login');
   assert.equal(get('account-title').textContent, 'Sign in');
@@ -59,9 +59,13 @@ test('English sign-up validates the username and password, and disables language
   assert.equal(get('language').hidden, false);
   assert.equal(get('account-title').textContent, 'Sign up');
   submit();
-  assert.match(get('account-error').textContent, /Enter your username/);
+  assert.match(get('account-error').textContent, /Enter your display name/);
   assert.equal(get('account-name')['aria-invalid'], 'true');
   get('account-name').value = 'TestUser';
+  submit();
+  assert.match(get('account-error').textContent, /Enter your phone number or email/);
+  assert.equal(get('account-contact')['aria-invalid'], 'true');
+  get('account-contact').value = '+1 (202) 555-0100';
   get('account-pass').value = randomUUID().slice(0,7);
   submit();
   assert.match(get('account-error').textContent, /password.*8 to 128/);
@@ -79,7 +83,7 @@ test('English sign-up validates the username and password, and disables language
 test('English login errors hide raw server text, retain request references and distinguish a lost session', async () => {
   const {get,submit,responses} = await client();
   const error = get('account-error');
-  get('account-name').value = 'TestUser';
+  get('account-contact').value = 'TestUser@example.com';
   get('account-pass').value = randomUUID();
   for (const code of ['invalid_credentials','unrecognized_error']) {
     responses.push({action:'login',status:401,data:{error:{code,message:'服务器消息',action:'请重试',requestId:'abc123'}}});
@@ -87,12 +91,34 @@ test('English login errors hide raw server text, retain request references and d
     await settle();
     assert.doesNotMatch(error.textContent, /\p{Script=Han}/u);
     assert.match(error.textContent, /abc123/);
-    assert.match(error.textContent, code === 'invalid_credentials' ? /username or password/ : /Refresh.*account/);
+    assert.match(error.textContent, code === 'invalid_credentials' ? /phone number or email.*password/ : /Refresh.*account/);
   }
-  responses.push({action:'login',data:{user:'TestUser',context:'example',favorites:[]}}, {action:'session',data:guest});
+  responses.push({action:'login',data:{user:'TestUser',accountKey:'test-account',context:'example',favorites:[]}}, {action:'session',data:guest});
   submit();
   await settle();
   assert.match(error.textContent, /Allow cookies.*sign in again/);
+});
+
+test('English returning users can add a contact once, correct errors and switch to normal sign-in', async()=>{
+  const {get, account, click, submit, responses}=await client({...guest,needsContact:true});
+  assert.equal(account.dialogMode,'migrate');
+  assert.equal(get('language').hidden,false);
+  assert.match(get('account-note').textContent,/phone number or email.*password and stars/);
+  get('account-name').value='TestUser';
+  get('account-contact').value='member@example.org';
+  get('account-pass').value=randomUUID();
+  for (const [code,expected] of [['unavailable_contact',/another phone number or email/],['invalid_credentials',/original username.*already added/]]) {
+    responses.push({action:'migrate',status:400,data:{error:{code,field:'contact',message:'服务器返回内容'}}});
+    submit();
+    await settle();
+    assert.match(get('account-error').textContent,expected);
+    assert.equal(get('account-contact')['aria-invalid'],'true');
+    assert.equal(get('account-contact').value,'member@example.org');
+  }
+  click('account-switch');
+  assert.equal(account.dialogMode,'login');
+  assert.equal(get('account-contact').value,'member@example.org');
+  assert.equal(get('account-pass').value,'');
 });
 
 test('Guest and offline star prompts keep the action in English and hide the dialog language switch', async () => {
@@ -123,8 +149,13 @@ test('English admin view distinguishes permissions, job failures and candidate r
     '#updates-message':message, '#candidate-list':list})[key];
   vm.runInNewContext(source('updates.js'), {window,document,location,URL,setTimeout(){},clearTimeout(){}});
   window.ATLAS_UPDATES.render(root);
-  assert.match(root.innerHTML, /Admin access required.*manage#updates/);
+  assert.match(root.innerHTML, /Admin access required.*#discover/);
+  assert.doesNotMatch(root.innerHTML, /manage#updates|data-updates-root/);
   location.pathname = '/manage';
+  window.ATLAS_ACCOUNT = {ready:true, user:'Jason',showManagement:false};
+  window.ATLAS_UPDATES.render(root);
+  assert.doesNotMatch(root.innerHTML, /manage#updates|data-updates-root/);
+  window.ATLAS_ACCOUNT.showManagement = true;
   window.ATLAS_UPDATES.render(root);
   await settle();
   assert.doesNotMatch(root.innerHTML + progress.innerHTML + list.innerHTML + message.textContent, /\p{Script=Han}/u);

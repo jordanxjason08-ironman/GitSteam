@@ -1,6 +1,10 @@
 {
   "language": "zh-CN",
   "entries": {
+    "A web component for visual art and creative coding": "用 CSS 规则在网格里画图。试着改变公式和随机数，生成不同的花纹、背景和图标。",
+    "TouchDesigner MCP server, describe a visual to Claude, Cursor or Codex and it builds a real, playable node network (audio-reactive, generative, particle, 3D, feedback) with live knobs + MIDI/OSC/DMX, then checks for errors and previews its own work.": "告诉 Claude、Cursor 或 Codex 你想要的视觉效果，让它在 TouchDesigner 里搭出节点网络，检查错误并预览效果。",
+    "Play and live-edit MilkDrop presets in your browser: the original .milk files, any audio source, shareable links.": "在浏览器里播放音乐，边看画面变化边调整 MilkDrop 预设。支持原始 .milk 文件和链接分享。",
+    "A Metal-rendered creative-coding framework for Swift on Apple platforms: live reload and live coding, generative techniques, GPU shaders and effects, ray-traced 3D, physics and simulation, audio analysis and synthesis, computer vision, the iPhone as a sensor, Syphon/MIDI/OSC/DMX, and video, print, and pen-plotter export.": "在 Apple 设备上用 Swift 和 Metal 创作实时画面。边改代码边看效果，还可以用声音和 iPhone 传感器控制画面。",
     "One picture becomes a whole character IP: Nano Banana 3 parts, a code rig with real lip-sync, VTuber films, holo card, 360° world, motion comic, mini game, 2.5D site, stickers — an": "把一张角色图扩展为带口型同步的虚拟角色、VTuber 短片、全息卡、360°场景、动态漫画、小游戏、2.5D 网站和贴纸。",
     "The picture is read out, splits into its 13 layers in 3D and comes alive": "将一张图片拆成 13 个立体图层，让角色动起来。",
     "A holo card whose foil follows the tilt, with the live character inside": "随倾斜角度变化的全息卡片，卡片中的角色也会活动。",

@@ -48,6 +48,7 @@
         input.dispatchEvent(new Event('input'));
       }
       if (restore.dialog) document.getElementById(restore.dialog === 'register' ? 'register-entry' : 'account-entry')?.click();
+      if (restore.dialog === 'migrate') document.getElementById('account-migrate')?.click();
     }, {once:true});
   }
 

@@ -14,6 +14,16 @@ from .timeutil import iso, utcnow
 
 
 SCHEMA_VERSION = 1
+FEATURED_SIZE = 5
+
+
+def publication(project, repository, evaluation):
+    return {"id": project["id"], "name": project["name"], "fullName": repository["fullName"],
+            "stars": repository.get("stars"), "score": evaluation.get("score")}
+
+
+def ranked(items):
+    return sorted(items, key=lambda item: (-(item["stars"] or 0), item["fullName"].lower()))
 
 
 def read_js_json(text, name):
@@ -136,9 +146,94 @@ class Store:
         with self.lock:
             rows = self.connection.execute("SELECT * FROM projects WHERE status='published' ORDER BY is_seed DESC,rowid").fetchall()
             return {"projects": [json.loads(row["project_json"]) for row in rows],
+                    "featuredIds": self.featured()["ids"],
                     "repositories": {row["id"]: json.loads(row["repository_json"]) for row in rows},
                     "checkedAt": max((json.loads(row["repository_json"]).get("checkedAt") or "" for row in rows), default="") or None,
                     "catalogVersion": self._get_meta("catalogVersion", 1)}
+
+    def _set_featured_queue(self, ids):
+        # Keep enough alternatives to replace even five pinned projects without duplicates.
+        ids = list(dict.fromkeys(ids + self._get_meta("featuredQueue", [])))[:2 * FEATURED_SIZE]
+        self.connection.execute("INSERT OR REPLACE INTO meta VALUES ('featuredQueue',?)", (_json(ids),))
+
+    def _remember_batch(self, job):
+        published = job.get("publishedProjects", [])
+        items = published + job.get("updatedProjects", [])
+        if not items:
+            return
+        self._set_featured_queue([item["id"] for item in ranked(items)])
+        if published:
+            recent = self._get_meta("recentPublications", [])
+            entry = {key: job[key] for key in ("id", "finishedAt", "publishedProjects")}
+            recent = [entry] + [old for old in recent if old["id"] != job["id"]][:4]
+            self.connection.execute("INSERT OR REPLACE INTO meta VALUES ('recentPublications',?)", (_json(recent),))
+        self._bump_version()
+
+    def initialize_featured(self):
+        """Seed the first rotation from the last unambiguous pre-upgrade batch."""
+        with self.lock, self.connection:
+            if self._get_meta("featuredQueue") is not None:
+                return
+            rows = self.connection.execute("""SELECT id FROM projects WHERE status='published'
+                ORDER BY is_seed, updated_at DESC, rowid DESC LIMIT ?""", (2 * FEATURED_SIZE,))
+            self._set_featured_queue([row[0] for row in rows])
+            job = self.last_job()
+            if not job or job.get("state") not in ("completed", "partial"):
+                return
+            if "publishedProjects" not in job and job["counts"].get("published"):
+                # Old jobs only had counts. Don't attribute previous publications,
+                # later approvals or incomplete batches to this run.
+                matches = self.connection.execute("""SELECT project_json,repository_json,evaluation_json
+                    FROM projects WHERE status='published' AND is_seed=0
+                    AND discovered_at BETWEEN ? AND ? AND updated_at BETWEEN ? AND ?""",
+                    (job["startedAt"], job["finishedAt"]) * 2)
+                items = [publication(*(json.loads(value) for value in row)) for row in matches]
+                settings = job["settings"]
+                if (settings["autoPublish"] and len(items) == job["counts"]["published"]
+                        and all((item["score"] or 0) >= settings["threshold"] for item in items)):
+                    job["publishedProjects"] = ranked(items)
+            self._remember_batch(job)
+            # A candidate may have been approved manually after this legacy batch.
+            later = self.connection.execute("""SELECT id FROM projects WHERE status='published' AND is_seed=0
+                AND updated_at > ? ORDER BY updated_at DESC, rowid DESC LIMIT ?""",
+                (job["finishedAt"], 2 * FEATURED_SIZE))
+            self._set_featured_queue([row[0] for row in later])
+
+    def featured(self):
+        with self.lock:
+            queue = self._get_meta("featuredQueue", [])
+            published = {row[0] for row in self.connection.execute("SELECT id FROM projects WHERE status='published'")}
+            pins = [key if key in published else None for key in self._get_meta("featuredPins", [None] * FEATURED_SIZE)]
+            automatic = [key for key in queue if key in published]
+            available = iter(key for key in automatic if key not in pins)
+            ids = [key or next(available, None) for key in pins]
+            return {"ids": [key for key in ids if key], "pins": pins, "automaticIds": automatic,
+                    "revision": self._get_meta("featuredRevision", 0)}
+
+    def update_featured(self, data):
+        if (not isinstance(data, dict) or set(data) != {"revision", "pins"} or type(data["revision"]) is not int
+                or not isinstance(data["pins"], list) or len(data["pins"]) != FEATURED_SIZE):
+            raise DiscoveryError("invalid_featured", "首页大屏需要 5 个位置和当前版本。", "请重新加载大屏设置后再保存。", field="pins")
+        pins = data["pins"]
+        with self.lock, self.connection:
+            current = self.featured()
+            for i, key in enumerate(pins):
+                if key is None:
+                    continue
+                if not isinstance(key, str) or not self.is_published(key):
+                    raise DiscoveryError("featured_unavailable", "第 %d 位没有可用的已收录项目。" % (i + 1),
+                                         "请选择已收录的项目或改为自动。", field="pins.%d" % i)
+                if key in pins[:i]:
+                    raise DiscoveryError("duplicate_featured", "第 %d 位和第 %d 位选了同一项目。" % (pins.index(key) + 1, i + 1),
+                                         "请更换其中一个项目或改为自动。", field="pins.%d" % i)
+            if pins != current["pins"]:
+                if data["revision"] != current["revision"]:
+                    raise DiscoveryError("featured_conflict", "首页大屏设置已在其他窗口修改，本次未保存。",
+                                         "请查看最新设置，重新选择后再保存。", field="revision", status=409)
+                self.connection.executemany("INSERT OR REPLACE INTO meta VALUES (?,?)",
+                                            [("featuredPins", _json(pins)), ("featuredRevision", _json(current["revision"] + 1))])
+                self._bump_version()
+            return {"featured": self.featured(), "catalogVersion": self._get_meta("catalogVersion")}
 
     def is_published(self, project_id):
         with self.lock:
@@ -163,7 +258,7 @@ class Store:
                                "repository": json.loads(row["repository_json"]), "evaluation": json.loads(row["evaluation_json"]),
                                "status": row["status"]} for row in rows]}
 
-    def upsert_result(self, project, repository, evaluation, github_id=None):
+    def upsert_result(self, project, repository, evaluation, github_id=None, job=None):
         repo_key = repository["fullName"].lower()
         github_id = str(github_id) if github_id is not None else None
         with self.lock, self.connection:
@@ -188,7 +283,27 @@ class Store:
                     VALUES (?,?,?,?,?,?,?,0,?,?)""", (project["id"], repo_key, github_id, _json(project), _json(repository), _json(evaluation), status, project["discoveredAt"], iso()))
             if status == "published":
                 self._bump_version()
-            return {"status": status, "created": not bool(row), "project": project}
+            if job is not None:
+                # Persist the result with the project. A restart cannot leave it unaccounted for.
+                progress = copy.deepcopy(job)
+                if status == "published":
+                    kind = "updated" if row and row["status"] == "published" else "published"
+                    entry = publication(project, repository, evaluation)
+                    if any(item["id"] == entry["id"] for key in ("publishedProjects", "updatedProjects")
+                           for item in progress[key]):
+                        progress["counts"]["skipped"] += 1
+                    else:
+                        key = kind + "Projects"
+                        progress[key] = ranked(progress[key] + [entry])
+                        progress["counts"][kind] += 1
+                else:
+                    progress["counts"]["candidates"] += 1
+                progress["counts"]["processed"] += 1
+                progress["done"] += 1
+                self._write_job(progress)
+        if job is not None:
+            job.update(progress)
+        return {"status": status, "created": not bool(row), "project": project}
 
     def publish(self, candidate_id):
         with self.lock, self.connection:
@@ -201,6 +316,7 @@ class Store:
                 evaluation["decision"] = "published"
                 project["evaluation"] = evaluation
                 self.connection.execute("UPDATE projects SET status='published',project_json=?,evaluation_json=?,updated_at=? WHERE id=?", (_json(project), _json(evaluation), iso(), candidate_id))
+                self._set_featured_queue([candidate_id])
                 self._bump_version()
             return project
 
@@ -225,7 +341,12 @@ class Store:
     def last_job(self):
         with self.lock:
             row = self.connection.execute("SELECT payload FROM jobs ORDER BY rowid DESC LIMIT 1").fetchone()
-            return json.loads(row[0]) if row else None
+            job = json.loads(row[0]) if row else None
+            if job and "publishedProjects" not in job:
+                for entry in self._get_meta("recentPublications", []):
+                    if entry["id"] == job["id"]:
+                        job["publishedProjects"] = entry["publishedProjects"]
+            return job
 
     def create_or_reuse_job(self, job, key, signature):
         with self.lock, self.connection:
@@ -248,9 +369,14 @@ class Store:
                 raise DiscoveryError("job_not_found", "没有找到这次更新任务。", "请刷新内容更新页查看当前任务。", status=404)
             return json.loads(row[0])
 
+    def _write_job(self, job):
+        self.connection.execute("UPDATE jobs SET state=?,payload=? WHERE id=?", (job["state"], _json(job), job["id"]))
+
     def save_job(self, job):
         with self.lock, self.connection:
-            self.connection.execute("UPDATE jobs SET state=?,payload=? WHERE id=?", (job["state"], _json(job), job["id"]))
+            self._write_job(job)
+            if job["state"] in ("completed", "partial", "interrupted"):
+                self._remember_batch(job)
 
     def recover_jobs(self):
         with self.lock, self.connection:
@@ -259,4 +385,5 @@ class Store:
                 job = json.loads(row[0])
                 job.update(state="interrupted", phase="interrupted", finishedAt=iso())
                 job["errors"].append({"code": "service_restarted", "message": "上次服务停止时这批任务尚未完成，已成功内容已保留。", "action": "请重新运行更新，仓库会自动去重。"})
-                self.connection.execute("UPDATE jobs SET state=?,payload=? WHERE id=?", (job["state"], _json(job), job["id"]))
+                self._write_job(job)
+                self._remember_batch(job)

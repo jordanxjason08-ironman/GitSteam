@@ -15,18 +15,162 @@ puppet.media.push({id:'d75618b14593',kind:'image',url:'https://example.org/site.
   {id:'7327cb1667a4',kind:'gif',url:'https://example.org/candela.gif'});
 const cat = project('kurocat','KuroCat','6ead15308f97');
 
-function discovery(projects) {
+function discovery(projects, en = false, env = {}) {
   const state = {ready:false, catalogVersion:null};
-  const window = {ATLAS_PROJECTS:projects, ATLAS_CATALOG:{state}};
+  const window = {ATLAS_PROJECTS:projects, ATLAS_CATALOG:{state}, addEventListener(){}};
+  if(en)window.ATLAS_I18N = {lang:'en', t:(_zh,english)=>english};
   const document = {body:{classList:{remove(){}}},querySelectorAll:()=>[],querySelector:()=>null};
-  vm.runInNewContext(source, {window, document, URL});
+  Object.assign(window,env);
+  vm.runInNewContext(source, {window, document, URL, navigator:{platform:''},...env});
   const node = {querySelector:()=>null};
   const render = route => {
     window.ATLAS_DISCOVERY.render(node,route);
     return node.innerHTML;
   };
-  return {render, state, document, openingMedia:window.ATLAS_DISCOVERY.openingMedia,originals:window.ATLAS_DISCOVERY.originals};
+  const {openingMedia, originals, featuredPoster, init, previews} = window.ATLAS_DISCOVERY;
+  return {render, state, document, openingMedia, originals, featuredPoster, init, previews};
 }
+
+const cached = (m,id) => ({...m,preview:'/previews/'+id.repeat(64)+'.webp',thumbnail:'/previews/'+id.repeat(64)+'-sm.webp'});
+
+test('the first film uses the large local still on phones, cards use thumbnails, and original links stay intact', () => {
+  const featured = {...puppet,media:puppet.media.map((m,i)=>cached(m,String(i)))};
+  const next = {...motion,media:[motion.media[0],cached(motion.media[1],'a')]};
+  const rest = Array.from('bcdef',id=>{const p=project(id,id);p.media[0]=cached(p.media[0],id);return p;});
+  const origin = 'https://example.com';
+  const {render,state,featuredPoster,openingMedia} = discovery([featured,next,...rest],false,
+    {location:{origin},matchMedia:()=>({matches:true})});
+  state.featuredIds = [featured.id,next.id];
+  state.online = true;
+  const [hero,more] = render().split('<section class="more-demos">');
+  assert.ok(hero.includes('src="'+featured.media[2].preview+'"'));
+  assert.match(hero,/fetchpriority="high"/);
+  assert.equal(featuredPoster(featured),origin+featured.media[2].thumbnail);
+  assert.equal(openingMedia(featured).url,puppet.media[2].url);
+  assert.ok(more.includes(next.media[1].thumbnail));
+  assert.equal((more.match(/loading="eager"/g)||[]).length,5);
+  assert.match(more,/loading="lazy"[^>]*fetchpriority="low"/);
+  const library=render('all');
+  assert.ok(library.includes(featured.media[1].thumbnail));
+  assert.doesNotMatch(library,/src="https:|candela\.gif|valley\.gif/);
+});
+
+test('preview fields accept only local cache names and cannot revive unavailable media', () => {
+  const {previews}=discovery([]);
+  const item=cached(cat.media[0],'e');
+  assert.deepEqual([...previews(item,true)],[item.thumbnail,item.preview]);
+  assert.deepEqual([...previews({...item,unavailable:true})],[]);
+  for(const value of ['//other.org'+item.preview,'/previews/../x.webp',item.preview+'?v=1','javascript:void(0)']){
+    assert.deepEqual([...previews({...item,preview:value,thumbnail:value})],[]);
+  }
+});
+
+test('a card can use a second cached illustration when the featured original exceeds the preview limit', () => {
+  const p=project('a','A');
+  p.media.push(cached(project('b','B').media[0],'b'));
+  const {render,state}=discovery([p]);
+  state.online=true;
+  assert.ok(render('all').includes(p.media[1].thumbnail));
+});
+
+test('an uncached GIF on a live grid falls back to a still without downloading the animation', () => {
+  const {render,state}=discovery([motion]);
+  state.online=true;
+  const grid=render('all');
+  assert.ok(grid.includes(motion.media[0].url));
+  assert.doesNotMatch(grid,/valley\.gif/);
+  state.online=false;
+  assert.match(render('all'),/valley\.gif/);
+});
+
+function coverNode(p) {
+  const handlers = {};
+  return {dataset:{cover:p.id},parentElement:{dataset:{filmMedia:p.featuredId}},
+    classList:{toggle(){}},naturalWidth:640,naturalHeight:360,isConnected:true,
+    addEventListener:(name,handler)=>{handlers[name]=handler;},emit:name=>handlers[name]()};
+}
+
+test('background warming promotes up to eight existing local thumbnails at a time and stops on navigation', async () => {
+  const projects=Array.from('abcdef01234',id=>{const p=project(id,id);p.media[0]=cached(p.media[0],id);return p;});
+  delete projects[4].media[0].thumbnail;
+  delete projects[4].media[0].preview;
+  const timers=[],decoded=[];
+  const {render,document}=discovery(projects,false,{
+    setTimeout:fn=>timers.push(fn),navigator:{connection:{effectiveType:'3g'}}
+  });
+  const nodes=projects.map(p=>({...coverNode(p),parentElement:{dataset:{}},loading:'lazy',
+    getAttribute:()=>p.media[0].thumbnail || p.media[0].url,decode:async()=>decoded.push(p.id)}));
+  document.querySelectorAll=selector=>selector==='img[data-cover]'?nodes:[];
+  render('all');
+  assert.deepEqual(decoded,[]);
+  timers.shift()();
+  await new Promise(setImmediate);
+  assert.deepEqual(decoded,[...'abcdf012']);
+  nodes.forEach(node=>{node.isConnected=false;});
+  timers.shift()();
+  await new Promise(setImmediate);
+  assert.deepEqual(decoded,[...'abcdf012']);
+  assert.equal(nodes[4].loading,'lazy');
+  assert.equal(timers.length,0);
+});
+
+test('a failed cached film retries its own frame and original before switching the opening demo', () => {
+  const p=project('demo','Demo');
+  p.media=[cached(p.media[0],'1'),cached({id:'alt',kind:'image',url:'https://example.org/other.png'},'2')];
+  const {render,document,state,openingMedia}=discovery([p]);
+  state.featuredIds=[p.id];
+  const img=coverNode(p);
+  const caption={};
+  img.closest=()=>({querySelector:()=>caption});
+  document.querySelectorAll=selector=>selector==='img[data-cover]'?[img]:[];
+  document.querySelector=selector=>selector==='.cinema img[data-alternate]'?img:null;
+  assert.ok(render().includes(p.media[0].preview));
+  for(const url of [p.media[0].thumbnail,p.media[0].url,p.media[1].preview]){
+    img.emit('error');
+    assert.equal(img.src,url);
+  }
+  img.emit('load');
+  assert.equal(openingMedia(p),p.media[1]);
+  assert.equal(caption.textContent,p.subtitle);
+});
+
+test('a GIF waits for a visible, decoded poster and keeps it on slow networks, reduced motion or decode failure', async () => {
+  const p=project('freefall','freefall');
+  p.media=[cached({id:'cover',kind:'gif',url:'https://example.org/freefall.gif'},'3')];
+  for (const mode of ['play','reduce','save','slow','error']){
+    let visible,animated,replacement;
+    class IntersectionObserver {
+      constructor(handler){visible=()=>handler([{isIntersecting:true}]);}
+      observe(){} disconnect(){}
+    }
+    const {render,document,state}=discovery([p],false,{
+      IntersectionObserver, matchMedia:()=>({matches:mode==='reduce'}),
+      navigator:{connection:{saveData:mode==='save',effectiveType:mode==='slow'?'3g':'4g'}}
+    });
+    state.featuredIds=[p.id];
+    const img=coverNode(p);
+    img.replaceWith=value=>{replacement=value;};
+    const frame={dataset:{art:p.id,filmMedia:p.featuredId},querySelector:key=>key.includes('data-ready')?img:null};
+    document.querySelectorAll=selector=>selector==='img[data-cover]'?[img]:[];
+    document.querySelector=selector=>selector==='.cinema img'?img:selector.includes('data-film-media')?frame:null;
+    document.createElement=()=>animated={dataset:{},decode:async()=>{if(mode==='error')throw Error('bad image');}};
+    render();
+    assert.equal(animated,undefined);
+    img.emit('load');
+    assert.equal(img.dataset.ready,'true');
+    if(!['play','error'].includes(mode)){
+      assert.equal(animated,undefined);
+      continue;
+    }
+    assert.equal(animated.src,undefined);
+    visible();
+    assert.equal(animated.src,p.media[0].url);
+    assert.equal(animated.fetchPriority,'low');
+    assert.equal(replacement,undefined);
+    await animated.onload();
+    assert.equal(replacement,mode==='play'?animated:undefined);
+  }
+});
 
 test('larger originals are scoped to verified sources and explicit author variants', () => {
   const {originals} = discovery([]);
@@ -39,13 +183,12 @@ test('larger originals are scoped to verified sources and explicit author varian
   assert.equal(originals({url:'https://example.org/small.png',fullUrl:'https://example.org/large.png'}).image,'https://example.org/large.png');
 });
 
-test('first visit keeps the chosen film during loading, then opens that exact demo from live data', () => {
+test('first visit waits for the live order without flashing the previous first film', () => {
   const projects = [cat];
   const {render, state, openingMedia} = discovery(projects);
   const early = render();
-  assert.match(early, /aria-busy="true"[^>]*data-feature="candela"/);
-  assert.match(early, /vibe-puppet\/main\/docs\/media\/candela\.jpg/);
-  assert.doesNotMatch(early, /data-save=|项演示|KuroCat/);
+  assert.match(early, /aria-busy="true".*正在读取推荐项目/);
+  assert.doesNotMatch(early, /data-feature=|candela|data-save=|项演示|KuroCat/);
   projects.push(motion, puppet, project('new-repo','<New & fresh>'));
   state.catalogVersion = 2;
   const loaded = render();
@@ -71,6 +214,69 @@ test('first visit keeps the chosen film during loading, then opens that exact de
   assert.doesNotMatch(render(), /candela.gif/);
 });
 
+test('the five live projects keep their published order, names, covers and links', () => {
+  const recent = project('gh-repo-123','freefall');
+  recent.media.push({id:'official', kind:'gif', url:'https://example.org/hook.gif'});
+  recent.featuredId = 'official';
+  const projects = [puppet, cat, motion, recent, project('css','css-doodle'), project('extra','Extra')];
+  const {render, state, featuredPoster, openingMedia} = discovery(projects);
+  state.featuredIds = ['missing', recent.id, 'css', 'css', puppet.id, motion.id, cat.id, 'extra'];
+  const html = render();
+  const [feature, more] = html.split('<section class="more-demos">');
+  assert.match(feature, /<h1>freefall<\/h1>/);
+  assert.match(feature, /href="#gh-repo-123" class="hero-button"/);
+  assert.equal(featuredPoster(recent), 'https://example.org/hook.gif');
+  assert.ok(feature.includes(featuredPoster(recent)));
+  assert.equal(openingMedia(recent), recent.media[1]);
+  assert.deepEqual(Array.from(feature.matchAll(/aria-label="切换到 ([^"]+)"/g), m=>m[1]),
+    ['freefall','css-doodle','vibe-puppet','motion','KuroCat']);
+  assert.ok(more.indexOf('css-doodle') < more.indexOf('vibe-puppet'));
+  assert.doesNotMatch(more, /freefall/);
+  assert.equal((more.match(/class="discovery-card"/g)||[]).length, 5);
+});
+
+test('a new order resets the previous selection, ordinary rerenders do not', () => {
+  const {render, state, document, init} = discovery([cat, puppet, motion]);
+  const feature = {dataset:{feature:'cat'}, querySelectorAll:()=>[], querySelector:()=>({focus(){}})};
+  const controls = {'.feature':feature,'.more-demos .recommend-grid':{querySelectorAll:()=>[]},
+    '#announcer':{},'#search-key':{},'#saved-count':{},'#global-search':{addEventListener(){}}};
+  document.querySelector = key=>controls[key] || null;
+  let click;
+  document.addEventListener = (type,handler)=>{if(type==='click') click=handler;};
+  init();
+  state.featuredIds = [cat.id, puppet.id, motion.id];
+  assert.match(render(), /<h1>KuroCat<\/h1>/);
+  click({target:{closest:()=>({dataset:{step:'1'}})}});
+  assert.match(feature.innerHTML, /<h1>vibe-puppet<\/h1>/);
+  state.catalogVersion = 3;
+  assert.match(render(), /<h1>vibe-puppet<\/h1>/);
+  state.featuredIds = [motion.id, puppet.id, cat.id];
+  assert.match(render(), /<h1>motion<\/h1>/);
+});
+
+test('a missing editorial scene uses that project’s current media and summary', () => {
+  const replacement = {...puppet, media:[{...puppet.media[2], unavailable:true}, puppet.media[0]],
+    subtitle:'<New & updated>'};
+  const {render, state, openingMedia, featuredPoster} = discovery([replacement]);
+  state.featuredIds = [puppet.id];
+  assert.equal(openingMedia(replacement), puppet.media[0]);
+  assert.equal(featuredPoster(replacement), puppet.media[0].url);
+  assert.match(render(), /&lt;New &amp; updated&gt;/);
+  assert.doesNotMatch(render(), /candela|烛火|<New & updated>/);
+});
+
+test('a project with no media links to details without promising a demo', () => {
+  const empty = {...project('empty','Look <here> & "there"'), media:[]};
+  const {render, state, featuredPoster} = discovery([empty], true);
+  state.featuredIds = ['empty'];
+  assert.equal(featuredPoster(empty), '');
+  const page = render();
+  assert.match(page, /Look &lt;here&gt; &amp; &quot;there&quot;/);
+  assert.match(page, /No preview available/);
+  assert.match(page, /href="#empty" class="hero-button".*View project/);
+  assert.doesNotMatch(page, /<img|Watch demo|<here>/);
+});
+
 test('offline seeds and a removed feature still yield useful navigation without stale media', () => {
   const projects = [cat];
   const {render, state, openingMedia} = discovery(projects);
@@ -88,4 +294,47 @@ test('a working alternate cover only overrides the opening demo of its own proje
   document.querySelector = () => ({dataset:{cover:motion.id,alternate:motion.featuredId}});
   assert.equal(openingMedia(motion), motion.media[0]);
   assert.equal(openingMedia(cat), cat.media[0]);
+});
+
+test('My Stars separates linked accounts from active sync and offers individual sync for older Stars',()=>{
+  for(const english of [false,true]){
+    const github={login:'tester',connected:false,syncAvailable:false,synced:[cat.id]};
+    const account={user:'tester',ready:true,favorites:[cat.id,motion.id],githubEnabled:true,github};
+    const {render}=discovery([cat,motion],english,{ATLAS_ACCOUNT:account});
+    const unavailable=render('saved');
+    assert.match(unavailable,english?/GitHub sync is unavailable/:/暂未配置 GitHub 同步/);
+    assert.doesNotMatch(unavailable,/data-star-account|data-sync=|star-receipt/);
+    github.syncAvailable=true;
+    const linked=render('saved');
+    assert.match(linked,english?/Set up GitHub sync/:/设置 GitHub 同步/);
+    assert.doesNotMatch(linked,/data-sync=|star-receipt/);
+    github.connected=true;
+    const enabled=render('saved');
+    assert.match(enabled,/GitHub @tester/);
+    assert.doesNotMatch(enabled,/data-star-account|data-sync="kurocat"/);
+    assert.match(enabled,english?/Synced to GitHub/:/已同步到 GitHub/);
+    assert.ok(enabled.includes('data-sync="'+motion.id+'"'));
+    assert.match(enabled,english?/Sync to GitHub/:/同步到 GitHub/);
+  }
+});
+
+test('a failed renewal keeps the site Star and directs users to retry only that project',async()=>{
+  for(const english of [false,true]){
+    let attempts=0;
+    const account={user:'tester',ready:true,favorites:[],github:{connected:true,synced:[]},
+      async save(id,saved){attempts++;assert.equal(id,cat.id);assert.equal(saved,true);return {sync:'retry'};}};
+    const {document,init}=discovery([cat],english,{ATLAS_ACCOUNT:account,setTimeout(){},clearTimeout(){}});
+    const toast={toggleAttribute(){}};
+    const controls={'#announcer':{},'#search-key':{},'#saved-count':{},'#global-search':{addEventListener(){}},'#discovery-toast':toast};
+    document.querySelector=key=>controls[key]||null;
+    let click;
+    document.addEventListener=(type,handler)=>{if(type==='click')click=handler;};
+    init();
+    const star={dataset:{save:cat.id},setAttribute(){},removeAttribute(){}};
+    click({target:{closest:key=>key.includes('[data-save]')?star:null}});
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(attempts,1);
+    assert.match(toast.textContent,english?/Saved only on GitSteam.*renewed.*Retry this project from My Stars later/:/只存到本站.*暂未续期.*稍后.*我的 Star.*单独同步此项目/);
+    assert.equal(controls['#announcer'].textContent,toast.textContent);
+  }
 });

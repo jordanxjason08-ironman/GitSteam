@@ -23,6 +23,16 @@ The repository contains the Python and JavaScript source, tests and curated star
 
 ## Interpreting and citing the catalog
 
-Popularity ranks listed repositories by total GitHub stars at their individual check times. Newest ranks by repository creation date. A GitSteam star saves a project in the current browser or a GitSteam account. It does not add a star on GitHub.
+Popularity ranks listed repositories by total GitHub stars at their individual check times. Newest ranks by repository creation date.
 
 Cite the language-specific project page for GitSteam’s guide. For code, release files, licensing or media, cite the original repository or creator’s page. Include an access date when quoting a chart.
+
+## 账号与 Star · Accounts and stars
+
+GitHub 登录和 Star 同步在生产配置中默认关闭，仅在官网启用。已有账号请先用密码登录再关联 GitHub，保留原账号和 Star。首次直接用未关联的 GitHub 账号登录会创建独立账号，两者不会合并。
+
+游客的 Star 留在当前浏览器。未开启同步时，登录用户的 Star 只存入本站账号。使用 GitHub 登录或关联并授权 GitSteam Star Sync 后，默认开启同步。仅用密码登录不会开启同步。点击星标会尝试给原仓库加星，以同步成功提示为准。已有 Star 不批量同步，取消只影响本站。授权仅限当前登录，最长 15 天，点 Star 时按需自动续期。退出、关闭或到期后需重新开启。
+
+GitHub sign-in and star syncing are off by default in production and enabled only on the official site. To keep an existing GitSteam account and its stars, sign in with your password before linking GitHub. Signing in directly with an unlinked GitHub account creates a separate account. Accounts do not merge.
+
+Guest stars stay in the browser. With sync off, signed-in users save stars only to GitSteam. Signing in with GitHub or linking it enables sync once GitSteam Star Sync is authorized. Password sign-in alone keeps sync off. With sync on, clicking a star also attempts to star the original repository. Look for a GitHub sync confirmation. Earlier stars do not sync in bulk. Removing a star only affects GitSteam. Sync lasts up to 15 days in the current session and renews as needed when you star a project. Enable it again after sign-out, disconnect or expiry.

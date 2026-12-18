@@ -2,7 +2,7 @@
   'use strict';
   const en = window.ATLAS_I18N?.lang === 'en';
   const t = window.ATLAS_I18N?.t || ((zh) => zh);
-  const state = {online: false, error: null, catalogError: null, status: null, ready: false, catalogVersion: null};
+  const state = {online: false, error: null, catalogError: null, status: null, ready: false, catalogVersion: null, featuredIds: []};
   const seedIds = new Set(window.ATLAS_PROJECTS.map(project => project.id));
   let catalogRequest;
 
@@ -80,6 +80,8 @@
     const snapshot = window.ATLAS_REPOSITORY_SNAPSHOT;
     Object.assign(snapshot.repositories, payload.repositories);
     if (payload.checkedAt) snapshot.checkedAt = payload.checkedAt;
+    state.featuredIds = Array.isArray(payload.featuredIds)
+      ? [...new Set(payload.featuredIds.filter(id => seen.has(id)))].slice(0, 5) : [];
     state.catalogVersion = payload.catalogVersion;
     document.querySelectorAll('[data-catalog-count]').forEach(node => { node.textContent = projects.length; });
     const footer = document.querySelector('#catalog-summary');

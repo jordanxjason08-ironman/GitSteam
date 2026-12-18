@@ -115,21 +115,28 @@
   document.addEventListener('auxclick', outgoing);
 
   const fmt = n => Number(n).toLocaleString(t('zh-CN','en-US'));
-  const fields = [
+  const periodFields = [
     ['visitors',t('独立访客','Visitors')],['engaged',t('活跃访客','Engaged visitors')],
+    ['registrations',t('新增注册','New signups')],['newStars',t('新增 Star','New Stars')],
     ['views',t('页面浏览','Page views')],['projects',t('打开项目','Project opens')],
     ['downloads',t('下载点击','Download clicks')],['repositories',t('前往仓库','Repo clicks')]
   ];
+  const accountFields = [
+    ['members',t('累计注册','Total accounts')],['starredMembers',t('点过 Star 的人数','Users who starred')],
+    ['githubLinked',t('已绑定 GitHub','Linked to GitHub')],['stars',t('当前 Star 总数','Current Stars')]
+  ];
   const escapeText = text => String(text).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
   const timestamp = value => String(value).slice(0,16).replace('T',' ').replace(/[^0-9 :\-]/g,'');
-  function breakdown(title, column, rows, label) {
+  function breakdown(title, column, rows, label, showRegistrations = false) {
     const peak = rows.reduce((max,row) => Math.max(max,row.visitors),1);
     const tr = row => `<tr><th scope="row">${escapeText(label(row))}</th>
       <td><meter min="0" max="${peak}" value="${Number(row.visitors)}" aria-hidden="true"></meter>${fmt(row.visitors)}</td>
-      <td>${fmt(row.engaged)}</td><td>${fmt(row.views)}</td></tr>`;
+      <td>${fmt(row.engaged)}</td><td>${fmt(row.views)}</td>
+      ${showRegistrations ? `<td>${fmt(row.registrations)}</td>` : ''}</tr>`;
     return `<div class="traffic-scroll" ${rows.length>5?'tabindex="0"':''}>
       <table aria-label="${title}"><thead><tr><th scope="col">${column}</th>
       <th scope="col">${t('访客','Visitors')}</th><th scope="col">${t('活跃','Engaged')}</th><th scope="col">${t('浏览','Views')}</th>
+      ${showRegistrations ? `<th scope="col">${t('新增注册','Signups')}</th>` : ''}
       </tr></thead><tbody>${rows.map(tr).join('')}</tbody></table></div>`;
   }
   function audienceTable(data, dimension) {
@@ -153,19 +160,149 @@
       `<p>${t('暂无分布数据。新访客浏览公开页面后，点击刷新查看。','No breakdown yet. Refresh after a new visit to a public page.')}</p>`;
     return table + (notes.length ? `<p class="traffic-caption">${notes.join(' ')}</p>` : '');
   }
-  function report(data, dimension) {
+  const stockKeys = new Set(accountFields.map(([key]) => key));
+  const rateLabel = t('二次回访率','Return visitor rate');
+  const metrics = new Map([...periodFields,...accountFields,['returning',rateLabel]]);
+  // Integer tenths of a percent keep the same chart scale and missing-value checks as counts.
+  const rate = row => row?.trackedVisitors > 0 ? Math.round(1000*row.returning/row.trackedVisitors) : null;
+  const percent = n => n == null ? '—' : fmt(n/10)+'%';
+  const ratio = row => fmt(row.returning)+' / '+fmt(row.trackedVisitors);
+  function retention(data,view) {
+    if(!data.returnStartedAt) return '';
+    const row = data.totals;
+    const tracked = row.trackedVisitors > 0;
+    const detail = tracked ? t('回访人数 / 统计访客','Returning / tracked visitors') : t('等待首次访问','Awaiting the first visit');
+    const since = data.returnStartedAt.slice(0,10)>=data.from ? timestamp(data.returnStartedAt) : data.from;
+    return `<div class="traffic-totals return-stat"><button type="button" data-metric="returning" aria-controls="traffic-timeline"
+      aria-pressed="${view.metric==='returning'}"><span>${rateLabel}</span><strong>${percent(rate(row))}</strong>
+      <span>${detail}${tracked?' · '+ratio(row):''}</span>
+      <small>${t('间隔至少 30 分钟 · ','30+ min apart · ')+since+t(' 起统计',' onward')}</small></button></div>`;
+  }
+  const metricNotes = {
+    returning:t('同一浏览器至少 30 分钟没有访问记录，再次访问算回访。回访率为时段内回访人数除以同一时段参与统计的访客数，两者分别去重。可识别近 30 天的访问，括号内为回访人数 / 统计访客。',
+      'A browser returning after 30 minutes of inactivity counts once per period. The rate divides returning browsers by all tracked browsers in that period. History covers up to 30 days. Counts show returning / tracked.'),
+    visitors:t('每个时段按浏览器去重，同一访客跨时段会分别计数。','Unique browsers per interval. A visitor can appear in multiple intervals.'),
+    engaged:t('打开项目、点击下载或前往仓库的访客。每个时段按浏览器去重。','Unique browsers that opened a project or clicked a download or repository link in each interval.'),
+    registrations:t('新建账号计一次，登录或关联已有账号不重复计算。','Only new accounts count. Signing in or linking an existing account adds no signups.'),
+    newStars:t('本站账号每新增一条收藏计一次，取消后重新点星会再计一次。不含游客。','Each newly saved Star counts. Removing and adding it again counts again. Guest Stars are excluded.'),
+    members:t('该时点的本站账号数，包含没有注册日期的早期账号。','Accounts at that time, including older accounts without a signup date.'),
+    starredMembers:t('截至该时点点过 Star 的账号数。取消收藏后仍计入人数。','Accounts that had starred a project by that time, even if they later removed their Stars.'),
+    githubLinked:t('该时点仍与 GitHub 关联的账号数，关闭同步不会解除关联。','Accounts linked to GitHub at that time. Turning off sync does not unlink an account.'),
+    stars:t('该时点保留的本站 Star 数，取消后会减少。','Stars saved on GitSteam at that time. Removing a Star reduces this count.'),
+    views:t('打开或切换页面的次数。','Visits to pages, including navigation between pages.'),
+    projects:t('打开项目详情的次数。','Times a project page was opened.'),
+    downloads:t('点击下载链接的次数，不代表已安装。','Clicks on a download link. These do not confirm installs.'),
+    repositories:t('点击原仓库链接的次数。','Clicks through to an original repository.')
+  };
+  const hourText = hour => String(hour).padStart(2,'0') + ':00';
+  const shortDate = date => date.slice(5).replace('-','/');
+  const amount = (metric,n) => {
+    if(metric==='returning') return percent(n);
+    const unit = ['visitors','engaged','starredMembers','githubLinked','members','registrations'].includes(metric)
+      ? ' 人' : metric === 'stars' ? ' 条' : ' 次';
+    return fmt(n) + t(unit,'');
+  };
+  // Keep missing intervals distinct from observed zeroes, especially on the first day.
+  function timeline(data, view) {
+    const {metric, day} = view;
+    const byHour = view.unit === 'hour', stock = stockKeys.has(metric);
+    const account = stock || metric === 'newStars';
+    const returning = metric==='returning';
+    const value = r=>returning ? rate(r) : r?.[metric];
+    const start = timestamp(returning ? data.returnStartedAt : account || (byHour && metric === 'registrations') ? data.accountStartedAt :
+      byHour ? data.hourlyStartedAt : data.startedAt);
+    const asOf = timestamp(data.asOf);
+    const days = data.daily.filter(r => r.date >= data.startedAt.slice(0,10));
+    const buckets = byHour ? new Map((data.hourly || []).filter(r=>r.date===day).map(r=>[r.hour,r])) : null;
+    const points = byHour ? Array.from({length:24},(_,h)=>({
+      label:hourText(h), full:hourText(h)+'–'+hourText(h+1), n:value(buckets.get(h)),row:buckets.get(h)
+    })) : data.daily.map(r=>({
+      label:shortDate(r.date),full:r.date,row:r,
+      n:r.date < start.slice(0,10) ? null : (stock ? r.closing?.[metric] : value(r))
+    }));
+    const known = points.filter(p=>Number.isSafeInteger(p.n) && p.n >= 0);
+    const high = Math.max(0,...known.map(p=>p.n));
+    const peaks = high ? known.filter(p=>p.n===high) : [];
+    const focus = peaks.at(-1) || known.at(-1);
+    const peak = !known.length ? (returning ? t('暂无可计算回访率的访客','No tracked visitors yet') : t('这个时段尚未开始统计','No tracking for this period')) :
+      !high ? (returning ? t('已统计时段内回访率均为 0%','Return rate is 0% in tracked intervals') : t('已统计时段内均为 0','Zero in all tracked intervals')) :
+      t('最高 ','Peak ') + amount(metric,high) + (returning && peaks.length===1?' ('+ratio(focus.row)+')':'') + ' · ' +
+        (peaks.length===known.length && peaks.length>1 ? t('各时段相同','All tracked intervals equal') :
+          focus.full + (peaks.length>1 ? t(' 等 '+peaks.length+' 个时段并列',' (tie across '+peaks.length+' intervals)') : ''));
+    const hourlyDays = new Set((data.hourly || []).filter(r=>Number.isSafeInteger(r[metric]) &&
+      (!returning || r.date>=start.slice(0,10))).map(r=>r.date));
+    const showHour = hourlyDays.size>0;
+    const dates = days.slice().reverse().map(r=>'<option value="'+r.date+'"'+(r.date===day?' selected':'')+
+      (hourlyDays.has(r.date)?'':' disabled')+'>'+r.date+'</option>').join('');
+    const controls = '<div class="traffic-controls timeline-controls">'+(byHour?
+      '<select data-chart-date aria-label="'+t('选择日期','Choose day')+'">'+dates+'</select>':'')+
+      ['day','hour'].map((unit,i)=>'<button type="button" data-unit="'+unit+'" aria-pressed="'+(unit===view.unit)+'"'+
+        (i&&!showHour?' disabled':'')+'>'+(i?t('按小时','Hourly'):t('按天','Daily'))+'</button>').join('')+'</div>';
+    const notes = [metricNotes[metric]];
+    if (stock) notes.push(t('显示各时段末的数量，当前时段截至本次刷新。','Counts are at the end of each interval or the most recent refresh.'));
+    if (metric==='registrations') notes.push(t('按天统计仍保留的账号，小时数据保留当时的注册次数。',
+      'Daily counts exclude deleted accounts. Hourly counts retain the original signups.'));
+    const since = byHour || account || returning ? start : timestamp(metric==='registrations'?data.accountStartedAt:data.hourlyStartedAt);
+    if (since && since.slice(0,10)>=(byHour?day:data.from)) {
+      notes.push((byHour || account || returning ? t('从 ','Tracking from ') : t('小时数据从 ','Hourly data from '))+since+t(' 起记录。','.'));
+    }
+    if (known.length < points.length) notes.push(returning?t('短横线表示没有可统计的访客。','Dashes mark intervals without tracked visitors.'):t('短横线表示未统计或尚未到达。','Dashes mark untracked or future intervals.'));
+    if (!byHour && showHour) notes.push(t('点击有小时记录的日期，查看当天分布。','Select a day with hourly data to see its hours.'));
+    const chartName = metrics.get(metric) + t(metric==='newStars'||metric==='githubLinked'?' 时间线':'时间线',' timeline');
+    return `<div class="traffic-head"><h3 id="timeline-title">${chartName}</h3>${controls}</div>
+      <div class="timeline-readout"><span>${peak}</span><output data-readout aria-live="polite"></output></div>
+      ${plot(metric,points,high,focus,byHour,hourlyDays)}
+      <p class="traffic-caption">${notes.join(t('',' '))} ${asOf ? t('截至 ','Updated ')+asOf.slice(-5)+t('（北京时间）',' (Beijing time)'):''}</p>`;
+  }
+
+  function plot(metric,points,high,focus,byHour,hourlyDays) {
+    const labelValue = metric==='returning' ? percent : fmt;
+    const magnitude = 10 ** Math.floor(Math.log10(Math.max(1,high/4)));
+    const step = metric==='returning' && high>800 ? 250 : Math.ceil(high / (4*magnitude))*magnitude || 1;
+    const intervals = Math.max(1,Math.ceil(high/step));
+    const ceiling = intervals*step;
+    const grid = Array.from({length:intervals+1},(_,i)=>'<div><span>'+labelValue(ceiling-step*i)+'</span></div>').join('');
+    const every = byHour ? 3 : points.length>7 ? 5 : 1;
+    const bars = points.map((p,i)=>{
+      const known = Number.isSafeInteger(p.n) && p.n >= 0;
+      const readout = p.full+' · '+(known ? amount(metric,p.n)+(metric==='returning'?' ('+ratio(p.row)+')':'') : t('未统计','No data'));
+      const drill = !byHour && hourlyDays.has(p.full);
+      const height = known ? (p.n/ceiling*100).toFixed(4) : 0;
+      const tick = i%every===0 || i===points.length-1;
+      const label = !tick ? '' : byHour ? p.label.slice(0,2) : p.label;
+      const value = points.length <= 7 ? `<text x="50%" y="${100-height}%" dy="-7" text-anchor="middle">${labelValue(p.n)}</text>` : '';
+      const bar = !known ? '<span class="timeline-gap"></span>' :
+        `<svg width="100%" height="100%" aria-hidden="true"><rect x="0" y="${p.n?100-height:98.5}%" width="100%" height="${p.n?height:1.5}%" rx="3"/>${value}</svg>`;
+      return `<button type="button" data-point="${i}" data-label="${readout}" ${drill?'data-drill="'+p.full+'"':''}
+        aria-label="${readout}${drill?t('，查看小时明细',', view hours'):''}" ${known?'':'disabled'}
+        class="${focus===p?'is-current ':''}${high && p.n===high?'is-peak':''}">
+        ${bar}<span class="timeline-label">${label}</span></button>`;
+    }).join('');
+    return `<div class="timeline-plot"><div aria-hidden="true" class="timeline-grid">${grid}</div>
+      <div class="timeline-bars ${byHour?'is-hour':points.length>7?'is-month':'is-week'}">${bars}</div></div>`;
+  }
+
+  function report(data, dimension, view) {
     const started = timestamp(data.startedAt);
     const rows = data.daily.filter(row => row.date >= started.slice(0,10)).reverse();
     const daily = t('每日趋势','Daily traffic');
     const choices = Object.entries(dimensions).map(([key,name]) =>
       `<button type="button" data-dimension="${key}" aria-pressed="${dimension === key}">${name}</button>`).join('');
-    const totals = fields.map(([name,label]) => `<div><dt>${label}</dt><dd>${fmt(data.totals[name])}</dd></div>`).join('');
-    const accounts = t(`全站现有 ${fmt(data.accounts.members)} 个注册账号，${fmt(data.accounts.stars)} 条账号 Star`,
-      `${fmt(data.accounts.members)} registered accounts and ${fmt(data.accounts.stars)} saved stars across all accounts`);
-    return `<dl class="traffic-totals">${totals}</dl>
-      <p class="traffic-caption">${t('按浏览器去重。打开项目、点击下载或前往作者仓库，均算活跃。','Visitors are unique browsers. Engagement means opening a project or clicking a download or repository link.')}</p>
-      ${data.totals.visitors ? `<div class="traffic-breakdown">
-        <div><h3>${daily}</h3>${breakdown(daily,t('日期','Date'),rows,row => row.date.slice(5))}</div>
+    const values = {...data.totals, ...data.accounts};
+    const totals = fields => fields.map(([name,label]) => `<button type="button" data-metric="${name}"
+      aria-pressed="${view.metric===name}" aria-controls="traffic-timeline"><span>${label}</span><strong class="${values[name]>=100000?'large-count':''}">${values[name] == null ? '—' : fmt(values[name])}</strong></button>`).join('');
+    const accountNote = values.undated ? t(`${fmt(values.undated)} 个历史账号缺少注册日期，只计入累计注册。`,
+      `Accounts without a signup date (${fmt(values.undated)}) count only toward total accounts.`) : '';
+    return `<div class="traffic-totals traffic-period" role="group" aria-label="${t('所选时段的指标','Period metrics')}">${totals(periodFields)}</div>
+      ${retention(data,view)}
+      <section class="traffic-accounts" aria-labelledby="traffic-accounts-title">
+        <div class="traffic-account-head"><h3 id="traffic-accounts-title">${t('全站账号','Site accounts')}</h3>
+          <span>${t('当前总数不受日期筛选影响','All dates · current totals')}</span></div>
+        <div class="traffic-totals" role="group" aria-labelledby="traffic-accounts-title">${totals(accountFields)}</div>
+      </section>
+      <section id="traffic-timeline" aria-labelledby="timeline-title">${timeline(data,view)}</section>
+      ${values.visitors || values.registrations || values.newStars ? `<div class="traffic-breakdown">
+        <div><h3>${daily}</h3>${breakdown(daily,t('日期','Date'),rows,row => row.date.slice(5),values.registrations != null)}</div>
         <div class="traffic-audience">
           <div class="traffic-head"><h3>${t('访客分布','Audience')}</h3>
             <div class="traffic-controls" role="group" aria-label="${t('访客分布维度','Group visitors by')}">${choices}</div>
@@ -173,10 +310,9 @@
           <div data-audience aria-live="polite">${audienceTable(data,dimension)}</div>
         </div></div>` :
         `<p>${t('所选日期还没有记录。公开页面有人访问后，点击刷新查看。','No visits recorded yet. Refresh after someone visits a public page.')}</p>`}
-      <div class="traffic-note">${accounts}</div>
       <details><summary>${t('统计口径','How we count')}</summary>
-      <p>${t('北京时间 '+started+' 开始统计。每组按匿名浏览器标识去重，同一访客可能出现在多个分组中，访客数不能直接相加。地区按 IP 估算，设备和浏览器按客户端特征推断，可能有误。跨设备或清除存储会重复计数，拒绝跟踪或禁用存储可能漏计。下载点击不代表安装，AI 引荐只反映可识别的到访。账号与 Star 是当前总量，不受日期筛选影响。',
-        'Tracking began '+started+' Beijing time. Each group counts unique browsers independently. Visitors can appear in multiple groups, so counts do not add up. Regions, devices and browsers are estimates. Devices and cleared storage can cause repeats. Tracking preferences or blocked storage can hide visits. Clicks do not confirm installs. AI referrals only count recognizable visits. Account totals are current, regardless of date range.')}</p></details>`;
+      <p>${accountNote} ${t('北京时间 '+started+' 开始统计。注册成功时按账号计一次，登录不重复计数。注册与匿名访问分开统计，无法按来源分配。点过 Star 的人数只统计本站账号，不含游客保存在浏览器里的 Star。早期已取消且没有留存的记录无法追溯。GitHub 直接登录和主动关联都计入绑定，关闭同步不等于解绑。各组访客分别去重，不能直接相加。地区、设备和浏览器均为估算。跨设备或清除存储会重复计数，拒绝跟踪或禁用存储可能漏计。下载点击不代表安装，AI 引荐只反映可识别的到访。',
+        'Tracking began '+started+' Beijing time. Each new account counts once. Signing in again does not count. Signups are separate from anonymous visits and have no traffic source. Star counts exclude guest Stars saved only in a browser. Stars removed before tracking began may be missing. GitHub sign-ins and linked accounts both count. Turning off sync leaves the link in place. Visitor groups can overlap. Regions, devices and browsers are estimates. Devices and cleared storage can cause repeats. Privacy settings can hide visits. Clicks do not confirm installs. AI referrals only count recognizable visits.')}</p></details>`;
   }
   function mount(root) {
     const choices = [[1,t('今天','Today')],[7,t('近 7 天','7 days')],[30,t('近 30 天','30 days')]];
@@ -190,9 +326,27 @@
     const refresh = root.querySelector('[data-refresh]');
     let selected = 7, requestId = 0;
     let dimension = 'source', current;
+    const view = {metric:'engaged', unit:'day', day:''};
+    function draw(focus) {
+      const chart = output.querySelector('#traffic-timeline');
+      for (const b of output.querySelectorAll('[data-metric]')) b.setAttribute('aria-pressed',String(b.dataset.metric===view.metric));
+      chart.innerHTML = timeline(current,view);
+      if (focus) chart.querySelector(focus)?.focus({preventScroll:true});
+    }
+    function inspect(button) {
+      const previous = output.querySelector('[data-point].is-current');
+      previous?.classList.remove('is-current');
+      button.classList.add('is-current');
+      output.querySelector('[data-readout]').textContent = button.dataset.label;
+    }
     async function load(days) {
       const serial = ++requestId;
-      if (days !== selected) output.replaceChildren();
+      if (days !== selected) {
+        output.replaceChildren();
+        current = null;
+        view.unit = days===1 ? 'hour' : 'day';
+        view.day = '';
+      }
       selected = days;
       for (const button of root.querySelectorAll('[data-days]')) button.setAttribute('aria-pressed',String(Number(button.dataset.days) === days));
       refresh.disabled = true;
@@ -201,15 +355,19 @@
       try {
         const data = await window.ATLAS_CATALOG.request('/api/discovery/traffic?days='+days);
         if (serial !== requestId || !root.isConnected) return;
-        output.innerHTML = report(data, dimension);
+        if (!view.day || view.day < data.from || view.day > data.to || view.day===current?.to) view.day = data.to;
+        if (!data.hourly?.length) view.unit = 'day';
+        output.innerHTML = report(data, dimension, view);
         current = data;
         const start = data.startedAt.slice(0,10);
         const first = data.from <= start ? data.startedAt.slice(0,16).replace('T',' ') : data.from;
         const range = first.slice(0,10) === data.to ? first : first + ' – ' + data.to;
         status.textContent = range + (data.from <= start && data.to === start ? t(' 起',' onward') : '') + t(' · 北京时间',' · Beijing time');
+        status.append?.(Object.assign(document.createElement('span'),{textContent:t('点击指标查看时间线','Select a metric to view its timeline')}));
       } catch (error) {
         if (serial !== requestId) return;
         const locked = [401,403].includes(error.status);
+        if (locked) { current = null; output.replaceChildren(); }
         const unavailable = error.code === 'traffic_unavailable';
         status.textContent = (unavailable ? t('流量库暂时不可用，请检查存储空间和权限后刷新。','Traffic storage is unavailable. Check disk space and permissions, then refresh.') :
           locked ? t('请重新登录管理后台，再刷新流量。','Sign in to the admin panel again, then refresh.') :
@@ -220,11 +378,45 @@
         if (serial === requestId) { refresh.disabled = false; output.setAttribute('aria-busy','false'); }
       }
     }
+    for (const type of ['pointerover','focusin']) root.addEventListener(type, event => {
+      const bar = event.target.closest('[data-point]');
+      if (bar && current && !bar.disabled) inspect(bar);
+    });
+    root.addEventListener('change', event => {
+      if (current && event.target.matches('[data-chart-date]') && current.daily.some(r=>r.date===event.target.value)) {
+        view.day = event.target.value;
+        draw('[data-chart-date]');
+      }
+    });
+    root.addEventListener('keydown', event => {
+      const bar = event.target.closest('[data-point]');
+      if (!bar || !current || !['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return;
+      const available = [...output.querySelectorAll('[data-point]:not(:disabled)')];
+      const index = available.indexOf(bar);
+      const next = {ArrowLeft:index-1,ArrowRight:index+1,Home:0,End:available.length-1}[event.key];
+      event.preventDefault();
+      available[next]?.focus({preventScroll:true});
+    });
     root.addEventListener('click', event => {
       const button = event.target.closest('button');
       if (button === refresh) load(selected);
       else if (button?.dataset.days && Number(button.dataset.days) !== selected) load(Number(button.dataset.days));
-      else if (current && button?.dataset.dimension && dimension !== button.dataset.dimension) {
+      else if (current && metrics.has(button?.dataset.metric)) {
+        view.metric = button.dataset.metric;
+        if (view.unit==='hour' && !current.hourly.some(r=>r.date===view.day && Number.isSafeInteger(r[view.metric]))) view.day=current.to;
+        draw();
+        const chart = output.querySelector('#traffic-timeline');
+        if (chart.getBoundingClientRect().bottom > window.innerHeight) chart.scrollIntoView({block:'nearest'});
+      } else if (current && button?.dataset.drill) {
+        view.unit = 'hour';
+        view.day = button.dataset.drill;
+        draw('[data-chart-date]');
+      } else if (current && button?.dataset.point != null) {
+        inspect(button);
+      } else if (current && button?.dataset.unit) {
+        view.unit = button.dataset.unit;
+        draw('[data-unit="'+view.unit+'"]');
+      } else if (current && button?.dataset.dimension && dimension !== button.dataset.dimension) {
         dimension = button.dataset.dimension;
         for (const item of output.querySelectorAll('[data-dimension]')) item.setAttribute('aria-pressed',String(item === button));
         output.querySelector('[data-audience]').innerHTML = audienceTable(current,dimension);

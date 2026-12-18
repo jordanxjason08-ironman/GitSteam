@@ -10,21 +10,21 @@
   <meta name="description" content="在 GitSteam 看 GitHub 项目演示，读中文玩法，找到适合自己设备的安装包。" data-en-content="Explore GitHub projects on GitSteam. Watch demos, follow setup guides and find downloads for your device.">
   <title data-en="GitSteam · Discover creative GitHub projects">GitSteam · 发现有趣的 GitHub 创意项目</title>
   <link rel="icon" href="/icon.svg?v=20261214-theater1" type="image/svg+xml">
-  <link rel="stylesheet" href="/styles.css?v=20261214-theater1">
-  <link rel="stylesheet" href="/discovery.css?v=20261216-find2">
-  <link rel="stylesheet" href="/updates.css?v=20261217-audience">
-  <link rel="stylesheet" href="/account.css?v=20261216-find2">
-  <script src="/i18n.js?v=20261216-find2" defer></script>
+  <link rel="stylesheet" href="/styles.css?v=20261217-preview2">
+  <link rel="stylesheet" href="/discovery.css?v=20261217-return">
+  <link rel="stylesheet" href="/updates.css?v=20261217-return">
+  <link rel="stylesheet" href="/account.css?v=20261217-invite">
+  <script src="/i18n.js?v=20261217-contact1" defer></script>
   <script src="/projects.js?v=20261214-theater1" defer></script>
   <script src="/repository-snapshot.js?v=20261214-theater1" defer></script>
   <script src="/project-en.js?v=20261216-find2" defer></script>
   <script src="/search.js?v=20261216-find2" defer></script>
-  <script src="/catalog.js?v=20261216-find2" defer></script>
-  <script src="/traffic.js?v=20261217-audience" defer></script>
-  <script src="/updates.js?v=20261216-find2" defer></script>
-  <script src="/account.js?v=20261216-find2" defer></script>
-  <script src="/discovery.js?v=20261216-brand" defer></script>
-  <script src="/app.js?v=20261216-find2" defer></script>
+  <script src="/catalog.js?v=20261217-featured" defer></script>
+  <script src="/traffic.js?v=20261217-return" defer></script>
+  <script src="/updates.js?v=20261217-starwelcome" defer></script>
+  <script src="/account.js?v=20261217-invite" defer></script>
+  <script src="/discovery.js?v=20261217-return" defer></script>
+  <script src="/app.js?v=20261217-starwelcome" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#project-content" data-en="Skip to projects">跳到项目内容</a>
@@ -46,7 +46,7 @@
       <a class="main-nav-link" data-main-nav="all" href="#all"><span data-icon="folder"></span><span data-en="All projects">全部项目</span><span class="nav-count" data-catalog-count>16</span></a>
       <a class="main-nav-link" data-main-nav="history" href="#history"><span data-icon="history"></span><span data-en="Recently viewed">最近浏览</span></a>
       <a class="main-nav-link" data-main-nav="saved" href="#saved"><span data-icon="star"></span><span data-en="My Stars">我的 Star</span><span id="saved-count" class="nav-count">0</span></a>
-      <a class="main-nav-link" data-main-nav="updates" href="#updates"><span data-icon="settings"></span><span data-en="Manage">管理后台</span><span id="update-indicator"></span></a>
+      <a id="management-entry" hidden class="main-nav-link" data-main-nav="updates" href="#updates"><span data-icon="settings"></span><span data-en="Manage">管理后台</span><span id="update-indicator"></span></a>
     </nav>
     <details class="project-index" open><summary data-en="Find a project">快速查找项目</summary>
       <label class="search-field" for="project-search"><input id="project-search" type="search" placeholder="搜索项目名称或用途" data-en-placeholder="Search by name or use" aria-label="搜索项目索引" data-en-aria-label="Search project index" autocomplete="off"></label>
@@ -65,7 +65,7 @@
         <button id="account-entry" type="button" aria-haspopup="dialog"><span data-icon="person"></span><span id="account-label" data-en="Sign in">登录</span></button>
         <button id="register-entry" type="button" aria-haspopup="dialog" data-en="Sign up">注册</button>
       </div>
-      <button id="menu-toggle" class="icon-button" type="button" aria-label="打开项目菜单" data-en-aria-label="Open project menu" title="更多 · 最近浏览与管理后台" data-en-title="More · Recent projects and management" aria-controls="sidebar" aria-haspopup="dialog" aria-expanded="false"><span data-icon="more"></span></button>
+      <button id="menu-toggle" class="icon-button" type="button" aria-label="打开项目菜单" data-en-aria-label="Open project menu" title="更多 · 我的 Star 和最近浏览" data-en-title="More · My Stars and recently viewed" aria-controls="sidebar" aria-haspopup="dialog" aria-expanded="false"><span data-icon="more"></span></button>
     </header>
     <div id="project-content" tabindex="-1"></div>
     <footer class="site-footer">
@@ -84,11 +84,19 @@
     <button id="account-close" class="icon-button" type="button" aria-label="关闭账号窗口" data-en-aria-label="Close account dialog"><span data-icon="close"></span></button>
     <h2 id="account-title" data-en="Sign in">登录</h2>
     <p id="account-note"></p>
+    <p id="star-benefit" hidden></p>
     <form id="account-form" method="post" action="/api/account/login" novalidate>
-      <div id="account-name-row">
-        <label for="account-name" data-en="Username">用户名</label>
-        <input id="account-name" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required placeholder="输入用户名" data-en-placeholder="Enter your username">
+      <div id="account-name-row" hidden>
+        <label for="account-name" id="account-name-label" data-en="Display name">昵称</label>
+        <input id="account-name" name="username" autocomplete="nickname" autocapitalize="none" spellcheck="false" required>
         <small id="account-name-rule" hidden data-en="Use 3–24 letters, Chinese characters, numbers, underscores or hyphens.">3–24 个汉字、字母、数字、下划线或短横线</small>
+      </div>
+      <div id="account-contact-row">
+        <div class="account-contact-head">
+          <label for="account-contact" data-en="Phone or email">手机号或邮箱</label>
+          <button type="button" id="account-migrate" data-en="Used a username?">以前用用户名登录？</button>
+        </div>
+        <input id="account-contact" name="contact" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required aria-describedby="account-error" placeholder="手机号或邮箱，境外号码加区号" data-en-placeholder="Email or phone with country code">
       </div>
       <div>
         <label for="account-pass" id="account-pass-label" data-en="Password">密码</label>
@@ -107,15 +115,17 @@
       <small id="account-rule" hidden data-en="Use at least 8 characters. Symbols are optional.">至少 8 个字符，不要求特殊符号。</small>
       <div id="account-confirm-row" hidden>
         <label for="account-confirm" data-en="Confirm password">确认密码</label>
-        <input type="password" id="account-confirm" autocomplete="new-password" required placeholder="再输入一次密码" data-en-placeholder="Enter your password again">
+        <input type="password" id="account-confirm" autocomplete="new-password" required aria-describedby="account-error" placeholder="再输入一次密码" data-en-placeholder="Enter your password again">
       </div>
     </form>
     <p id="account-error" role="alert" hidden></p>
     <button type="submit" id="account-submit" form="account-form" data-en="Sign in">登录</button>
+    <p id="star-terms" hidden></p>
     <div id="github-options" hidden>
-      <button type="button" id="account-github"><span data-icon="github"></span><span id="github-label"></span></button>
-      <p id="github-note"></p>
-      <button type="button" id="github-unlink" hidden data-en="Disconnect">解除关联</button>
+      <p id="github-note" role="status"></p>
+      <button type="button" id="account-github" aria-describedby="github-note"><span data-icon="github"></span><span id="github-label"></span></button>
+      <button type="button" id="github-disconnect" aria-describedby="github-note" hidden data-en="Turn off GitHub Star sync">关闭 GitHub Star 同步</button>
+      <button type="button" id="github-unlink" hidden data-en="Unlink GitHub">解除关联</button>
     </div>
     <button type="button" id="account-guest" hidden data-en="Keep browsing">先逛逛</button>
     <button type="button" id="account-switch"></button>

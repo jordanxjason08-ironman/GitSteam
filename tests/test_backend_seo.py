@@ -39,6 +39,16 @@ class PublicDocumentTests(unittest.TestCase):
     def setUpClass(cls):
         cls.catalog = catalog_fixture()
 
+    def test_homepage_lists_published_features_first_in_both_languages(self):
+        keys = [project["id"] for project in self.catalog["projects"][-5:]]
+        data = dict(self.catalog, featuredIds=["unpublished", *keys, keys[0]])
+        for lang in ("zh", "en"):
+            page = html("/" + lang + "/", data)
+            links = re.findall(r'<li><a href="/' + lang + '/projects/([^"]+)"', page)
+            self.assertEqual(links[:5], keys)
+            self.assertEqual(len(links), len(self.catalog["projects"]))
+            self.assertNotIn("unpublished", links)
+
     def test_sitemap_round_trip_current_templates_and_public_links(self):
         mime, xml = seo.render("/sitemap.xml", TEMPLATE, self.catalog, origin=ORIGIN)
         self.assertEqual(mime, "application/xml")

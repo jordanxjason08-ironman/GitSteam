@@ -1,0 +1,271 @@
+{
+  "capturedOn": "2026-12-18",
+  "website": "https://gitsteam.51winwin.com/",
+  "captureMethod": "Computer Use screenshots at approximately 8 fps; timestamps retained during editing. No motion interpolation.",
+  "publicCatalogProjects": 47,
+  "localAdminSeedProjects": 16,
+  "productionDataIncluded": false,
+  "assets": [
+    {
+      "file": "admin-local.jpg",
+      "bytes": 77053,
+      "sha256": "dc37dd100e2c710962f0553c8c0937cd071b2d9d7a32cf134403eff7a4a902ad",
+      "width": 1440,
+      "height": 900,
+      "codec": "mjpeg"
+    },
+    {
+      "file": "candidates-local.jpg",
+      "bytes": 103670,
+      "sha256": "b19321d6747afbee17c8f24dca878021db197d1c1eadf7c8e2ce2e817a1fa6b5",
+      "width": 1440,
+      "height": 900,
+      "codec": "mjpeg"
+    },
+    {
+      "file": "charts-en.jpg",
+      "bytes": 98203,
+      "sha256": "ffa265a1bf5fc7338d896ea4ca0a3ec037eb880905eba17d3876a973af5f1f61",
+      "width": 1440,
+      "height": 900,
+      "codec": "mjpeg"
+    },
+    {
+      "file": "discover-poster.jpg",
+      "bytes": 167473,
+      "sha256": "27f291b531307d4a41f6687d3ce58cb3c884fe6e7991233e3997f6079357b6d6",
+      "width": 1600,
+      "height": 1000,
+      "codec": "mjpeg"
+    },
+    {
+      "file": "discover.mp4",
+      "bytes": 880151,
+      "sha256": "0049e4d1646f71694f759f224a0a2ce5ca564b4b893584bdf443f75c9afbd7f2",
+      "width": 1600,
+      "height": 1000,
+      "codec": "h264",
+      "durationSeconds": 22.291667,
+      "frameRate": "24/1",
+      "pixelFormat": "yuv420p",
+      "audio": false
+    },
+    {
+      "file": "discovery-settings-local.jpg",
+      "bytes": 112625,
+      "sha256": "bffd827d5dc01e14040b28a4413127eff32d6a287a47ee63ee096046ddc5b180",
+      "width": 1440,
+      "height": 900,
+      "codec": "mjpeg"
+    },
+    {
+      "file": "download-en.jpg",
+      "bytes": 69307,
+      "sha256": "ee3e27147d504d563781c37a5d091814146b6990a5866b5b04bcad9fe7302852",
+      "width": 1440,
+      "height": 900,
+      "codec": "mjpeg"
+    },
+    {
+      "file": "home-en.jpg",
+      "bytes": 117685,
+      "sha256": "b14512cc9d9b47c040965ec34710a2ac02ef0824b47b9f648142127f58d3d416",
+      "width": 1440,
+      "height": 900,
+      "codec": "mjpeg"
+    },
+    {
+      "file": "home-zh.jpg",
+      "bytes": 124569,
+      "sha256": "aead640e3b6e6df5ce58c80248a6f9f9833eac763de54362d95daa7d618aa792",
+      "width": 1440,
+      "height": 900,
+      "codec": "mjpeg"
+    },
+    {
+      "file": "latest-en.jpg",
+      "bytes": 160170,
+      "sha256": "1c17db55d49d0abd8d7d84aeda634772eccc8f673327cf96b855bef116d70ba8",
+      "width": 1440,
+      "height": 900,
+      "codec": "mjpeg"
+    },
+    {
+      "file": "media-en.jpg",
+      "bytes": 125437,
+      "sha256": "978762d4b9c3e2e5f5d004000b030fdab71aa24a2514a4f0f9f3c992b9cf4d03",
+      "width": 1440,
+      "height": 900,
+      "codec": "mjpeg"
+    },
+    {
+      "file": "mobile-charts-zh.jpg",
+      "bytes": 42229,
+      "sha256": "84720144707a66dc60b1b8662f86d3cb3e144290f1b8c0227e0f5efdaeb91e5b",
+      "width": 390,
+      "height": 844,
+      "codec": "mjpeg"
+    },
+    {
+      "file": "mobile-download-zh.jpg",
+      "bytes": 30173,
+      "sha256": "5fdf67a9a5e40d8361eb2954a487423131ecb0186d5f7ae12c50b7cbff239365",
+      "width": 390,
+      "height": 844,
+      "codec": "mjpeg"
+    },
+    {
+      "file": "mobile-guide-zh.jpg",
+      "bytes": 41121,
+      "sha256": "fafb864d258c1b448a4f710663134372e2780b43c97f8f0083db2f7240aba628",
+      "width": 390,
+      "height": 844,
+      "codec": "mjpeg"
+    },
+    {
+      "file": "mobile-home-zh.jpg",
+      "bytes": 49735,
+      "sha256": "34a6dcf2393d1d54e7af2d3875dae9e12b1a984ca4fd2a113dcde75ecad338f0",
+      "width": 390,
+      "height": 844,
+      "codec": "mjpeg"
+    },
+    {
+      "file": "mobile-poster.jpg",
+      "bytes": 108847,
+      "sha256": "22b56503bcd6d671431f128abf41d64d70253e26814f530f61f12f096946b83a",
+      "width": 720,
+      "height": 1280,
+      "codec": "mjpeg"
+    },
+    {
+      "file": "mobile-project-zh.jpg",
+      "bytes": 38815,
+      "sha256": "5f815c786531de8df28d0518f50318b87ba18f02aed81ba5cf7be9df37b41007",
+      "width": 390,
+      "height": 844,
+      "codec": "mjpeg"
+    },
+    {
+      "file": "mobile-topics-zh.jpg",
+      "bytes": 37245,
+      "sha256": "14ad71e46ebe6a913202129b6c33f81bbc1711af3101736a960855271dc51397",
+      "width": 390,
+      "height": 844,
+      "codec": "mjpeg"
+    },
+    {
+      "file": "mobile.mp4",
+      "bytes": 597023,
+      "sha256": "22bce89e419cf4eee0698342f733e090c9ca37eb027b1102eab62e5cb5a8ea40",
+      "width": 720,
+      "height": 1280,
+      "codec": "h264",
+      "durationSeconds": 26.5,
+      "frameRate": "24/1",
+      "pixelFormat": "yuv420p",
+      "audio": false
+    },
+    {
+      "file": "overview.gif",
+      "bytes": 562220,
+      "sha256": "ea3a8f84345edb96e4b0e83be0f382c683041ada6e9c6d91342b18c17c5aa254",
+      "width": 960,
+      "height": 600,
+      "codec": "gif",
+      "durationSeconds": 8.99
+    },
+    {
+      "file": "project-en.jpg",
+      "bytes": 101535,
+      "sha256": "4bd3ae03a2bd46048bb08a4c164330dea13f72f4081ddb4f680c0f5cd788f195",
+      "width": 1440,
+      "height": 900,
+      "codec": "mjpeg"
+    },
+    {
+      "file": "save-revisit-poster.jpg",
+      "bytes": 149452,
+      "sha256": "2533d65948cdac0bf8d4d539d6d048ee78c69ac19b520b20f6df3e63d3507de0",
+      "width": 1600,
+      "height": 1000,
+      "codec": "mjpeg"
+    },
+    {
+      "file": "save-revisit.mp4",
+      "bytes": 318820,
+      "sha256": "af4e02006191a1c607200bab7e1a65a693512308bf8b721df0c3413ec6245436",
+      "width": 1600,
+      "height": 1000,
+      "codec": "h264",
+      "durationSeconds": 13.0,
+      "frameRate": "24/1",
+      "pixelFormat": "yuv420p",
+      "audio": false
+    },
+    {
+      "file": "search-en.jpg",
+      "bytes": 63772,
+      "sha256": "bd21af2482cc8a9afe40f860f1483a21beb6a56458b3b387ba5745785219b5df",
+      "width": 1440,
+      "height": 900,
+      "codec": "mjpeg"
+    },
+    {
+      "file": "self-hosted-admin-poster.jpg",
+      "bytes": 120702,
+      "sha256": "eb376f62bd6b74191a11d5059a606d258cc309882cca099ddbf3dc0a8b8695be",
+      "width": 1600,
+      "height": 1000,
+      "codec": "mjpeg"
+    },
+    {
+      "file": "self-hosted-admin.mp4",
+      "bytes": 851822,
+      "sha256": "aed459f0b67950bffa060f4b6779f0f94524c7953c8abe8019188b2c2ad25321",
+      "width": 1600,
+      "height": 1000,
+      "codec": "h264",
+      "durationSeconds": 19.0,
+      "frameRate": "24/1",
+      "pixelFormat": "yuv420p",
+      "audio": false
+    },
+    {
+      "file": "stars-en.jpg",
+      "bytes": 50246,
+      "sha256": "60fbfe02fb6e1d666cf00f2aa7ea8ea4a127ead66129228079d32b6f1e6cd150",
+      "width": 1440,
+      "height": 900,
+      "codec": "mjpeg"
+    },
+    {
+      "file": "topics-en.jpg",
+      "bytes": 63348,
+      "sha256": "27f7f8b84180cd42eb5d140ce2b1b5ba9421f996505b8f9db3ddd49be70e0420",
+      "width": 1440,
+      "height": 900,
+      "codec": "mjpeg"
+    },
+    {
+      "file": "watch-download-poster.jpg",
+      "bytes": 98586,
+      "sha256": "8c0c580dad001b5ee972330ce0351cbbb669c484074d43c3a870aaa686eb4bbc",
+      "width": 1600,
+      "height": 1000,
+      "codec": "mjpeg"
+    },
+    {
+      "file": "watch-download.mp4",
+      "bytes": 1130427,
+      "sha256": "01b41b5338a7bf24ca668e3906c5aee4c4e5d59818097a383fb2fbab96e0a6bf",
+      "width": 1600,
+      "height": 1000,
+      "codec": "h264",
+      "durationSeconds": 29.5,
+      "frameRate": "24/1",
+      "pixelFormat": "yuv420p",
+      "audio": false
+    }
+  ]
+}

@@ -7,7 +7,7 @@
   if (en) window.ATLAS_PROJECT_EN?.(projects);
   const repositories = snapshot.repositories || {}, $ = q => document.querySelector(q);
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const safe = value => { try { const u = new URL(value); return ['http:','https:'].includes(u.protocol) ? u.href : ''; } catch { return ''; } };
+  const safe = value => { if(!value)return ''; try { const u = new URL(value); return ['http:','https:'].includes(u.protocol) ? u.href : ''; } catch { return ''; } };
   const paths = {
     discover:'<circle cx="12" cy="12" r="9.5"/><path d="M16.4 7.6 13.6 13.6 7.6 16.4 10.4 10.4Z"/>',
     bolt:'<path d="m11 2-10 12h9l-1 8 13-14h-9l1-6Z"/>',
@@ -68,8 +68,6 @@
   // Editorial choices reference live catalog identities. No copies of media or repository stats.
   const features = [
     {id:'gh-repo-1491146784', key:'candela', media:'7327cb1667a4', label:tr('角色动画',"Character animation"),
-      // Show the official still until the live catalog and video are ready.
-      preview:{name:'vibe-puppet',url:'https://raw.githubusercontent.com/flowith-ai/vibe-puppet/main/docs/media/candela.jpg'},
       copy:tr('用一张立绘做出变身动画。烛火逐盏亮起，金色羽翼在角色身后展开。',"Animate a single portrait. Candles flicker to life one by one as golden wings unfold behind the character.")},
     {id:'gh-repo-1477426819', key:'valley', media:'831b029d67c3', label:tr('三维动画',"3D animation"),
       copy:tr('四层纸片叠出一座山谷。镜头向前移动时，近处的树梢和远处的群山错落而过。',"Four paper layers form a valley. As you move forward, treetops glide past the distant mountains.")},
@@ -86,8 +84,7 @@
     ['geo-sleuth','222c2ae51425'], ['gh-repo-451809672','5a88d1e58e49'],
     ['gh-repo-1325479147','254bc614643b'], ['aora-bot','65390dd9972e']
   ]);
-  const firstRow=['gh-repo-1491146784','gh-repo-1477426819','gh-repo-1422602820','kurocat','joyai-echo'];
-  let chosenFeature;
+  let chosenFeature, reelOrder;
   const openingMedia = p => {
     // If the projector had to switch images, open the demo the visitor actually saw.
     const alternate=$('.cinema img[data-alternate]');
@@ -95,8 +92,8 @@
       const shown=p.media.find(m=>m.id===alternate.dataset.alternate);
       if(shown)return shown;
     }
-    const selection=features.find(f=>f.id===p.id);
-    return selection && p.media.find(m=>m.id===selection.media);
+    const selection=availableFeatures().find(f=>f.id===p.id) || features.find(f=>f.id===p.id);
+    return selection && p.media.find(m=>m.id===selection.media && !m.unavailable);
   };
   // Verified variants from the same author. Never rewrite arbitrary third-party hosts.
   function originals(m) {
@@ -112,25 +109,85 @@
     }
     return {image:safe(m?.fullUrl)};
   }
-  const coverURL=m=>m?.poster || (['image','gif'].includes(m?.kind)?m.url:'');
-  // A film and its grid card can use different official frames. Keep both in the retry order.
-  function covers(p,filmMedia) {
-    const preferred=coversById.get(p.id);
-    const film=p.media.find(m=>m.id===filmMedia), card=p.media.find(m=>m.id===preferred);
-    const variant=originals(film || card || p.media.find(m=>m.id===p.featuredId));
-    const urls=[variant.poster || variant.image || (!filmMedia && variant.card),coverURL(film),coverURL(card),
-      coverURL(p.media.find(m=>m.id===p.featuredId)),
-      ...p.media.filter(m=>m.kind==='image').map(coverURL), ...p.media.map(coverURL)];
-    return [...new Set(urls.filter(Boolean).map(safe).filter(Boolean))].slice(0,3);
+  const coverURL=m=>m?.unavailable?'':m?.poster || (['image','gif'].includes(m?.kind)?m.url:'');
+  function previews(m,small=false) {
+    if(!m || m.unavailable)return [];
+    const large=typeof m.preview==='string' && /^\/previews\/[a-f0-9]{64}\.webp$/.test(m.preview) && m.preview;
+    const thumb=typeof m.thumbnail==='string' && /^\/previews\/[a-f0-9]{64}-sm\.webp$/.test(m.thumbnail) && m.thumbnail;
+    return (small?[thumb,large]:[large,thumb]).filter(Boolean);
+  }
+  const limitedNetwork=()=>navigator.connection?.saveData || /^(slow-)?[23]g$/.test(navigator.connection?.effectiveType);
+  const prefersStill=()=>limitedNetwork() || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  // Keep the scene identity with every retry. A film and its grid card can use different frames.
+  function covers(p,filmMedia,small=!filmMedia) {
+    const byId=id=>id && p.media.find(m=>m.id===id);
+    const live=window.ATLAS_CATALOG?.state.online;
+    const choices=new Set([byId(filmMedia),byId(coversById.get(p.id)),byId(p.featuredId),
+      ...(live?[]:p.media.filter(m=>m.kind==='image')),...p.media]);
+    const list=new Map();
+    let limit;
+    // An oversized cover can still have a lightweight alternative in the same project.
+    const order=small && !filmMedia && live ?
+      [...choices].sort((a,b)=>Number(!!previews(b).length)-Number(!!previews(a).length)) : choices;
+    for(const m of order){
+      const source=safe(coverURL(m));
+      if(!source)continue;
+      const local=previews(m,small), variant=originals(m);
+      if(!limit)limit=3+local.length;
+      // Only legacy offline catalogs still show uncached GIFs on cards.
+      const skipGIF=(!filmMedia && (local.length || live)) || (local.length && prefersStill());
+      const urls=[...local,safe(variant.poster || variant.image || (!filmMedia && variant.card)),source];
+      for(const url of urls){
+        if(!url || list.has(url))continue;
+        if(skipGIF && ((m.kind==='gif' && url===source && !m.poster) || /\.gif(?:[?#]|$)/i.test(url)))continue;
+        list.set(url,m);
+      }
+      if(list.size>=limit)break;
+    }
+    return Array.from(list,([url,media])=>({url,media})).slice(0,limit);
   }
   let stopPreview;
+  // Keep the local frame visible while an official animation loads, including on failure.
+  function animatePoster(frame,poster,url) {
+    if(!url || prefersStill())return;
+    frame.dataset.preview='1';
+    const image=document.createElement('img');
+    image.alt=poster.alt;
+    image.decoding='async';
+    image.fetchPriority='low';
+    image.onload=async()=>{
+      try{await image.decode?.();}catch{return;}
+      if(!poster.isConnected)return;
+      image.className=poster.className;
+      Object.assign(image.dataset,poster.dataset);
+      poster.replaceWith(image);
+    };
+    const observer=new IntersectionObserver(([entry])=>{
+      if(!entry.isIntersecting || !poster.isConnected)return;
+      observer.disconnect();
+      image.src=url;
+    });
+    observer.observe(frame);
+    stopPreview=()=>{
+      observer.disconnect();
+      image.onload=null;
+      image.removeAttribute('src');
+      stopPreview=null;
+    };
+  }
   function previewFilm() {
-    const img=$('.cinema img[data-film-media]');
-    if(!img || img.dataset.alternate || img.dataset.preview)return;
-    const m=find(img.dataset.cover)?.media.find(item=>item.id===img.dataset.filmMedia);
-    const videoURL=originals(m).video || (m?.url==='https://kurocat.org/media/fishing-v519-18s.mp4' && m.url);
-    if(!videoURL || !('IntersectionObserver' in window))return;
-    img.dataset.preview='1';
+    const frame=$('.cinema .project-art[data-film-media]');
+    if(!frame || frame.dataset.preview || frame.querySelector('[data-alternate]') || !('IntersectionObserver' in window))return;
+    const m=find(frame.dataset.art)?.media.find(item=>item.id===frame.dataset.filmMedia);
+    // Only the two verified short clips autoplay. Other official videos can be long.
+    const clip=originals(m).video || (m?.url==='https://kurocat.org/media/fishing-v519-18s.mp4' && m.url);
+    const videoURL=clip || (m?.type==='video' && safe(m.url));
+    if(!videoURL){
+      const poster=frame.querySelector('img[data-ready=true][src^="/previews/"]');
+      if(poster && m?.kind==='gif')animatePoster(frame,poster,safe(m.url));
+      return;
+    }
+    frame.dataset.preview='1';
     const video=document.createElement('video'), toggle=document.createElement('button');
     video.muted=true;
     video.loop=true;
@@ -142,9 +199,8 @@
     const strip=$('.reel-strip');
     if(!strip)return;
     strip.append(toggle);
-    img.after(video);
-    let active=false, paused=matchMedia('(prefers-reduced-motion: reduce)').matches ||
-      navigator.connection?.saveData || /^(slow-)?[23]g$/.test(navigator.connection?.effectiveType);
+    frame.append(video);
+    let active=false, paused=!clip || prefersStill();
     function update() {
       const play=paused || video.paused;
       toggle.setAttribute('aria-label',play?tr('播放大屏预览',"Play preview"):tr('暂停大屏预览',"Pause preview"));
@@ -161,7 +217,7 @@
     video.onplaying=()=>{video.classList.add('playing');update();};
     toggle.onclick=()=>{paused=!video.paused;sync();};
     const observer=new IntersectionObserver(([entry])=>{active=entry.isIntersecting;sync();});
-    observer.observe(img);
+    observer.observe(frame);
     document.addEventListener('visibilitychange',sync);
     stopPreview=()=>{
       observer.disconnect();
@@ -177,15 +233,37 @@
     video.onerror=stopPreview;
     update();
   }
-  function art(p, eager=false, filmMedia='') {
-    const list = covers(p,filmMedia);
-    return '<span class="project-art" data-art="'+esc(p.id)+'"><span class="art-fallback" aria-hidden="true">'+icon('spark')+'<span>'+esc(p.name)+'</span></span>'+(list.length?'<img src="'+esc(safe(list[0]))+'" alt="'+esc(p.name)+tr(' 官方展示',' official demo')+'" loading="'+(eager?'eager':'lazy')+'" decoding="async" data-cover="'+esc(p.id)+'"'+(filmMedia?' data-film-media="'+esc(filmMedia)+'" fetchpriority="high"':'')+'>':'')+'</span>';
+  function art(p, eager=false, filmMedia=null) {
+    const url=covers(p,filmMedia)[0]?.url;
+    const priority=filmMedia?' fetchpriority="high"':!eager && url?.startsWith('/previews/')?' fetchpriority="low"':'';
+    const marker=filmMedia?' data-film-media="'+esc(filmMedia)+'"':'';
+    const fallback=filmMedia===null?p.name:tr('暂无可用封面','No preview available');
+    return `<span class="project-art" data-art="${esc(p.id)}"${marker}><span class="art-fallback" aria-hidden="true">${icon('spark')}<span>${esc(fallback)}</span></span>`+
+      (url?`<img src="${esc(url)}" alt="${esc(p.name)+tr(' 官方展示',' official demo')}" loading="${eager?'eager':'lazy'}" decoding="async" data-cover="${esc(p.id)}"${priority}>`:'')+'</span>';
+  }
+  // Warm only local thumbnails on the existing elements. Never create a second request per card.
+  async function warmThumbnails(pending) {
+    // Network estimates also include slow responses from remote authors.
+    // Keep small local stills independent of the original animation policy.
+    while(pending.length && !navigator.connection?.saveData){
+      // Yield to the first paint, then let network/decode speed pace each group.
+      await new Promise(resolve=>setTimeout(resolve,16));
+      if(!pending[0].isConnected)return;
+      await Promise.allSettled(pending.splice(0,8).map(img=>{
+        if(img.complete || !img.isConnected || !img.getAttribute('src')?.startsWith('/previews/'))return;
+        img.loading='eager';
+        return img.decode?.();
+      }));
+    }
   }
   function bindCovers(root=document) {
+    const pending=[];
     root.querySelectorAll('img[data-cover]').forEach(img=>{
       if(img.dataset.bound)return; img.dataset.bound='1';
       const project=find(img.dataset.cover);
-      const list=project?covers(project,img.dataset.filmMedia):[];
+      const filmMedia=img.parentElement.dataset.filmMedia;
+      const list=project?covers(project,filmMedia):[];
+      if(img.loading==='lazy' && list.length && list[0].url===list[0].media.thumbnail)pending.push(img);
       let attempt=0;
       const ready=()=>{
         // Keep panoramic wordmarks and very tall screens inside their frame.
@@ -194,19 +272,31 @@
         img.dataset.ready='true';
         const feature=attempt>0 && img.closest('.feature');
         if(feature){
-          const alternate=project.media.find(m=>safe(coverURL(m))===list[attempt]);
-          if(alternate && alternate.id!==img.dataset.filmMedia){
+          const alternate=list[attempt]?.media;
+          if(alternate && alternate.id!==filmMedia){
             img.dataset.alternate=alternate.id;
             feature.querySelector('.film p').textContent=project.subtitle;
           }
         }
-        if(img.isConnected && img.dataset.filmMedia)previewFilm();
+        if(img.isConnected && filmMedia)previewFilm();
       };
-      const retry=()=>{delete img.dataset.ready;attempt++;if(attempt<list.length)img.src=safe(list[attempt]);else img.hidden=true;};
-      img.addEventListener('load',ready);
+      const retry=()=>{
+        delete img.dataset.ready;
+        if(++attempt<list.length){
+          if(!filmMedia)img.loading='lazy';
+          img.src=list[attempt].url;
+        }
+        else {
+          img.hidden=true;
+          if(img.isConnected && filmMedia)previewFilm();
+        }
+      };
+      if(img.complete && img.naturalWidth){ready();return;}
+      img.addEventListener('load',ready,{once:true});
       img.addEventListener('error',retry);
-      if(img.complete){if(img.naturalWidth)ready();else retry();}
     });
+    void warmThumbnails(pending);
+    if(!$('.cinema img'))previewFilm();
   }
   function starLabel(p, liked) {
     if(liked)return tr('取消本站 Star · ',"Unstar on GitSteam · ")+p.name;
@@ -242,7 +332,7 @@
         <a href="${esc(safe(p.repo))}" target="_blank" rel="noopener noreferrer" aria-label="${tr(`在 GitHub 查看 ${esc(p.name)}`,`View ${esc(p.name)} on GitHub`)}">GitHub${icon('external')}</a>
       </div>${syncOption(p)}</article>`;
   }
-  const cards = (list,eager=false)=>list.map((p,i)=>card(p,eager&&i<6)).join('');
+  const cards = (list,eager=false)=>list.map((p,i)=>card(p,eager&&i<5)).join('');
   const grid = (list,eager=false)=>'<div class="recommend-grid">'+cards(list,eager)+'</div>';
   const heading = (title,description='',tail='')=>'<div class="section-heading"><div><h2>'+esc(title)+'</h2>'+(description?'<p>'+esc(description)+'</p>':'')+'</div>'+tail+'</div>';
   const pageTitle = (title,description,action='')=>'<div class="discovery-title"><div><h1>'+esc(title)+'</h1><p>'+esc(description)+'</p></div>'+action+'</div>';
@@ -298,16 +388,42 @@
     $('#announcer').textContent=button.textContent+tr('，共 ', ', ')+count(list.childElementCount);
   }
   const pad=n=>String(n).padStart(2,'0');
-  const availableFeatures=()=>features.filter(f=>{
-    const p=find(f.id);
-    return p?.media.some(m=>m.id===f.media);
-  });
+  function featureFor(p) {
+    // Editorial copy describes a particular scene. Never reuse it for a different image.
+    if(p.id==='gh-repo-1498647252' && p.media.some(m=>m.id==='ac500d3a8658' && !m.unavailable)){
+      return {id:p.id,key:'gitsteam',media:'ac500d3a8658',label:tr('项目发现','Project discovery'),
+        copy:tr('先看演示，再读上手指南。把想试的 GitHub 项目收藏起来，随时回来继续探索。',
+          'Watch demos, read guides and star the GitHub projects you want to try next.')};
+    }
+    const pick=features.find(f=>f.id===p.id);
+    if(pick && p.media.some(m=>m.id===pick.media && !m.unavailable))return pick;
+    const preferred=p.media.find(m=>m.id===(pick?.media || coversById.get(p.id)));
+    const media=safe(coverURL(preferred))?preferred:p.media.find(m=>m.id===p.featuredId && safe(coverURL(m))) ||
+      p.media.find(m=>safe(coverURL(m))) ||
+      p.media.find(m=>!m.unavailable && m.type==='video' && safe(m.url));
+    return {id:p.id,key:'project-'+p.id,media:media?.id || '',label:p.tags[0] || 'GitHub',copy:p.subtitle};
+  }
+  function featuredPoster(p) {
+    const url=covers(p,featureFor(p).media,true)[0]?.url || '';
+    return url.startsWith('/previews/') && safe(window.location?.origin) ? new URL(url,window.location.origin).href : url;
+  }
+  function availableFeatures() {
+    const ids=window.ATLAS_CATALOG?.state.featuredIds;
+    if(Array.isArray(ids)){
+      const live=[...new Set(ids)].map(find).filter(Boolean).slice(0,5);
+      if(live.length)return live.map(featureFor);
+    }
+    // Static sites, offline seeds, and older catalogs only have the original picks.
+    return features.filter(f=>find(f.id)?.media.some(m=>m.id===f.media && !m.unavailable));
+  }
   function featureView(reels, selected) {
     const p=find(selected.id);
-    const name=esc(p?.name??selected.preview.name);
+    const name=esc(p.name);
     const href=projectLink(selected.id);
-    const cover=p?art(p,true,selected.media):`<span class="project-art"><img fetchpriority="high" src="${esc(selected.preview.url)}" data-cover="${esc(selected.id)}" alt=""></span>`;
-    const stats=p?`<span>${p.media.length}${tr(' 项演示',p.media.length===1?' demo':' demos')}</span><i></i>${starCount(p)}`:'<span>'+tr('正在读取项目','Loading project…')+'</span>';
+    const hasMedia=p.media.some(m=>!m.unavailable);
+    const stats=hasMedia?`<span>${p.media.length}${tr(' 项演示',p.media.length===1?' demo':' demos')}</span><i></i>`:'';
+    const action=hasMedia?tr('观看演示','Watch demo'):tr('查看项目','View project');
+    const label=hasMedia?tr(`打开 ${name} 的演示`,`Open the ${name} demo`):tr(`查看 ${name}`,`View ${name}`);
     const current=reels.indexOf(selected);
     const controls=reels.length>1?`
       <div class="reel-strip" role="group" aria-label="${tr('选择推荐项目',"Choose a featured project")}">
@@ -317,18 +433,18 @@
         <button type="button" data-step="-1" aria-label="${tr('上一个推荐',"Previous featured project")}">${icon('chevron')}</button>
         <span>${pad(current+1)} <i>/</i> <em>${pad(reels.length)}</em></span>
         <button type="button" data-step="1" aria-label="${tr('下一个推荐',"Next featured project")}">${icon('chevron')}</button>
-      </div>`:'';
-    return `<a class="cinema" tabindex="-1" href="${href}" aria-label="${tr(`打开 ${name} 的演示`,`Open the ${name} demo`)}">${cover}</a>
+      </div>`:'<div class="reel-strip"></div>';
+    return `<a class="cinema" tabindex="-1" href="${href}" aria-label="${label}">${art(p,true,selected.media)}</a>
       <div class="film">
-        <h1>${name}</h1>
-        <div class="film-meta"><span>${esc(selected.label)}</span><i></i>${stats}</div>
+        <h1${p.name.length>12?' class="long-name" title="'+name+'"':''}>${name}</h1>
+        <div class="film-meta"><span>${esc(selected.label)}</span><i></i>${stats}${starCount(p)}</div>
         <p>${esc(selected.copy)}</p>
-        <div class="film-actions"><a href="${href}" class="hero-button">${icon('play')}${tr('观看演示',"Watch demo")}</a>${p?saveButton(p,'film-save'):''}</div>
+        <div class="film-actions"><a href="${href}" class="hero-button">${icon(hasMedia?'play':'chevron')}${action}</a>${saveButton(p,'film-save')}</div>
       </div>${controls}`;
   }
-  function moreDemos(selected) {
-    const list=[...firstRow.map(find).filter(Boolean),...curated().filter(p=>!firstRow.includes(p.id))];
-    return list.filter(p=>p.id!==selected?.id);
+  function moreDemos(reels,selected) {
+    const ids=reels.map(f=>f.id);
+    return [...ids.filter(id=>id!==selected?.id).map(find), ...curated().filter(p=>!ids.includes(p.id))];
   }
   function changeReel(button) {
     const reels=availableFeatures();
@@ -344,7 +460,7 @@
     feature.dataset.feature=selected.key;
     feature.innerHTML=featureView(reels,selected);
     const list=$('.more-demos .recommend-grid');
-    list.innerHTML=cards(moreDemos(selected),true);
+    list.innerHTML=cards(moreDemos(reels,selected),true);
     bindCovers(feature);
     bindCovers(list);
     feature.querySelector(step?`[data-step="${step}"]`:`[data-reel="${next}"]`).focus({preventScroll:true});
@@ -353,12 +469,17 @@
   }
   function home() {
     const state=window.ATLAS_CATALOG?.state;
-    const waiting=state && !state.ready && state.catalogVersion==null && !find(features[0].id);
-    const reels=waiting?[features[0]]:availableFeatures();
+    if(state && !state.ready && state.catalogVersion==null && !state.featuredIds?.length){
+      return `<section class="feature" aria-busy="true"><p role="status">${tr('正在读取推荐项目…','Loading featured projects…')}</p></section>`;
+    }
+    const reels=availableFeatures();
+    const order=JSON.stringify(reels.map(f=>f.id));
+    if(reelOrder!==order)chosenFeature=undefined;
+    reelOrder=order;
     const selected=reels.find(f=>f.id===chosenFeature)||reels[0];
-    const feature=selected?`<section class="feature" aria-label="${tr('精选演示',"Featured demos")}" ${waiting?'aria-busy="true" ':''}data-feature="${selected.key}">${featureView(reels,selected)}</section>`:pageTitle(tr('发现灵感',"Discover"),tr('看看这些项目能做什么。',"See what these projects can do."));
+    const feature=selected?`<section class="feature" aria-label="${tr('精选演示',"Featured demos")}" data-feature="${esc(selected.key)}">${featureView(reels,selected)}</section>`:pageTitle(tr('发现灵感',"Discover"),tr('看看这些项目能做什么。',"See what these projects can do."));
     const link=`<a class="section-link" href="#all">${tr('全部项目',"All projects")}${icon('chevron')}</a>`;
-    return feature+`<section class="more-demos">${heading(tr('更多演示',"More demos"),'',link)}${waiting?'':grid(moreDemos(selected),true)}</section>`;
+    return feature+`<section class="more-demos">${heading(tr('更多演示',"More demos"),'',link)}${grid(moreDemos(reels,selected),true)}</section>`;
   }
   function library() {
     const filters=categoryButton('all',tr('全部推荐',"All"))+topics.map(t=>categoryButton(t.id,t.name)).join('');
@@ -394,13 +515,17 @@
       const list=curated().filter(p=>saved.has(p.id));
       const gh=account?.github;
       const copy=gh?.connected?tr('新点的 Star 会同步到 GitHub @',"New Stars sync to GitHub @")+gh.login+tr('。取消只影响本站，已有项目可单独同步。',". Removing a Star only affects GitSteam. You can sync older Stars individually."):
-        account?.user?(gh?tr('Star 已保存到本站。重新授权后可同步到 GitHub。',"Your Stars are saved on GitSteam. Reconnect GitHub to sync them."):tr('Star 已保存在本站账号中。',"Your Stars are saved to your GitSteam account.")) :
+        gh?.syncAvailable?tr('Star 已保存到本站。开启 GitHub 同步后，可以逐个同步已有项目。',"Your Stars are saved on GitSteam. Once sync is on, you can send older Stars to GitHub one at a time."):
+        gh?tr('本站暂未配置 GitHub 同步，Star 只保存在本站账号中。',"GitHub sync is unavailable on this site. Your Stars stay on GitSteam."):
+        account?.user?tr('Star 已保存在本站账号中。',"Your Stars are saved to your GitSteam account."):
         account?.offline?tr('账号服务暂时无法连接，当前显示本机 Star。',"We can’t reach the account service. Showing Stars saved in this browser."):tr('游客的 Star 只保存在当前浏览器。登录后可查看账号里的 Star。',"Guest Stars stay in this browser. Sign in to see your account’s Stars.");
-      const prompt=account?.githubEnabled&&!gh?.connected?'<button class="button" type="button" data-star-account>'+
-        (gh?tr('重新授权 GitHub',"Reconnect GitHub"):account.user?tr('关联 GitHub',"Connect GitHub"):tr('登录或注册',"Sign in or sign up"))+'</button>':'';
+      const prompt=account?.githubEnabled&&!gh?.connected&&(!gh||gh.syncAvailable)?'<button class="button" type="button" data-star-account>'+
+        (gh?tr('设置 GitHub 同步',"Set up GitHub sync"):account.user?tr('关联 GitHub',"Link GitHub"):tr('登录或注册',"Sign in or sign up"))+'</button>':'';
       const legacy=window.location?.hostname==='gitsteam.51winwin.com' && account?.ready && !account.user
         ? '<a class="button" href="https://gitanidea.51winwin.com/local-stars">'+tr('查看旧网址的本机 Star',"View local Stars on the old site")+'</a>' : '';
-      node.innerHTML=pageTitle(tr('我的 Star',"My Stars"),copy,prompt||legacy)+(list.length?grid(list,true):empty(tr('还没有 Star 的项目',"No starred projects yet"),tr('点击项目封面右上角的星标，把想继续研究的点子留在这里。',"Select the star on a project cover to save it here.")));
+      const githubLink=gh?'<a class="button" href="https://github.com/stars" target="_blank" rel="noopener noreferrer">'+
+        tr('在 GitHub 查看以前的 Star','View older Stars on GitHub')+icon('external')+'</a>':'';
+      node.innerHTML=pageTitle(tr('我的 Star',"My Stars"),copy,(prompt||legacy)+githubLink)+(list.length?grid(list,true):empty(tr('还没有 Star 的项目',"No starred projects yet"),tr('点击项目封面右上角的星标，把想继续研究的点子留在这里。',"Select the star on a project cover to save it here.")));
     }
     else if(route==='history'){
       const list=window.ATLAS_VIEWS().map(find).filter(Boolean);
@@ -462,7 +587,7 @@
   async function toggleSaved(button, localOnly=false) {
     const retry=button.dataset.sync, id=retry||button.dataset.save, desired=!!retry||!saved.has(id);
     if(account?.pending)return;
-    if(retry&&!account?.github?.connected){notify(tr('请先在账号中重新授权 GitHub。',"Reconnect GitHub in your account first."));return;}
+    if(retry&&!account?.github?.connected){notify(tr('请先在账号中开启 GitHub Star 同步。',"Enable GitHub Star sync in your account first."));return;}
     if(localOnly && (account?.user || account?.offline || !desired))return;
     if(!desired && account?.offline){
       button.disabled=true;
@@ -498,15 +623,18 @@
       button.addEventListener('animationend',clear);
       button.addEventListener('animationcancel',clear);
     }
+    notify(desired ? starFeedback(result) :
+      account?.github?tr('已取消本站 Star，GitHub 上的星不变。',"Removed from GitSteam. Your GitHub star is unchanged."):tr('已取消 Star',"Star removed"));
+  }
+  function starFeedback(result) {
     const feedback={
       synced:tr('已 Star · 已同步到 GitHub @',"Starred and synced to GitHub @")+(account?.github?.login||''),
-      expired:tr('已存到本站。请在账号中重新授权 GitHub，再到「我的 Star」同步。',"Saved on GitSteam. Reconnect GitHub and sync from My Stars."),
-      blocked:tr('已存到本站。GitHub 未接受点星，请检查授权后到「我的 Star」重试。',"Saved on GitSteam. GitHub declined the Star. Check access and retry from My Stars."),
+      retry:tr('本次只存到本站。GitHub 授权暂未续期，请稍后到「我的 Star」单独同步此项目。',"Saved only on GitSteam. GitHub access couldn’t be renewed. Retry this project from My Stars later."),
+      expired:tr('已存到本站。请在账号中重新开启 GitHub Star 同步，再到「我的 Star」同步此项目。',"Saved on GitSteam. Enable GitHub Star sync again in your account, then sync this project from My Stars."),
+      blocked:tr('已存到本站。GitHub 拒绝了同步，请打开项目的 GitHub 链接，在原仓库点 Star。',"Saved on GitSteam. GitHub declined the sync. Open the project’s GitHub link to star it there."),
       unknown:tr('已存到本站。暂时无法确认 GitHub 结果，请核对原仓库后再试。',"Saved on GitSteam. Sync is unconfirmed. Check the GitHub repository before retrying.")
     };
-    notify(feedback[result?.sync] || (desired ? account?.github?tr('已存到本站，重新授权后可同步到 GitHub。',"Saved on GitSteam. Reconnect GitHub to sync."):
-      account?.user?tr('已 Star · 已存到本站账号',"Starred on your GitSteam account"):tr('已 Star · 已存到当前浏览器',"Starred in this browser") :
-      account?.github?tr('已取消本站 Star，GitHub 上的星不变。',"Removed from GitSteam. Your GitHub star is unchanged."):tr('已取消 Star',"Star removed")));
+    return feedback[result?.sync] || (account?.user?tr('已 Star · 已存到本站账号',"Starred on your GitSteam account"):tr('已 Star · 已存到当前浏览器',"Starred in this browser"));
   }
   function init() {
     window.addEventListener('hashchange',()=>{
@@ -553,5 +681,5 @@
       if(event.key==='Escape'&&!event.isComposing){event.preventDefault();clearSearch();}
     });
   }
-  window.ATLAS_DISCOVERY={init,render,onProject,notify,selectFilter,openingMedia,originals,stopFilm:()=>stopPreview?.()};
+  window.ATLAS_DISCOVERY={init,render,onProject,notify,starFeedback,selectFilter,openingMedia,originals,previews,featuredPoster,stopFilm:()=>stopPreview?.()};
 })();
