@@ -2,19 +2,51 @@
 
 [中文 README](../../README.md) · [English README](../../README.en.md) · [Live site](https://gitsteam.51winwin.com/)
 
-真实网站界面录制，保留深色与琥珀色视觉；无配音或背景音乐。点击封面打开 MP4，或下载后观看。
+真实网站界面录制，保留深色与琥珀色视觉；无配音或背景音乐。各段视频可直接播放，MP4 与封面也保留下载入口。
 
-Real interface captures with short English captions. No narration or music. Open a poster to view the MP4, or download the file.
+Real interface captures with short English captions. No narration or music. Play a video below, or use its MP4 and poster links.
 
 ## Videos / 视频
 
-| Preview | What it shows |
-| --- | --- |
-| [![Discover GitSteam](discover-poster.jpg)](discover.mp4) | **[Discover / 发现项目 · 22s](discover.mp4)** — homepage features, newest projects, charts, topics and related projects. |
-| [![Search, watch and download](watch-download-poster.jpg)](watch-download.mp4) | **[Watch & download / 看演示与下载 · 30s](watch-download.mp4)** — similar-spelling search, project guide, actual KuroCat playback, media filters, macOS and Windows release options. |
-| [![Save and revisit](save-revisit-poster.jpg)](save-revisit.mp4) | **[Save & revisit / 收藏与回看 · 13s](save-revisit.mp4)** — save a guest Star in this browser, open My Stars, then revisit browsing history. This does not star a repository on GitHub. |
-| [<img src="mobile-poster.jpg" width="220" alt="GitSteam mobile walkthrough">](mobile.mp4) | **[Mobile / 手机浏览 · 27s](mobile.mp4)** — Chinese UI at 390 × 844 CSS px, bottom navigation, charts, topics, project details, guide and downloads. Browser viewport emulation, not a physical-device recording. |
-| [![Local administration controls](self-hosted-admin-poster.jpg)](self-hosted-admin.mp4) | **[Self-hosted admin / 自托管后台 · 19s](self-hosted-admin.mp4)** — a fresh local instance: empty analytics, save discovery settings, pin a homepage project, inspect an empty review queue. No production accounts or analytics. |
+### Discover / 发现项目 · 22s
+
+Featured demos, latest projects, charts, topics and related projects.
+
+https://github.com/user-attachments/assets/079c51dc-f3db-4dca-b870-d001d2513808
+
+[MP4 download](discover.mp4) · [Poster](discover-poster.jpg)
+
+### Watch & download / 看演示与下载 · 30s
+
+Similar-spelling search, project guide, actual KuroCat playback, media filters, macOS and Windows release options.
+
+https://github.com/user-attachments/assets/c5698c1d-3443-4ebe-b436-f0c2a2a74aaa
+
+[MP4 download](watch-download.mp4) · [Poster](watch-download-poster.jpg)
+
+### Save & revisit / 收藏与回看 · 13s
+
+A guest Star, My Stars and recent views. The Star stays in the capture browser; no repository is starred on GitHub.
+
+https://github.com/user-attachments/assets/9f8115e2-aead-4834-bc40-fa7eef8f6f66
+
+[MP4 download](save-revisit.mp4) · [Poster](save-revisit-poster.jpg)
+
+### Mobile / 手机浏览 · 27s
+
+Chinese UI at 390 × 844 CSS px. Bottom navigation, charts, topics, project details, guide and downloads. Viewport emulation, not a physical-device recording.
+
+https://github.com/user-attachments/assets/eebcd61b-ef67-4a23-b6cf-59e5e1bd6967
+
+[MP4 download](mobile.mp4) · [Poster](mobile-poster.jpg)
+
+### Self-hosted admin / 自托管后台 · 19s
+
+A fresh local instance: empty analytics, saved discovery settings, homepage picks and an empty review queue. No production accounts or analytics.
+
+https://github.com/user-attachments/assets/00db0074-8233-48b4-adf2-3ce8de12fecc
+
+[MP4 download](self-hosted-admin.mp4) · [Poster](self-hosted-admin-poster.jpg)
 
 All MP4s use H.264, 24 fps and `yuv420p`, with fast-start metadata. Browser frames were captured at approximately 8 fps and repeated for delivery; no generated motion or fabricated interface states. Desktop exports are 1600 × 1000; the mobile export is 720 × 1280. Exact durations, dimensions, byte sizes and SHA-256 hashes are in [manifest.json](manifest.json).
 
@@ -88,3 +120,5 @@ python3 scripts/render-demos.py \
 ```
 
 Raw captures, temporary servers, local databases and private work logs are not published. After a refresh, inspect the exported frames, decode every MP4, update the capture notes and manifest, and check the rendered README links and images.
+
+For GitHub's inline players, upload each MP4 through a Markdown editor and keep its stable `github.com/user-attachments/assets/…` URL in the README and manifest. Put each player URL in its own paragraph. Keep the repository MP4 as a downloadable fallback. Never save the temporary signed CDN URL used internally by a player.

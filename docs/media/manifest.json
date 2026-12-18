@@ -48,7 +48,8 @@
       "durationSeconds": 22.291667,
       "frameRate": "24/1",
       "pixelFormat": "yuv420p",
-      "audio": false
+      "audio": false,
+      "githubAttachmentUrl": "https://github.com/user-attachments/assets/079c51dc-f3db-4dca-b870-d001d2513808"
     },
     {
       "file": "discovery-settings-local.jpg",
@@ -164,7 +165,8 @@
       "durationSeconds": 26.5,
       "frameRate": "24/1",
       "pixelFormat": "yuv420p",
-      "audio": false
+      "audio": false,
+      "githubAttachmentUrl": "https://github.com/user-attachments/assets/eebcd61b-ef67-4a23-b6cf-59e5e1bd6967"
     },
     {
       "file": "overview.gif",
@@ -201,7 +203,8 @@
       "durationSeconds": 13.0,
       "frameRate": "24/1",
       "pixelFormat": "yuv420p",
-      "audio": false
+      "audio": false,
+      "githubAttachmentUrl": "https://github.com/user-attachments/assets/9f8115e2-aead-4834-bc40-fa7eef8f6f66"
     },
     {
       "file": "search-en.jpg",
@@ -229,7 +232,8 @@
       "durationSeconds": 19.0,
       "frameRate": "24/1",
       "pixelFormat": "yuv420p",
-      "audio": false
+      "audio": false,
+      "githubAttachmentUrl": "https://github.com/user-attachments/assets/00db0074-8233-48b4-adf2-3ce8de12fecc"
     },
     {
       "file": "stars-en.jpg",
@@ -265,7 +269,8 @@
       "durationSeconds": 29.5,
       "frameRate": "24/1",
       "pixelFormat": "yuv420p",
-      "audio": false
+      "audio": false,
+      "githubAttachmentUrl": "https://github.com/user-attachments/assets/c5698c1d-3443-4ebe-b436-f0c2a2a74aaa"
     }
   ]
 }

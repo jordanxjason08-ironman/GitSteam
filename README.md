@@ -18,13 +18,15 @@ GitSteam 是一个中英双语的 GitHub 创意项目发现网站。独立开发
 
 | 视频 | 内容 |
 | --- | --- |
-| [▶ 发现项目 · 22 秒](docs/media/discover.mp4) | 首页推荐、新作、榜单与创意专题 |
-| [▶ 看演示与下载 · 30 秒](docs/media/watch-download.mp4) | 模糊搜索、项目介绍、实际播放、媒体筛选与系统下载选项 |
-| [▶ 收藏与回看 · 13 秒](docs/media/save-revisit.mp4) | 游客本机 Star、愿望单与最近浏览 |
-| [▶ 手机浏览 · 27 秒](docs/media/mobile.mp4) | 中文界面、底部导航、项目介绍与下载 |
-| [▶ 自托管后台 · 19 秒](docs/media/self-hosted-admin.mp4) | 本地演示数据：采集设置、首页推荐与候选区 |
+| [▶ 发现项目 · 22 秒](https://github.com/user-attachments/assets/079c51dc-f3db-4dca-b870-d001d2513808) | 首页推荐、新作、榜单与创意专题 |
+| [▶ 看演示与下载 · 30 秒](https://github.com/user-attachments/assets/c5698c1d-3443-4ebe-b436-f0c2a2a74aaa) | 模糊搜索、项目介绍、实际播放、媒体筛选与系统下载选项 |
+| [▶ 收藏与回看 · 13 秒](https://github.com/user-attachments/assets/9f8115e2-aead-4834-bc40-fa7eef8f6f66) | 游客本机 Star、愿望单与最近浏览 |
+| [▶ 手机浏览 · 27 秒](https://github.com/user-attachments/assets/eebcd61b-ef67-4a23-b6cf-59e5e1bd6967) | 中文界面、底部导航、项目介绍与下载 |
+| [▶ 自托管后台 · 19 秒](https://github.com/user-attachments/assets/00db0074-8233-48b4-adf2-3ce8de12fecc) | 本地演示数据：采集设置、首页推荐与候选区 |
 
-[全部视频、19 张截图与素材说明](docs/media/README.md)。点击视频链接打开 MP4；不便播放时可下载观看。画面录于 2026-12-18，项目目录和版本会随网站更新。
+[全部视频、19 张截图与素材说明](docs/media/README.md)。下面可直接播放完整操作，也可从演示目录下载 MP4。画面录于 2026-12-18，项目目录和版本会随网站更新。
+
+https://github.com/user-attachments/assets/c5698c1d-3443-4ebe-b436-f0c2a2a74aaa
 
 <details>
 <summary>查看桌面与手机截图</summary>
