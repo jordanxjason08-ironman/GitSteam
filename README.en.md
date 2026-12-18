@@ -16,11 +16,11 @@ Browse the featured demos or check the newest projects on the charts. Star anyth
 
 | Video | Walkthrough |
 | --- | --- |
-| [▶ Discover · 22s](https://github.com/user-attachments/assets/079c51dc-f3db-4dca-b870-d001d2513808) | Featured demos, latest projects, charts and topics |
-| [▶ Watch & download · 30s](https://github.com/user-attachments/assets/c5698c1d-3443-4ebe-b436-f0c2a2a74aaa) | Fuzzy search, practical guides, real playback, media filters and OS-specific downloads |
-| [▶ Save & revisit · 13s](https://github.com/user-attachments/assets/9f8115e2-aead-4834-bc40-fa7eef8f6f66) | Browser-only guest Stars, your wishlist and recent views |
-| [▶ Mobile · 27s](https://github.com/user-attachments/assets/eebcd61b-ef67-4a23-b6cf-59e5e1bd6967) | Chinese UI, bottom navigation, project guides and downloads |
-| [▶ Self-hosted admin · 19s](https://github.com/user-attachments/assets/00db0074-8233-48b4-adf2-3ce8de12fecc) | Fresh local data: discovery settings, homepage picks and the review queue |
+| [▶ Discover · 22s](docs/media/README.md#discover) | Featured demos, latest projects, charts and topics |
+| [▶ Watch & download · 30s](docs/media/README.md#watch-download) | Fuzzy search, practical guides, real playback, media filters and OS-specific downloads |
+| [▶ Save & revisit · 13s](docs/media/README.md#save-revisit) | Browser-only guest Stars, your wishlist and recent views |
+| [▶ Mobile · 27s](docs/media/README.md#mobile) | Chinese UI, bottom navigation, project guides and downloads |
+| [▶ Self-hosted admin · 19s](docs/media/README.md#self-hosted-admin) | Fresh local data: discovery settings, homepage picks and the review queue |
 
 [All videos, 19 screenshots and capture notes](docs/media/README.md). Play the full walkthrough below, or download the MP4s from the gallery. Captured on December 18, 2026; the live catalog and release versions can change.
 

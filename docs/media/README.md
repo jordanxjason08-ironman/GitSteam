@@ -8,6 +8,8 @@ Real interface captures with short English captions. No narration or music. Play
 
 ## Videos / 视频
 
+<a id="discover"></a>
+
 ### Discover / 发现项目 · 22s
 
 Featured demos, latest projects, charts, topics and related projects.
@@ -15,6 +17,8 @@ Featured demos, latest projects, charts, topics and related projects.
 https://github.com/user-attachments/assets/079c51dc-f3db-4dca-b870-d001d2513808
 
 [MP4 download](discover.mp4) · [Poster](discover-poster.jpg)
+
+<a id="watch-download"></a>
 
 ### Watch & download / 看演示与下载 · 30s
 
@@ -24,6 +28,8 @@ https://github.com/user-attachments/assets/c5698c1d-3443-4ebe-b436-f0c2a2a74aaa
 
 [MP4 download](watch-download.mp4) · [Poster](watch-download-poster.jpg)
 
+<a id="save-revisit"></a>
+
 ### Save & revisit / 收藏与回看 · 13s
 
 A guest Star, My Stars and recent views. The Star stays in the capture browser; no repository is starred on GitHub.
@@ -32,6 +38,8 @@ https://github.com/user-attachments/assets/9f8115e2-aead-4834-bc40-fa7eef8f6f66
 
 [MP4 download](save-revisit.mp4) · [Poster](save-revisit-poster.jpg)
 
+<a id="mobile"></a>
+
 ### Mobile / 手机浏览 · 27s
 
 Chinese UI at 390 × 844 CSS px. Bottom navigation, charts, topics, project details, guide and downloads. Viewport emulation, not a physical-device recording.
@@ -39,6 +47,8 @@ Chinese UI at 390 × 844 CSS px. Bottom navigation, charts, topics, project deta
 https://github.com/user-attachments/assets/eebcd61b-ef67-4a23-b6cf-59e5e1bd6967
 
 [MP4 download](mobile.mp4) · [Poster](mobile-poster.jpg)
+
+<a id="self-hosted-admin"></a>
 
 ### Self-hosted admin / 自托管后台 · 19s
 
@@ -122,3 +132,5 @@ python3 scripts/render-demos.py \
 Raw captures, temporary servers, local databases and private work logs are not published. After a refresh, inspect the exported frames, decode every MP4, update the capture notes and manifest, and check the rendered README links and images.
 
 For GitHub's inline players, upload each MP4 through a Markdown editor and keep its stable `github.com/user-attachments/assets/…` URL in the README and manifest. Put each player URL in its own paragraph. Keep the repository MP4 as a downloadable fallback. Never save the temporary signed CDN URL used internally by a player.
+
+Navigation links should open this gallery's named anchors. A bare attachment URL can return 404 outside rendered GitHub Markdown even when the embedded player works for signed-out visitors.
