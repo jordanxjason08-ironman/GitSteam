@@ -139,3 +139,44 @@
 #account-dialog[data-support] #account-submit{margin-top:24px;min-height:46px}
 #account-dialog[data-support] #account-switch{margin:6px auto 0;color:var(--muted);border-radius:6px}
 #account-dialog[data-support] #account-switch:hover{color:var(--text)}
+
+#feedback-entry{white-space:nowrap;color:var(--accent-strong)}
+#feedback-dialog{
+  width:min(466px,calc(100vw - 32px));max-height:calc(100dvh - 32px);padding:clamp(20px,5vw,30px);
+  background:var(--side);color:var(--text);border:1px solid var(--line);border-radius:16px;overscroll-behavior:contain
+}
+#feedback-dialog::backdrop{background:rgba(6,8,15,.72)}
+#feedback-title{margin:0;font-size:24px}
+#feedback-form p{margin:6px 0 22px;color:var(--muted);font-size:14px}
+#feedback-form label{font-size:14px;font-weight:600}
+#feedback-text{
+  display:block;width:100%;margin:8px 0;padding:12px;resize:vertical;min-height:104px;
+  background:var(--page);color:var(--text);border:1px solid #787985;border-radius:8px;
+  font:16px/1.55 var(--font-ui);caret-color:var(--accent)
+}
+#feedback-text::placeholder{color:var(--muted)}
+#feedback-text:focus{outline:2px solid var(--focus);outline-offset:1px}
+.feedback-meta,.feedback-actions{display:flex;gap:10px}
+.feedback-meta{justify-content:space-between;color:var(--muted);font-size:13px}
+#feedback-status{color:var(--accent-strong)}
+#feedback-count{flex:none;font-variant-numeric:tabular-nums}
+.feedback-actions{margin-top:20px;justify-content:flex-end;flex-wrap:wrap}
+.feedback-actions button{min-height:44px}
+.feedback-actions button:disabled{opacity:.65;cursor:wait}
+#feedback-entry svg{display:none}
+@media(max-width:540px){
+  .account-links{min-width:0;flex:0 1 auto}
+  #feedback-entry{flex:none}
+}
+@media(max-width:420px){
+  .discovery-header .theater-title::before{display:none}
+  .account-links button{padding:0 4px}
+  html:not(:lang(zh)) .discovery-header .shuffle{display:none}
+  .feedback-actions button{padding-inline:12px}
+}
+@media(max-width:360px){
+  html:not(:lang(zh)) #feedback-entry svg{display:block}
+  html:not(:lang(zh)) #feedback-entry span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .discovery-header .account-links{padding-left:0}
+  .discovery-header .account-links::before{display:none}
+}

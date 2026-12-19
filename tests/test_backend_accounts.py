@@ -45,6 +45,58 @@ class AccountFixture(unittest.TestCase):
         return self.accounts.post("register", self.registration(name, contact), "", "", "local")
 
 
+class FeedbackTests(AccountFixture):
+    def test_guest_replay_limit_and_stable_pagination(self):
+        accounts = self.open_accounts()
+
+        def submit(n):
+            return accounts.post("feedback", {"requestKey": "%032x" % n, "message": " idea %d " % n},
+                                 "", "", "local")
+
+        with concurrent.futures.ThreadPoolExecutor(6) as workers:
+            results = list(workers.map(submit, [1] * 6))
+        self.assertEqual(results, [({"received": True}, None)] * 6)
+        self.assertEqual(len(accounts.feedback_inbox()["items"]), 1)
+        for n in range(2, 6):
+            submit(n)
+        with self.assertRaises(DiscoveryError) as error:
+            submit(6)
+        self.assertEqual(error.exception.status, 429)
+        self.assertIn("10 分钟", error.exception.action)
+        self.assertEqual(submit(1), results[0])
+        for n in range(6, 22):
+            self.now += 601
+            submit(n)
+        first = self.open_accounts().feedback_inbox()
+        self.assertTrue(first["more"])
+        self.assertEqual(len(first["items"]), 20)
+        self.assertEqual(first["items"][0]["message"], "idea 21")
+        submit(22)
+        second = accounts.feedback_inbox(first["items"][-1]["id"])
+        self.assertFalse(second["more"])
+        self.assertEqual(second["items"], [dict(id=1, created=1700000000, message="idea 1", author=None)])
+
+    def test_member_attribution_and_rejected_mutations(self):
+        self.accounts = self.open_accounts()
+        state, token = self.register("Reader")
+        data = {"requestKey": secrets.token_hex(16), "message": "测试建议"}
+        def send(payload, context=state["context"]):
+            return self.accounts.post("feedback", payload, token, context, "local")
+
+        for payload, context, code in [(data, "bad", "session_expired"),
+                                        (dict(data, author="Other"), state["context"], "unexpected_fields")]:
+            with self.assertRaises(DiscoveryError) as error:
+                send(payload, context)
+            self.assertEqual(error.exception.code, code)
+        send(data)
+        with self.assertRaises(DiscoveryError) as error:
+            send(dict(data, message="different"))
+        self.assertEqual(error.exception.code, "feedback_conflict")
+        self.assertEqual(self.accounts.feedback_inbox()["items"], [
+            dict(id=1, created=self.now, message="测试建议", author="Reader")])
+        self.assertEqual(state, self.accounts.session(token))
+
+
 class AccountTimelineTests(AccountFixture):
     def test_beijing_midnight_restar_and_quiet_hours_survive_restart(self):
         self.now = int(datetime(2026, 12, 16, 23, 59, 30, tzinfo=BEIJING).timestamp())

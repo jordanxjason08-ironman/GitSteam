@@ -211,12 +211,12 @@ class AtlasHandler(SimpleHTTPRequestHandler):
             page = """<!doctype html><html lang="zh-CN" data-region="auto"><meta charset="utf-8">
                 <meta name="referrer" content="no-referrer"><meta name="color-scheme" content="dark">
                 <meta name="viewport" content="width=device-width,initial-scale=1">
-                <title data-en="Sign in with GitHub · GitSteam">GitHub 登录 · GitSteam</title><link rel="stylesheet" href="/account.css?v=20261219-signup1">
+                <title data-en="Sign in with GitHub · GitSteam">GitHub 登录 · GitSteam</title><link rel="stylesheet" href="/account.css?v=20261220-feedback1">
                 <body class="github-callback"><main><h1>GitSteam</h1>
                 <p id="github-result" role="status" data-en="Checking GitHub authorization…">正在确认 GitHub 授权…</p><a href="/" data-en="Back to GitSteam">返回 GitSteam</a></main>
-                <script src="/locales.js?v=20261220-es1" defer></script>
+                <script src="/locales.js?v=20261220-feedback1" defer></script>
                 <script src="/i18n.js?v=20261219-manage1" defer></script>
-                <script src="/account.js?v=20261220-es1" defer></script></body></html>""".encode()
+                <script src="/account.js?v=20261220-feedback1" defer></script></body></html>""".encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(page)))
@@ -331,6 +331,12 @@ class AtlasHandler(SimpleHTTPRequestHandler):
                 return self._json(200, {"catalogVersion": self.service.store.get_meta("catalogVersion", 1)}, head=head)
             if path.startswith("/api/discovery/"):
                 self._require_management()
+            if path == "/api/discovery/feedback":
+                query = urlsplit(self.path).query
+                if query and not re.fullmatch(r"before=[1-9][0-9]{0,17}", query):
+                    raise DiscoveryError("invalid_cursor", "反馈分页位置无效。", "请刷新收件箱。", field="before")
+                before = int(query[7:]) if query else None
+                return self._json(200, self.server.accounts.feedback_inbox(before), head=head)
             if path == "/api/discovery/registrations":
                 params = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
                 pages = params.get("page", [])

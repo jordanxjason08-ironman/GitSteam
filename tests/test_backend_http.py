@@ -105,6 +105,31 @@ class HttpTests(unittest.TestCase):
         self.assertIsNone(data["lastJob"])
         self.assertGreaterEqual(data["catalogVersion"], 1)
 
+    def test_feedback_write_is_public_but_inbox_needs_management(self):
+        write, read = "/api/account/feedback", "/api/discovery/feedback"
+        headers = {"X-Atlas-Client": "web", "X-Forwarded-Proto": "https", "X-Real-IP": "192.0.2.8"}
+        self.server.owner_key = secrets.token_hex(32).encode()
+        admin = {"X-Atlas-Management": self.server.owner_key.decode()}
+        data = {"requestKey": secrets.token_hex(16), "message": "<b>Suggest</b>"}
+        self.assertEqual(self.request("POST", write, data, dict(headers, Origin="https://other.invalid"))[0], 403)
+        for text, reason, hint in [("   ", "不能为空", "写下建议"), ("a"*501, "超过了", "精简"),
+                                   ("a\x00", "无法显示", "删除")]:
+            status, body = self.request("POST", write, dict(data, message=text), headers)
+            self.assertEqual(status, 400)
+            self.assertEqual(body["error"]["field"], "message")
+            self.assertIn(reason, body["error"]["message"])
+            self.assertIn(hint, body["error"]["action"])
+        self.assertEqual(self.request("POST", write, data, headers), (200, {"received": True}))
+        self.assertNotIn("Set-Cookie", self.last_response_headers)
+        self.assertEqual(self.request("GET", write, headers=headers)[0], 405)
+        self.assertEqual(self.request("GET", read, headers=headers)[0], 403)
+        self.assertEqual(self.request("GET", read+"?before=-1", headers=admin)[0], 400)
+        code, page = self.request("GET", read, headers=admin)
+        self.assertEqual(code, 200)
+        self.assertIn("no-store", self.last_response_headers["Cache-Control"])
+        self.assertEqual(page["items"][0]["message"], data["message"])
+        self.assertEqual(set(page["items"][0]), {"id", "message", "author", "created"})
+
     def test_management_channel_is_required_before_any_production_discovery_action(self):
         with self.assertRaisesRegex(ValueError, "管理通道"):
             self.http.make_server(self.service, port=0, owner_key=b"")

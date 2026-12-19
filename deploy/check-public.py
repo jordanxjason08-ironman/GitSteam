@@ -83,12 +83,13 @@ def main():
     assert request("/previews/index.json")[0] == 404, "Preview index must remain private"
     code, public, _ = request("/api/discovery/status")
     assert code == 200 and set(public) == {"catalogVersion"}, "Public polling must only expose catalogVersion"
-    for path, data in [("/manage", None), ("/api/discovery/traffic", None),
+    for path, data in [("/manage", None), ("/api/discovery/traffic", None), ("/api/discovery/feedback", None),
                        ("/api/discovery/registrations", None), ("/api/discovery/registrations?page=1", None), ("/api/discovery/management", None), ("/api/discovery/candidates", None),
                        ("/api/discovery/run", {"repositories": ["flowith-ai/vibe-puppet"]}),
                        ("/api/discovery/featured", {"pins": []}), ("/api/discovery/settings", {"threshold": 0})]:
         code, _, headers = request(path, data)
         assert code == 401 and headers.get("WWW-Authenticate"), path + " must require login"
+    time.sleep(2)  # Allow the management request burst to drain before authenticated checks.
     code, account, headers = request("/api/account/session")
     # Accept legacy and combined sign-in versions. A guest must not receive
     # identifiers, authorization data, saved projects or any unexpected field.
@@ -103,6 +104,7 @@ def main():
     assert "no-store" in headers.get("Cache-Control",""), "Account state must not be cached"
     assert "frame-ancestors 'none'" in headers.get("Content-Security-Policy",""), "Expected framing protection"
     for action, body, reason in (("login", {"username": "check"}, "unexpected_fields"),
+                                 ("feedback", {"requestKey": "0"*32, "message": " "}, "feedback_empty"),
                                  ("register", {"username": "check"}, "invalid_contact"),
                                  ("migrate", {"username": "check", "contact": "invalid"}, "invalid_contact")):
         code, error, headers = request("/api/account/" + action, body, origin=args.url.rstrip("/"))
@@ -115,6 +117,9 @@ def main():
 
     if credentials:
         assert request("/manage", authenticated=True)[0] == 200, "Owner page unavailable"
+        code, inbox, headers = request("/api/discovery/feedback", authenticated=True)
+        assert code == 200 and "no-store" in headers.get("Cache-Control", "")
+        assert isinstance(inbox["items"], list) and isinstance(inbox["more"], bool)
         code, status, _ = request("/api/discovery/management", authenticated=True)
         assert code == 200 and "settings" in status and "activeJob" in status, "Owner status unavailable"
         if status["catalogVersion"] == catalog["catalogVersion"]:

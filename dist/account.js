@@ -139,8 +139,12 @@
           '账号服务暂不可用，请刷新页面核对结果后再试。';
         const text = english ? accountError(detail, data?.legacy ? 'migrate' : action, response.status) : detail.message || fallback;
         throw Object.assign(new Error(text), {
-          status:response.status, code:detail.code, action:english ? '' : detail.action, field:detail.field
+          status:response.status, code:detail.code, requestId:detail.requestId, action:english ? '' : detail.action, field:detail.field
         });
+      }
+      if (action === 'feedback') {
+        if (payload?.received !== true) throw new Error();
+        return payload;
       }
       if (action === 'github/start') {
         if (!payload?.url?.startsWith('https://github.com/login/oauth/authorize?')) throw new Error();
@@ -187,6 +191,9 @@
       dialog.close();
     }
     $('management-entry').hidden = !(value.user && value.showManagement === true);
+    if ($('management-entry').hidden && window.location?.pathname !== '/manage') $('feedback-entry').setAttribute('aria-haspopup','dialog');
+    else $('feedback-entry').removeAttribute('aria-haspopup');
+    if (previous && previous.accountKey !== value.accountKey && (value.user || !feedbackDialog.open)) clearFeedback();
     if (value.user) rememberPrompt(false);
     $('account-label').textContent = displayName(value) || t('登录', 'Sign in');
     registerEntry.hidden = !!value.user;
@@ -749,6 +756,79 @@
     dialog.close();
     if (intent && !state.user) intent.saveLocal();
   });
+  const feedbackDialog = $('feedback-dialog'), suggestion = $('feedback-text');
+  const send = $('feedback-submit'), cancel = $('feedback-close'), status = $('feedback-status');
+  let draft, sending = false;
+  function clearFeedback() {
+    if (feedbackDialog.open) feedbackDialog.close();
+    suggestion.value = status.textContent = '';
+    suggestion.removeAttribute('aria-invalid');
+    $('feedback-count').textContent = '0 / 500';
+    draft = null;
+  }
+  $('feedback-entry').addEventListener('click', () => {
+    const inbox = document.querySelector('#feedback-toggle');
+    if (inbox || (state?.user && state.showManagement)) {
+      if (inbox) {
+        if (inbox.getAttribute('aria-expanded') !== 'true') inbox.click();
+        $('feedback-inbox').scrollIntoView({block:'start'});
+      } else location.assign('/manage?feedback=1#updates');
+      return;
+    }
+    feedbackDialog.showModal();
+    suggestion.focus();
+  });
+  cancel.addEventListener('click', clearFeedback);
+  feedbackDialog.addEventListener('cancel', event => {
+    if (sending) event.preventDefault();
+  });
+  suggestion.addEventListener('input', () => {
+    $('feedback-count').textContent = [...suggestion.value].length + ' / 500';
+    status.textContent = '';
+    suggestion.removeAttribute('aria-invalid');
+  });
+  $('feedback-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    if (sending) return;
+    const text = suggestion.value.trim();
+    const empty = t('请先写下你的建议。', 'Write your suggestion first.');
+    const long = t('请将反馈精简到 500 字以内。', 'Shorten your feedback to 500 characters or less.');
+    if (!text || [...text].length > 500) {
+      status.textContent = text ? long : empty;
+      suggestion.setAttribute('aria-invalid','true');
+      suggestion.focus();
+      return;
+    }
+    if (draft?.message !== text) {
+      const requestKey = Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2,'0')).join('');
+      draft = {message:text, requestKey};
+    }
+    const attempt = draft;
+    sending = send.disabled = cancel.disabled = suggestion.readOnly = true;
+    status.textContent = t('正在提交…','Sending…');
+    try {
+      await api('feedback', attempt);
+      if (draft !== attempt) return;
+      clearFeedback();
+      window.ATLAS_DISCOVERY.notify(t('已收到反馈，谢谢你的建议！','Thanks! Your feedback was received.'));
+    } catch (error) {
+      if (draft !== attempt) return;
+      const retry = t('暂时无法确认是否收到反馈。内容已保留，请检查网络后重试。','Delivery unconfirmed. Your draft is here. Check your connection and retry.');
+      const errors = {
+        feedback_empty:empty, feedback_long:long,
+        feedback_text:t('请删除无法显示的字符再提交。','Remove invalid characters and try again.'),
+        session_expired:t('登录已过期。内容已保留，请确认后以游客身份重试。','Session expired. Your draft is here. Retry as a guest.'),
+        rate_limited:t('提交过于频繁。内容已保留，请 10 分钟后再试。','Too many submissions. Your draft is here. Retry in 10 minutes.')
+      };
+      if (error.code === 'session_expired') refresh();
+      if (error.code === 'feedback_conflict' || error.code === 'feedback_key') draft = null;
+      status.textContent = errors[error.code] || retry + (error.requestId ? ' (' + error.requestId + ')' : '');
+      suggestion.focus();
+    } finally {
+      sending = send.disabled = cancel.disabled = suggestion.readOnly = false;
+    }
+  });
+
   $('account-close').addEventListener('click', () => mode === 'legacy' ? show('migrate') : dialog.close());
   dialog.addEventListener('cancel', e => {
     if (pending || mode === 'legacy') e.preventDefault();

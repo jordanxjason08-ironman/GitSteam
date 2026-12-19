@@ -131,6 +131,10 @@ class Accounts:
                 CREATE TABLE IF NOT EXISTS members(
                     id INTEGER PRIMARY KEY, name TEXT NOT NULL COLLATE NOCASE UNIQUE,
                     salt BLOB NOT NULL, verifier BLOB NOT NULL, rounds INTEGER NOT NULL);
+                CREATE TABLE IF NOT EXISTS feedback(
+                    id INTEGER PRIMARY KEY, request_key TEXT NOT NULL UNIQUE,
+                    member INTEGER REFERENCES members ON DELETE SET NULL,
+                    created INTEGER NOT NULL, message TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS registrations(
                     member INTEGER PRIMARY KEY REFERENCES members ON DELETE CASCADE,
                     day TEXT NOT NULL);
@@ -419,6 +423,48 @@ class Accounts:
         db.execute("""INSERT INTO registration_origins(member,created,method,ip,country,city)
                       VALUES(?,?,?,?,?,?)""", (member, now, method, ip, country, city))
         db.execute("INSERT INTO star_invites VALUES(?,?)", (member, now))
+
+    def _feedback(self, data, token, context, address):
+        key, text = data.get("requestKey"), data.get("message")
+        if not isinstance(key, str) or not re.fullmatch(r"[0-9a-f]{32}", key):
+            raise DiscoveryError("feedback_key", "反馈提交标识无效。", "请重新打开反馈窗口再试。", field="requestKey")
+        if not isinstance(text, str) or not text.strip():
+            raise DiscoveryError("feedback_empty", "反馈内容不能为空。", "请写下建议再提交。", field="message")
+        text = text.strip()
+        if len(text) > 500:
+            raise DiscoveryError("feedback_long", "反馈超过了 500 字。", "请精简后再提交。", field="message")
+        if re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff]", text):
+            raise DiscoveryError("feedback_text", "反馈含有无法显示的字符。", "请删除异常字符再提交。", field="message")
+        now = int(self.clock())
+        with self._db(write=True) as db:
+            uid = self._member(db, token, context)["id"] if context else None
+            old = db.execute("SELECT member,message FROM feedback WHERE request_key=?", (key,)).fetchone()
+            if old:
+                if tuple(old) != (uid, text):
+                    raise DiscoveryError("feedback_conflict", "这次提交的标识已使用。",
+                                         "请重新打开反馈窗口并核对内容。", status=409)
+                return {"received": True}, None
+            # Replays do not spend quota. Keep the temporary counter separate from sign-in.
+            bucket = self._index("feedback/" + address)
+            db.execute("DELETE FROM attempts WHERE expires<=?", (now,))
+            if db.execute("SELECT COUNT(*) FROM attempts WHERE bucket=?", (bucket,)).fetchone()[0] >= 5:
+                raise DiscoveryError("rate_limited", "反馈提交过于频繁。", "内容已保留，请 10 分钟后再试。", status=429)
+            db.execute("INSERT INTO attempts VALUES (?,?)", (bucket, now + 600))
+            db.execute("INSERT INTO feedback(request_key,member,created,message) VALUES (?,?,?,?)",
+                       (key, uid, now, text))
+        return {"received": True}, None
+
+    def feedback_inbox(self, before=None):
+        # Cursor pagination keeps older pages stable while new suggestions arrive.
+        with self._db() as db:
+            links = "github_links" in self._stock_tables(db)
+            join = "LEFT JOIN github_links g ON g.member=f.member" if links else ""
+            login = "'@'||g.login" if links else "NULL"
+            rows = db.execute(f"""SELECT f.id, f.created, f.message, COALESCE(l.nickname, {login}) AS author
+                                 FROM feedback f LEFT JOIN login_ids l ON l.member=f.member {join}
+                                 WHERE f.id < ? ORDER BY f.id DESC LIMIT 21""",
+                              (before if before is not None else 2**63 - 1,)).fetchall()
+        return {"items": [dict(row) for row in rows[:20]], "more": len(rows) > 20}
 
     def _throttle(self, action, address, name):
         now = int(self.clock())
@@ -801,7 +847,7 @@ class Accounts:
         fields = {"login": {"contact", "password"}, "register": {"username", "contact", "password"},
                   "migrate": {"username", "contact", "password"},
                   "password": {"password", "newPassword"}, "logout": set(), "favorite": {"project", "saved"},
-                  "star-invite": {"afterSync"},
+                  "star-invite": {"afterSync"}, "feedback": {"requestKey", "message"},
                   "github/star": {"project"}, "github/unlink": {"password"}, "github/disconnect": set()}
         if action not in fields:
             raise DiscoveryError("unknown_account_action", "没有这个账号操作。", "请刷新页面。", status=404)
@@ -809,6 +855,8 @@ class Accounts:
             raise DiscoveryError("unexpected_fields", "请求中含有不支持的账号字段。", "请刷新页面后重新提交。")
         if action.startswith("github/"):
             self.require_github()
+        if action == "feedback":
+            return self._feedback(data, token, context, address)
         if action == "star-invite":
             return self._star_invite(data, token, context)
         if action == "github/star":

@@ -259,3 +259,12 @@ html[data-variant="gallery"] .updates-message.is-error{background:#382522;color:
   .signup-locations thead th{font-size:12px}
   .signup-locations th,.signup-locations td{padding-inline:3px}
 }
+
+#feedback-toggle[aria-expanded=true]{background:var(--accent-soft);border-color:var(--primary)}
+#feedback-inbox{margin-bottom:22px}
+#feedback-inbox ol{list-style:none;padding:0;margin:0}
+#feedback-inbox li{border-top:1px solid var(--line);padding:16px 0;overflow-wrap:anywhere}
+#feedback-inbox li:first-child{margin-top:14px}
+#feedback-inbox time{display:inline-block;font-size:13px;margin-left:12px;color:var(--muted)}
+#feedback-inbox p{white-space:pre-wrap;max-width:72ch;font-size:16px;color:var(--text);margin:6px 0 0}
+#feedback-inbox [role=status]:not(:empty){margin:16px 0;color:var(--muted)}

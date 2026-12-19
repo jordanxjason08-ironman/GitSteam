@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {randomUUID} from 'node:crypto';
+import {randomUUID,webcrypto} from 'node:crypto';
 import {test} from 'node:test';
 import vm from 'node:vm';
 
@@ -1127,4 +1127,42 @@ test('GitHub sign-up never submits the local form, including partial fields',asy
     assert.deepEqual(JSON.parse(c.requests[0].options.body),{withStarSync:true});
     await c.reply('github/start',{url:'https://github.com/login/oauth/authorize?state=sample'});
   }
+});
+
+test('feedback preserves a guest draft on network failure and reuses the same key on retry', async () => {
+  const c=client({clock:{crypto:webcrypto}});
+  await c.reply('session', guest);
+  c.click('feedback-entry');
+  const field=c.element('feedback-text');
+  const submit=()=>c.element('feedback-form').dispatchEvent(new Event('submit',{cancelable:true}));
+  submit();
+  assert.equal(c.document.activeElement,field);
+  assert.match(c.element('feedback-status').textContent,/写下你的建议/);
+  field.value='改进搜索';
+  submit();
+  submit();
+  assert.equal(c.requests.length,1);
+  const sent=c.requests[0].options.body;
+  await c.reply('feedback',null);
+  assert.equal(field.value,'改进搜索');
+  assert.match(c.element('feedback-status').textContent,/保留.*网络.*重试/);
+  submit();
+  assert.equal(c.requests[0].options.body,sent);
+  await c.reply('feedback',{received:true});
+  assert.equal(field.value,'');
+  assert.match(c.messages.at(-1),/已收到反馈/);
+});
+
+test('owner feedback entry opens the authenticated inbox, members submit with their own context',async()=>{
+  const owner=client();
+  await owner.reply('session',{...linkedAccount,showManagement:true});
+  owner.click('feedback-entry');
+  assert.equal(owner.window.location.next,'/manage?feedback=1#updates');
+  const c=client({clock:{crypto:webcrypto}});
+  await c.reply('session',member);
+  c.click('feedback-entry');
+  c.element('feedback-text').value='有个想法';
+  c.element('feedback-form').dispatchEvent(new Event('submit',{cancelable:true}));
+  assert.equal(c.requests[0].options.headers['X-Atlas-Context'],member.context);
+  await c.reply('feedback',{received:true});
 });
