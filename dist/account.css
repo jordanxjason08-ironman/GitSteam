@@ -38,7 +38,8 @@
 #account-dialog[data-welcome] #account-switch{color:var(--text)}
 #account-dialog[data-signup] #account-note{padding-top:16px;border-top:1px solid var(--line);margin-top:18px}
 #account-dialog[data-signup] #account-github{margin-top:20px;background:var(--panel);border-color:var(--muted)}
-#account-note,#account-error{font-size:14px;line-height:1.7;margin:10px 0 0;color:var(--muted);overflow-wrap:anywhere}
+#signup-notice:not([hidden]){display:block}
+#signup-notice,#account-note,#account-error{font-size:14px;line-height:1.7;margin:10px 0 0;color:var(--muted);overflow-wrap:anywhere}
 #account-close{position:absolute;right:14px;top:15px;width:44px;height:44px;border:0;background:none;color:var(--muted)}
 #account-close span{display:flex}
 #account-close:hover{background:var(--panel)}

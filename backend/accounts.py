@@ -16,6 +16,7 @@ from . import star_grants
 from .errors import DiscoveryError
 from .github_account import GitHubAccess, expired
 from .traffic import BEIJING
+from .traffic_geo import RegionLookup
 
 
 ROUNDS = 600_000
@@ -27,7 +28,7 @@ INVITE_REPOSITORY = "jordanxjason08-ironman/gitsteam"
 STOCKS = {"members": "members", "favorites": "stars", "star_members": "starredMembers",
           "github_links": "githubLinked"}
 SQL_HOUR = "strftime('%Y-%m-%dT%H', CURRENT_TIMESTAMP, '+8 hours')"
-NAME = re.compile(r"[a-zA-Z0-9_\-\u4e00-\u9fff\u3041-\u3096\u30a1-\u30fa\u30fc\uac00-\ud7a3]{3,24}")
+NAME = re.compile(r"[a-zA-ZáéíóúüñÁÉÍÓÚÜÑ0-9_\-\u4e00-\u9fff\u3041-\u3096\u30a1-\u30fa\u30fc\uac00-\ud7a3]{3,24}")
 RESERVED = {"admin", "administrator", "root", "gitsteam", "gitanidea", "moderator", "管理员", "官方账号", "创意放映室"}
 GUEST = {"user": None, "favorites": []}
 LEGACY_GITHUB = "github:"  # Ordinary login identifiers are always 64 hex digits.
@@ -118,6 +119,7 @@ class Accounts:
         self.owner_github_id = os.environ.get("GITANIDEA_OWNER_GITHUB_ID", "").strip()
         self.star_locks = [threading.Lock() for _ in range(64)]
         self.path = catalog.config.database_path.with_name("accounts.sqlite3")
+        self.regions = RegionLookup(self.path.parent / "geo")
         self.clock = clock
         self.slots = threading.BoundedSemaphore(2)
         self.dummy = secrets.token_bytes(16)
@@ -133,6 +135,11 @@ class Accounts:
                     member INTEGER PRIMARY KEY REFERENCES members ON DELETE CASCADE,
                     day TEXT NOT NULL);
                 CREATE INDEX IF NOT EXISTS registrations_day ON registrations(day);
+                CREATE TABLE IF NOT EXISTS registration_origins(
+                    member INTEGER PRIMARY KEY REFERENCES members ON DELETE CASCADE,
+                    created INTEGER NOT NULL, method TEXT NOT NULL CHECK(method IN ('local','github')),
+                    ip TEXT NOT NULL, country TEXT NOT NULL, city TEXT NOT NULL);
+                CREATE INDEX IF NOT EXISTS origin_country ON registration_origins(country, method);
                 CREATE TABLE IF NOT EXISTS sessions(
                     digest TEXT PRIMARY KEY, member INTEGER NOT NULL REFERENCES members ON DELETE CASCADE,
                     created INTEGER NOT NULL, used INTEGER NOT NULL);
@@ -168,6 +175,17 @@ class Accounts:
             if version not in (0, 1, 2):
                 raise ValueError("不支持此账号数据库版本。")
             self.key = self._login_key(db, version)
+            # Freeze eligibility once under BEGIN IMMEDIATE. Deletion cascades,
+            # so a reused numeric member id can never inherit a pending capture.
+            if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='registration_backfills'").fetchone():
+                db.execute("""CREATE TABLE registration_backfills(
+                    member INTEGER PRIMARY KEY REFERENCES members ON DELETE CASCADE,
+                    method TEXT NOT NULL CHECK(method IN ('local','github')),
+                    created INTEGER, ip TEXT, country TEXT, city TEXT)""")
+                db.execute("""INSERT INTO registration_backfills(member,method)
+                    SELECT m.id, CASE WHEN substr(m.name,1,1)='@' THEN 'github' ELSE 'local' END
+                    FROM members m LEFT JOIN registration_origins o ON o.member=m.id
+                    WHERE o.member IS NULL""")
             if version < 2:
                 # A v1 cookie can only select the onboarding form, never identify
                 # the person to the client, authorize a write or supply credentials.
@@ -344,11 +362,62 @@ class Accounts:
                 return totals, daily, self._history(db, first, last, totals)
             return totals, daily
 
-    def _record_registration(self, db, member):
+    def registration_report(self, page=None):
+        # Keep original signups separate even if an older release reads this DB.
+        # The two sources are combined only for the authenticated report.
+        origins = """WITH origins AS (
+            SELECT member,created,method,ip,country,city,'signup' AS source FROM registration_origins
+            UNION ALL
+            SELECT member,created,method,ip,country,city,'login' FROM registration_backfills b
+            WHERE created IS NOT NULL AND NOT EXISTS (
+                SELECT 1 FROM registration_origins o WHERE o.member=b.member)
+        ) """
+        with self._db() as db:
+            db.execute("BEGIN")
+            total = db.execute("SELECT COUNT(*) FROM members").fetchone()[0]
+            groups = [dict(row) for row in db.execute(origins + """
+                SELECT country, COUNT(*) AS count, SUM(method='github') AS github,
+                       SUM(source='login') AS backfilled
+                FROM origins GROUP BY country ORDER BY count DESC, country""")]
+            recorded = sum(row["count"] for row in groups)
+            result = {"total": total, "unrecorded": total - recorded, "countries": groups}
+            if page is not None:
+                size = 20
+                pages = max(1, (recorded + size - 1) // size)
+                page = min(page, pages)
+                links = "github_links" in self._stock_tables(db)
+                join = "LEFT JOIN github_links g ON g.member=o.member" if links else ""
+                login = "'@'||g.login" if links else "NULL"
+                rows = db.execute(origins + f"""
+                    SELECT o.member, COALESCE(l.nickname, {login}, '') AS name,
+                           datetime(o.created,'unixepoch','+8 hours') AS created,
+                           o.method, o.ip, o.country, o.city, o.source
+                    FROM origins o
+                    LEFT JOIN login_ids l ON l.member=o.member
+                    {join}
+                    ORDER BY o.created DESC, o.member DESC LIMIT ? OFFSET ?""", (size, (page - 1) * size))
+                result.update(page=page, pages=pages, records=[dict(row) for row in rows])
+            return result
+
+    def _backfill_on_login(self, db, member, ip):
+        # Called only from authenticated login transactions, never session reads,
+        # link changes or sync renewals. Competing logins share the write lock.
+        if not ip or not db.execute("""SELECT 1 FROM registration_backfills b
+                WHERE member=? AND created IS NULL AND NOT EXISTS (
+                    SELECT 1 FROM registration_origins o WHERE o.member=b.member)""", (member,)).fetchone():
+            return
+        country, city = self.regions.country_city(ip)
+        db.execute("""UPDATE registration_backfills SET created=?,ip=?,country=?,city=?
+                      WHERE member=? AND created IS NULL""", (int(self.clock()), ip, country, city, member))
+
+    def _record_registration(self, db, member, method, ip):
         # Start the first visit in the registration transaction, even across midnight.
         now = int(self.clock())
         db.execute("""INSERT INTO registrations(member,day)
                       VALUES(?,date(?, 'unixepoch', '+8 hours'))""", (member, now))
+        country, city = self.regions.country_city(ip)
+        db.execute("""INSERT INTO registration_origins(member,created,method,ip,country,city)
+                      VALUES(?,?,?,?,?,?)""", (member, now, method, ip, country, city))
         db.execute("INSERT INTO star_invites VALUES(?,?)", (member, now))
 
     def _throttle(self, action, address, name):
@@ -480,7 +549,7 @@ class Accounts:
         name, password = data.get("username"), data.get("password")
         if not isinstance(name, str) or not NAME.fullmatch(name):
             raise DiscoveryError("invalid_name", "原用户名格式不正确。",
-                                 "请用 3 至 24 个汉字、日文假名、韩文、英文字母、数字、下划线或短横线。", field="username")
+                                 "请用 3 至 24 个汉字、日文假名、韩文、英语或西班牙语字母、数字、下划线或短横线。", field="username")
         if not isinstance(password, str) or not 1 <= len(password) <= 128 or re.search(r"[\ud800-\udfff]", password):
             raise DiscoveryError("invalid_password", "原密码为空或格式不正确。", "请填写原账号密码。", field="password")
         self._throttle("migrate", address, name)
@@ -538,7 +607,7 @@ class Accounts:
         db.execute("INSERT OR REPLACE INTO github_grants VALUES (?,?,?,?,?)",
                    (_digest(token), uid, github_id, grant.expires, sealed))
 
-    def finish_github(self, data, token, proof):
+    def finish_github(self, data, token, proof, *, registration_ip=""):
         self.require_github()
         if set(data) != {"state", "code"}:
             raise expired()
@@ -588,7 +657,7 @@ class Accounts:
                     uid = db.execute("INSERT INTO members(name,salt,verifier,rounds) VALUES(?,?,?,?)",
                                      ("@" + str(github_id), secrets.token_bytes(16), secrets.token_bytes(32),
                                       ROUNDS)).lastrowid
-                    self._record_registration(db, uid)
+                    self._record_registration(db, uid, "github", registration_ip)
                 member = db.execute("SELECT * FROM members WHERE id=?", (uid,)).fetchone()
                 if not member["name"].startswith("@") and not db.execute(
                         "SELECT 1 FROM login_ids WHERE member=?", (uid,)).fetchone():
@@ -606,6 +675,8 @@ class Accounts:
                 # Link, rotate the session and bind the grant atomically. No Star is sent here.
                 self._store_grant(db, cookie, uid, github_id, grant)
                 state = self._state(db, member, cookie)
+            if flow.legacy or (expected is None and link):
+                self._backfill_on_login(db, uid, registration_ip)
             return state, cookie
 
     def _grant(self, db, token, uid, github_id):
@@ -726,7 +797,7 @@ class Accounts:
                        (uid, None if saved or due else now))
             return state, None
 
-    def post(self, action, data, token, context, address):
+    def post(self, action, data, token, context, address, *, registration_ip=None):
         fields = {"login": {"contact", "password"}, "register": {"username", "contact", "password"},
                   "migrate": {"username", "contact", "password"},
                   "password": {"password", "newPassword"}, "logout": set(), "favorite": {"project", "saved"},
@@ -775,16 +846,16 @@ class Accounts:
                 db.execute(statement, (member["id"], project))
                 return self._state(db, member, token), None
 
-        return self._authenticate(action, data, token, context, address)
+        return self._authenticate(action, data, token, context, address, registration_ip or address)
 
-    def _authenticate(self, action, data, token, context, address):
+    def _authenticate(self, action, data, token, context, address, registration_ip):
         signup, migrate, change = action == "register", action == "migrate", action == "password"
         name = data.get("username")
         if signup or migrate:
             label = "昵称" if signup else "原用户名"
             if not isinstance(name, str) or not NAME.fullmatch(name):
                 raise DiscoveryError("invalid_name", label + "格式不正确。",
-                                     "请用 3 至 24 个汉字、日文假名、韩文、英文字母、数字、下划线或短横线。", field="username")
+                                     "请用 3 至 24 个汉字、日文假名、韩文、英语或西班牙语字母、数字、下划线或短横线。", field="username")
             if signup and name.lower() in RESERVED:
                 raise DiscoveryError("unavailable_name", "这个昵称无法用于注册。", "请换一个昵称。", field="username", status=409)
             if signup and _phone(name):
@@ -845,7 +916,7 @@ class Accounts:
                     uid = db.execute("INSERT INTO members(name,salt,verifier,rounds) VALUES(?,?,?,?)",
                                      ("~" + secrets.token_hex(16), salt, verifier, ROUNDS)).lastrowid
                     member = db.execute("SELECT * FROM members WHERE id=?", (uid,)).fetchone()
-                    self._record_registration(db, uid)
+                    self._record_registration(db, uid, "local", registration_ip)
                 else:
                     uid = member["id"]
                     current = db.execute("""SELECT m.verifier, l.contact FROM members m
@@ -870,6 +941,8 @@ class Accounts:
                                          ON CONFLICT(contact) DO NOTHING""", (uid, contact, nickname)).rowcount:
                         raise DiscoveryError("unavailable_contact", "这个手机号或邮箱暂时无法使用。",
                                              "请换一个，或用已有的登录方式登录。", field="contact", status=409)
+                if action in ("login", "migrate"):
+                    self._backfill_on_login(db, uid, registration_ip)
                 return self._issue(db, member, token)
         finally:
             self.slots.release()

@@ -83,7 +83,8 @@ def main():
     assert request("/previews/index.json")[0] == 404, "Preview index must remain private"
     code, public, _ = request("/api/discovery/status")
     assert code == 200 and set(public) == {"catalogVersion"}, "Public polling must only expose catalogVersion"
-    for path, data in [("/manage", None), ("/api/discovery/traffic", None), ("/api/discovery/management", None), ("/api/discovery/candidates", None),
+    for path, data in [("/manage", None), ("/api/discovery/traffic", None),
+                       ("/api/discovery/registrations", None), ("/api/discovery/registrations?page=1", None), ("/api/discovery/management", None), ("/api/discovery/candidates", None),
                        ("/api/discovery/run", {"repositories": ["flowith-ai/vibe-puppet"]}),
                        ("/api/discovery/featured", {"pins": []}), ("/api/discovery/settings", {"threshold": 0})]:
         code, _, headers = request(path, data)
@@ -122,6 +123,13 @@ def main():
         assert code == 400 and error["error"]["code"] == "invalid_featured"
         code, metrics, _ = request("/api/discovery/traffic?days=7", authenticated=True)
         assert code == 200 and len(metrics["daily"]) == 7, "Owner traffic unavailable"
+        code, locations, headers = request("/api/discovery/registrations", authenticated=True)
+        assert code == 200 and "no-store" in headers.get("Cache-Control", "")
+        assert set(locations) == {"total", "unrecorded", "countries"}
+        assert all(set(row) == {"country", "count", "github", "backfilled"}
+                   and 0 <= row["github"] <= row["count"] and 0 <= row["backfilled"] <= row["count"]
+                   for row in locations["countries"])
+        assert locations["total"] == locations["unrecorded"] + sum(row["count"] for row in locations["countries"])
         accounts = metrics["accounts"]
         assert set(accounts) == {"members", "registrations", "undated", "stars", "starredMembers", "githubLinked"}
         assert all(type(value) is int and value >= 0 for value in accounts.values())

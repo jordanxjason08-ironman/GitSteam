@@ -45,6 +45,11 @@ class RegionLookupTests(unittest.TestCase):
             b"United States|0|Detroit|provider|US",
             b"Reserved|Reserved|Reserved|0|0",
         ]))
+        places = RegionLookup(self.v4.parent).places
+        self.assertEqual(places("8.8.8.8"), ("中国", "广东省", "广州市"))
+        self.assertEqual(places("8.8.8.10"), ("Singapore", "Singapore", ""))
+        self.assertEqual(places("8.8.8.13"), ("United States", "", "Detroit"))
+        self.assertEqual(places("8.8.8.15"), ("", "", ""))
         self.assertEqual(self.lookup("8.8.8.7"), "")
         self.assertEqual(self.lookup("8.8.8.8"), "中国 · 广东省 · 广州市")
         self.assertEqual(self.lookup("::ffff:8.8.8.9"), "中国 · 广东省 · 广州市")
@@ -53,6 +58,16 @@ class RegionLookupTests(unittest.TestCase):
         self.assertEqual(self.lookup("8.8.8.14"), "")
         self.assertEqual(self.lookup("8.8.8.16"), "")
         self.assertEqual(self.lookup("8.9.8.8"), "")
+
+    def test_registration_city_keeps_municipalities_but_never_guesses_from_a_province(self):
+        self.v4.write_bytes(make_xdb("8.8.8.8", [
+            b"South Korea|Seoul|0|provider|KR", b"Japan|Tokyo|Tokyo|provider|JP",
+            b"United States|California|0|provider|US"]))
+        pair = RegionLookup(self.v4.parent).country_city
+        self.assertEqual(pair("8.8.8.8"), ("South Korea", "Seoul"))
+        self.assertEqual(pair("8.8.8.10"), ("Japan", "Tokyo"))
+        self.assertEqual(pair("8.8.8.12"), ("United States", ""))
+        self.assertEqual(pair("::1"), ("", ""))
 
     def test_concurrent_ipv6_and_ipv4_lookups(self):
         self.v4.write_bytes(make_xdb("8.8.8.8", [b"Australia|0|0|provider|AU"]))

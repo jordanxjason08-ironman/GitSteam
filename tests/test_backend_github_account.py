@@ -114,7 +114,7 @@ class GitHubTests(unittest.TestCase):
 
     def assert_no_accounts(self):
         with self.a._db() as db:
-            for table in ("members", "registrations", "sessions", "github_links", "github_grants"):
+            for table in ("members", "registrations", "registration_origins", "sessions", "github_links", "github_grants"):
                 self.assertEqual(db.execute("SELECT count(*) FROM " + table).fetchone()[0], 0, table)
 
     def sync_responses(self, uid=345, scope="public_repo", **overrides):
@@ -181,6 +181,43 @@ class GitHubTests(unittest.TestCase):
             self.restart()
         self.assertNotIn("showManagement", self.a.session(cookie))
 
+    def simulate_pre_tracking_account(self):
+        with self.a._db(write=True) as db:
+            db.execute("DELETE FROM registration_origins")
+            db.execute("DROP TABLE registration_backfills")
+        self.restart()
+
+    def test_returning_github_login_records_once_and_preserves_registration_method(self):
+        self.auth()
+        self.simulate_pre_tracking_account()
+        args = self.start()
+        self.http.request.side_effect = [response(200,access_token=self.access), response(200,id=345,login="octocat")]
+        with patch.object(self.a.regions, "country_city", return_value=("South Korea", "Seoul")):
+            state, _ = self.a.finish_github(*args, registration_ip="192.0.2.30")
+        self.assertNotIn("192.0.2.30", json.dumps(state))
+        report = self.a.registration_report(1)
+        self.assertEqual(report["countries"], [{"country":"South Korea", "count":1, "github":1, "backfilled":1}])
+        row = report["records"][0]
+        self.assertEqual((row["source"], row["ip"], row["city"]), ("login", "192.0.2.30", "Seoul"))
+        self.now += 60
+        self.http.request.side_effect = [response(200,access_token=self.access), response(200,id=345,login="octocat")]
+        self.a.finish_github(*self.start(), registration_ip="192.0.2.31")
+        self.assertEqual(self.a.registration_report(1), report)
+
+    @requires_crypto
+    def test_link_does_not_fill_origin_but_subsequent_github_login_does(self):
+        local = self.register_local()
+        self.simulate_pre_tracking_account()
+        args = self.start_with_sync(local)
+        self.sync_responses()
+        self.a.finish_github(*args, registration_ip="192.0.2.10")
+        self.assertEqual(self.a.registration_report()["unrecorded"], 1)
+        args = self.start_with_sync()
+        self.sync_responses()
+        self.a.finish_github(*args, registration_ip="192.0.2.11")
+        row = self.a.registration_report(1)["records"][0]
+        self.assertEqual((row["method"], row["source"], row["ip"]), ("local", "login", "192.0.2.11"))
+
     def test_pkce_identity_and_login_without_star_access(self):
         state, cookie = self.auth()
         self.assertFalse(state["github"]["connected"])
@@ -191,7 +228,10 @@ class GitHubTests(unittest.TestCase):
         self.http.request.reset_mock()
         self.assertEqual(self.action((state, cookie))[0]["sync"], "expired")
         self.http.request.assert_not_called()
+        origin = self.a.registration_report(1)["records"][0]
+        self.now += 1
         second = self.auth(login="renamed")
+        self.assertEqual(self.a.registration_report(1)["records"], [dict(origin, name="@renamed")])
         self.assertEqual(second[0]["user"], state["user"])
         self.assertEqual(self.a.counts("1970-01-01", "2100-01-01")[0]["registrations"], 1)
         self.assertEqual(self.a.session(cookie)["github"]["login"], "renamed")
@@ -273,7 +313,9 @@ class GitHubTests(unittest.TestCase):
             with self.assertRaises(DiscoveryError):
                 self.start(old, stale, {"withStarSync": True, "password": self.password})
         self.http.request.assert_not_called()
+        before = self.a.registration_report(1)
         linked = self.login_with_sync(local)
+        self.assertEqual(self.a.registration_report(1), before)
         self.assertTrue(linked[0]["github"]["connected"])
         self.assertFalse(linked[0]["github"]["only"])
         self.assertEqual(linked[0]["accountKey"], local[0]["accountKey"])
@@ -1242,6 +1284,8 @@ class GitHubTests(unittest.TestCase):
         self.sync_responses()
         status, body, issued = call("finish", data, nonce)
         self.assertEqual(status, 200)
+        row = self.a.registration_report(1)["records"][0]
+        self.assertEqual((row["ip"], row["method"]), ("192.0.2.14", "github"))
         self.assertTrue(issued.startswith("__Host-atlas="))
         self.assertIn("HttpOnly; SameSite=Strict; Secure", issued)
         session = issued.split(";")[0].split("=", 1)[1]
@@ -1268,6 +1312,10 @@ class GitHubTests(unittest.TestCase):
         self.http.request.side_effect = [response(200, access_token=self.access), response(200, id=99, login="demo")]
         status, body, auth = call("finish", data, cookie.split(";")[0])
         self.assertEqual(status, 200)
+        info = self.a.registration_report(1)
+        self.assertEqual(info["countries"], [{"country": "", "github": 1, "count": 1, "backfilled": 0}])
+        self.assertEqual(info["records"][0]["ip"], "192.0.2.14")
+        self.assertNotIn(b"192.0.2.14", body)
         self.assertIn("__Host-atlas=", auth)
         self.assertFalse(json.loads(body)["github"]["connected"])
         self.assertNotIn(self.access.encode(), body)

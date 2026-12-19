@@ -76,7 +76,7 @@ class PublicDocumentTests(unittest.TestCase):
                 self.assertIn(f'<meta property="og:url" content="{url}">', document)
                 self.assertIn(f'<meta name="twitter:image" content="{ORIGIN}/social.png">', document)
                 links = dict(re.findall(r'<link rel="alternate" hreflang="([^"]+)" href="([^"]+)">', document))
-                self.assertEqual(set(links), {"zh-CN", "en", "ja", "ko", "x-default"})
+                self.assertEqual(set(links), {"zh-CN", "en", "ja", "ko", "es", "x-default"})
                 self.assertTrue(set(links.values()).issubset(urls))
                 self.assertIn(url, links.values())
                 sitemap_links = by_url[url].findall("{http://www.w3.org/1999/xhtml}link")
@@ -118,13 +118,27 @@ class PublicDocumentTests(unittest.TestCase):
                     self.assertIn(f'href="{project["codeRepository"]}"', document)
                     self.assertIn(f'href="{seo.SOURCE}"', document)
                     self.assertIn(escape(project["description"]), document)
-                    if language in ("ja", "ko"):
+                    if language in ("ja", "ko", "es"):
                         words = seo.LOCALES[language]["messages"]
                         self.assertIn("<h2>" + words["Overview"] + "</h2>", document)
                         if seo.LOCALES[language]["projects"][path.split("/")[-1]]["steps"]:
                             self.assertIn("<h2>" + words["Getting started"] + "</h2>", document)
                     else:
                         self.assertIn("<h2>Getting started</h2>" if language == "en" else "<h2>怎么上手</h2>", document)
+
+    def test_spanish_guide_and_charts_match_citable_copy(self):
+        data = dict(self.catalog, repositories={"kurocat": {"stars": 812}})
+        detail = html("/es/projects/kurocat", data)
+        summary = seo.LOCALES["es"]["projects"]["kurocat"]["subtitle"]
+        self.assertIn(summary, detail)
+        self.assertIn("812 estrellas en GitHub", detail)
+        self.assertIn("812 estrellas en GitHub", html("/es/charts", data))
+        self.assertIn("Compara los proyectos", schema(html("/es/charts", data))["description"])
+        self.assertIn("Primeros pasos", detail)
+        self.assertIn('property="og:locale" content="es_ES"', detail)
+        self.assertIn("(/es/projects/kurocat) · " + summary,
+                      seo.render("/llms.txt", TEMPLATE, data, origin="")[1])
+        self.assertFalse(seo.is_public_path("/es/manage"))
 
     def test_home_identity_matches_visible_copy_share_cards_and_machine_index(self):
         source = "https://github.com/jordanxjason08-ironman/GitSteam"

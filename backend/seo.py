@@ -130,7 +130,10 @@ def _llms(origin, projects, topics):
                 lines.append(f"- [{message[topic['name'][1]]}]({root}topic/{key})")
         for key, project in projects.items():
             name = re.sub(r"[^\w .+-]", "", project["name"]).strip() or key
-            lines.append(f"- [{name}]({root}projects/{key})")
+            note = _copy(project, lang)
+            # Only cite reviewed first-party summaries, never arbitrary upstream Markdown.
+            detail = " · " + note["subtitle"] if note is locale["projects"].get(key) else ""
+            lines.append(f"- [{name}]({root}projects/{key}){detail}")
     return "\n".join(lines) + "\n"
 
 
@@ -212,7 +215,7 @@ def _detail(project, repo, lang):
         entity["programmingLanguage"] = repo["language"]
         facts.append(escape(repo["language"]))
     if isinstance(repo.get("stars"), int):
-        facts.append(str(repo["stars"]) + (" GitHub stars" if en else " GitHub Star"))
+        facts.append(str(repo["stars"]) + (words.get(" GitHub stars", " GitHub stars") if en else " GitHub Star"))
     date = _date(repo.get("checkedAt"))
     if date:
         facts.append((words.get("Checked ", "Checked ") if en else "数据核对 ") + date)
@@ -284,6 +287,7 @@ def _listing(origin, projects, repositories, lang, section, topics, featured):
             heading = localized(heading)
             description = words[{"charts":"By total GitHub stars", "latest":"Browse the newest GitHub repositories in this collection.",
                                  "topics":"Find related projects and explore different takes on the same idea."}.get(section, "intro")]
+            description = LOCALES[lang].get("descriptions", {}).get(section, description)
     body = [f"<h1>{escape(heading)}</h1>", f"<p>{escape(description)}</p>"]
     lists = []
 
@@ -304,7 +308,7 @@ def _listing(origin, projects, repositories, lang, section, topics, featured):
             project = projects[key]
             repo = repositories.get(key, {})
             if attr == "stars":
-                detail = str(repo["stars"]) + (" GitHub stars" if en else " GitHub Star")
+                detail = str(repo["stars"]) + (words.get(" GitHub stars", " GitHub stars") if en else " GitHub Star")
             elif attr == "createdAt":
                 detail = _date(repo["createdAt"])
             else:

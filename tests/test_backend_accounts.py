@@ -202,8 +202,8 @@ class AccountTests(AccountFixture):
         super().setUp()
         self.accounts = self.open_accounts()
 
-    def test_japanese_and_korean_display_names(self):
-        for index, name in enumerate(("なつめネコ", "하늘고양이")):
+    def test_localized_display_names(self):
+        for index, name in enumerate(("なつめネコ", "하늘고양이", "Íñigo", "Muñoz_23", "Lucía")):
             state, _ = self.register(name, f"language{index}@example.org")
             self.assertEqual(state["user"], name)
         with self.assertRaises(DiscoveryError) as failure:
@@ -423,10 +423,114 @@ class AccountTests(AccountFixture):
         counts, _ = fresh.counts("2000-01-01", "2100-01-01")
         self.assertEqual((counts["members"], counts["stars"], counts["starredMembers"]), (1, 0, 1))
 
+    def test_one_time_signup_ip_from_next_login_only_for_upgrade_cohort(self):
+        _, token = self.register("returning")
+        with self.accounts._db(write=True) as db:
+            db.execute("DELETE FROM registration_origins")
+            db.execute("DROP TABLE registration_backfills")
+        self.register("newer")
+        a = self.open_accounts()
+        self.assertEqual(a.session(token)["user"], "returning")
+        credentials = self.credentials("returning")
+        with self.assertRaises(DiscoveryError):
+            a.post("login", dict(credentials, password="bad"), "", "", "192.0.2.2")
+        with patch.object(a, "_issue", side_effect=sqlite3.OperationalError("rollback")):
+            with self.assertRaises(sqlite3.OperationalError):
+                a.post("login", credentials, "", "", "192.0.2.3")
+        self.assertEqual(a.registration_report()["unrecorded"], 1)
+        self.now += DAY
+        before = a.counts("2000-01-01", "2100-01-01")
+        with patch.object(a.regions, "country_city", return_value=("Japan", "Tokyo")) as geo:
+            login = lambda ip: a.post("login", credentials, "", "", "2001:db8::/64", registration_ip=ip)
+            ips = ["2001:db8::1234", "2001:db8::abcd"]
+            with concurrent.futures.ThreadPoolExecutor(2) as pool:
+                results = list(pool.map(login, ips))
+            geo.assert_called_once()
+        self.assertEqual(a.counts("2000-01-01", "2100-01-01"), before)
+        report = a.registration_report(1)
+        self.assertEqual(report["unrecorded"], 0)
+        self.assertEqual(report["countries"][1], {"country":"Japan", "count":1, "github":0, "backfilled":1})
+        row, signup = report["records"]
+        self.assertEqual((row["name"], row["source"], row["city"]), ("returning", "login", "Tokyo"))
+        self.assertEqual(row["ip"], geo.call_args.args[0])
+        self.assertIn(row["ip"], ips)
+        self.assertNotIn(row["ip"], json.dumps(results))
+        self.assertEqual(signup["source"], "signup")
+        self.now += DAY
+        a = self.open_accounts()
+        login("2001:db8::ffff")
+        self.assertEqual(a.registration_report(1), report)
+        with a._db(write=True) as db:
+            db.execute("DELETE FROM members WHERE id=?", (row["member"],))
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM registration_backfills").fetchone()[0], 0)
+
+    def test_registration_origins_upgrade_login_pagination_and_delete(self):
+        self.register("legacy")
+        with self.accounts._db(write=True) as db:
+            db.execute("DROP TABLE registration_origins")
+        a = self.open_accounts()
+        a.post("login", self.credentials("legacy"), "", "", "192.0.2.4")
+        self.assertEqual(a.registration_report(), {"total": 1, "unrecorded": 1, "countries": []})
+        with patch.object(a.regions, "places", return_value=("日本", "東京都", "東京")):
+            a.post("register", self.registration("newuser"), "", "", "192.0.2.5")
+        a.post("login", self.credentials("newuser"), "", "", "192.0.2.6")
+        with self.assertRaises(DiscoveryError):
+            a.post("register", self.registration("newuser"), "", "", "192.0.2.7")
+        self.assertEqual(self.open_accounts().registration_report(), {
+            "total": 2, "unrecorded": 1, "countries": [{"country": "日本", "count": 1, "github": 0, "backfilled": 0}]})
+        with a._db(write=True) as db:
+            for i in range(20):
+                uid = db.execute("INSERT INTO members VALUES(NULL,?,X'00',X'00',1)", ("test"+str(i),)).lastrowid
+                a._record_registration(db, uid, "local", "192.0.2.9")
+        self.assertEqual(len(a.registration_report(1)["records"]), 20)
+        report = a.registration_report(2)
+        self.assertEqual(report["pages"], 2)
+        self.assertEqual(report["countries"][0], {"country": "", "count": 20, "github": 0, "backfilled": 0})
+        self.assertEqual(len(report["records"]), 1)
+        row = report["records"][0]
+        self.assertEqual((row["name"], row["ip"], row["city"], row["method"]),
+                         ("newuser", "192.0.2.5", "東京", "local"))
+        with a._db(write=True) as db:
+            db.execute("DELETE FROM members WHERE id=?", (row["member"],))
+        self.assertEqual(a.registration_report(2)["pages"], 1)
+        self.assertEqual(a.registration_report()["unrecorded"], 1)
+
+    def test_origin_admin_endpoint_requires_management_and_explicit_page(self):
+        key = secrets.token_hex(32)
+        server = make_server(self.catalog, port=0, owner_key=key.encode())
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.accounts.post("register", self.registration("sample"), "", "", "192.0.2.3")
+
+        def get(query, auth=True):
+            conn = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+            try:
+                conn.request("GET", "/api/discovery/registrations"+query,
+                             headers={"X-Atlas-Management": key} if auth else {})
+                response = conn.getresponse()
+                self.assertEqual(response.getheader("Cache-Control"), "no-store")
+                return response.status, json.loads(response.read())
+            finally:
+                conn.close()
+
+        for query in ("", "?page=1"):
+            code, data = get(query, False)
+            self.assertEqual(code, 403)
+            self.assertNotIn("192.0.2.3", json.dumps(data))
+        self.assertNotIn("records", get("")[1])
+        self.assertEqual(get("?page=1")[1]["records"][0]["ip"], "192.0.2.3")
+        for query in ("?page=0", "?page=1&page=1", "?page=a", "?page=1&bad=1"):
+            code, data = get(query)
+            self.assertEqual(code, 400)
+            self.assertEqual(data["error"]["code"], "invalid_page")
+            self.assertEqual(data["error"]["field"], "page")
+
     def test_failed_session_creation_rolls_back_registration(self):
         with patch.object(self.accounts, "_issue", side_effect=sqlite3.OperationalError("test")):
             with self.assertRaises(sqlite3.OperationalError):
                 self.register("rollback")
+        self.assertEqual(self.accounts.registration_report(1)["records"], [])
         self.assertEqual(self.accounts.counts("2000-01-01", "2100-01-01"), (
             {"members": 0, "stars": 0, "starredMembers": 0, "githubLinked": 0,
              "registrations": 0, "undated": 0}, {}))
@@ -513,7 +617,13 @@ class AccountTests(AccountFixture):
         self.assertEqual(call("register", dict(body,role="admin"))[0], 400)
         self.assertEqual(call("favorite", {"project":"cat","saved":True})[0], 401)
         self.assertEqual(call("star-invite", {})[0], 401)
-        status, result, cookie = call("register", body)
+        for ip in ("bad", "192.0.2.1, 192.0.2.2", "fe80::1%lo"):
+            self.assertEqual(call("register", body, **{"X-Real-IP": ip})[0], 403)
+        self.assertEqual(call("register", dict(body, ip="192.0.2.99"))[0], 400)
+        full = "2001:db8::abcd:4567"
+        status, result, cookie = call("register", body, **{"X-Real-IP": full, "X-Forwarded-For": "192.0.2.99"})
+        self.assertNotIn(full, json.dumps(result))
+        self.assertEqual(self.accounts.registration_report(1)["records"][0]["ip"], full)
         self.assertEqual(status, 200)
         self.assertEqual(result["user"], "sample")
         self.assertTrue(cookie.startswith("__Host-atlas="))
@@ -585,6 +695,11 @@ class AccountUpgradeTests(AccountFixture):
     def migrate(self, **changes):
         body = dict(self.registration("legacy"), **changes)
         return self.accounts.post("migrate", body, self.old_cookie, "", "local")
+
+    def test_password_migration_signs_in_and_fills_only_missing_location(self):
+        self.accounts.post("migrate", self.registration("legacy"), self.old_cookie, "", "192.0.2.1")
+        row = self.accounts.registration_report(1)["records"][0]
+        self.assertEqual((row["method"], row["source"], row["ip"]), ("local", "login", "192.0.2.1"))
 
     def test_timeline_starts_with_real_stocks_without_backdating_events(self):
         started = datetime.fromtimestamp(self.now, BEIJING)

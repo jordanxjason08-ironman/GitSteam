@@ -6,20 +6,20 @@
   'use strict';
 
   const groups = [
-    ['桌宠', 'デスクトップマスコット', 'デスクトップペット', '猫', '데스크톱펫', '데스크탑펫', '고양이', '桌面宠物', '电子宠物', '桌面小猫', 'desktop pet', 'virtual pet', 'kurocat'],
-    ['ai陪伴', 'AIパートナー', 'AIキャラクター', 'AI친구', 'AI동반자', 'ai伴侣', '虚拟伴侣', 'ai恋人', 'ai女友', '聊天伴侣', 'girlfriend', 'clawra', 'aora bot'],
-    ['画布', 'キャンバス', 'ホワイトボード', '캔버스', '화이트보드', '画板', '白板', '无限画布', 'canvas', 'whiteboard', 'cowart'],
-    ['生图', '画像生成', '生成AI', '이미지생성', '文生图', '图片生成', '图像生成', 'image generation', 'image generator', 'image blaster'],
-    ['音效', '効果音', 'サウンド', '효과음', '사운드', '声音生成', '生成声音', '音效创作', 'sound effects', 'sound generation', 'earshot'],
-    ['语音', '音声合成', '読み上げ', '음성합성', '说话', '配音', '声音克隆', 'text to speech', 'tts', 'joyai echo'],
-    ['动捕', 'モーションキャプチャ', '모션캡처', '动作捕捉', '动作采集', 'motion capture', 'mocap', 'camera to blender'],
-    ['原理演示', '体験学習', '仕組み', '원리', '체험학습', '交互学习', '交互原理', '原理图解', '物理演示', 'anatomy', 'aetherviz'],
-    ['课堂', '授業', '教育', '수업', '교육', '上课', '教学', '教师', '互动课堂', 'education', 'openmaic'],
-    ['多智能体', 'マルチエージェント', '다중에이전트', '多agent', '多角色模拟', '群体模拟', '舆论模拟', 'multi agent', 'mirofish'],
-    ['机器人', 'ロボット', '로봇', '桌面机器人', '硬件', 'robot', 'robotics', 'stackchan', 'g1 racer'],
-    ['空间感知', '空間センシング', '공간감지', '人体感知', 'wifi感知', 'wifi sensing', 'ruview'],
-    ['地理', '撮影場所', '地理', '촬영장소', '猜位置', '地点识别', 'geolocation', 'geo sleuth'],
-    ['开源', 'オープンソース', '오픈소스', 'open source']
+    ['桌宠', 'mascota de escritorio', 'mascota virtual', 'gato de escritorio', 'gatito', 'デスクトップマスコット', 'デスクトップペット', '猫', '데스크톱펫', '데스크탑펫', '고양이', '桌面宠物', '电子宠物', '桌面小猫', 'desktop pet', 'virtual pet', 'kurocat'],
+    ['ai陪伴', 'compañero de IA', 'compañera virtual', 'AIパートナー', 'AIキャラクター', 'AI친구', 'AI동반자', 'ai伴侣', '虚拟伴侣', 'ai恋人', 'ai女友', '聊天伴侣', 'girlfriend', 'clawra', 'aora bot'],
+    ['画布', 'lienzo infinito', 'pizarra virtual', 'pizarrón', 'キャンバス', 'ホワイトボード', '캔버스', '화이트보드', '画板', '白板', '无限画布', 'canvas', 'whiteboard', 'cowart'],
+    ['生图', 'generador de imágenes', 'texto a imagen', '画像生成', '生成AI', '이미지생성', '文生图', '图片生成', '图像生成', 'image generation', 'image generator', 'image blaster'],
+    ['音效', 'efectos de sonido', 'generador de sonidos', '効果音', 'サウンド', '효과음', '사운드', '声音生成', '生成声音', '音效创作', 'sound effects', 'sound generation', 'earshot'],
+    ['语音', 'texto a voz', 'síntesis de voz', '音声合成', '読み上げ', '음성합성', '说话', '配音', '声音克隆', 'text to speech', 'tts', 'joyai echo'],
+    ['动捕', 'captura de movimiento', 'foto a 3d', 'celular a blender', 'móvil a blender', 'モーションキャプチャ', '모션캡처', '动作捕捉', '动作采集', 'motion capture', 'mocap', 'camera to blender'],
+    ['原理演示', 'modelo interactivo', 'simulador de física', '体験学習', '仕組み', '원리', '체험학습', '交互学习', '交互原理', '原理图解', '物理演示', 'anatomy', 'aetherviz'],
+    ['课堂', 'aula virtual', 'aula interactiva', 'educación', '授業', '教育', '수업', '교육', '上课', '教学', '教师', '互动课堂', 'education', 'openmaic'],
+    ['多智能体', 'multiagente', 'agentes de IA', 'マルチエージェント', '다중에이전트', '多agent', '多角色模拟', '群体模拟', '舆论模拟', 'multi agent', 'mirofish'],
+    ['机器人', 'robótica', 'robot de escritorio', 'ロボット', '로봇', '桌面机器人', '硬件', 'robot', 'robotics', 'stackchan', 'g1 racer'],
+    ['空间感知', 'detección por wifi', '空間センシング', '공간감지', '人体感知', 'wifi感知', 'wifi sensing', 'ruview'],
+    ['地理', 'geolocalización', 'ubicación de fotos', '撮影場所', '地理', '촬영장소', '猜位置', '地点识别', 'geolocation', 'geo sleuth'],
+    ['开源', 'código abierto', 'software libre', 'オープンソース', '오픈소스', 'open source']
   ];
   const normalize = value => String(value || '').normalize('NFKC').normalize('NFKD')
     .replace(/\p{M}/gu, '').toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();

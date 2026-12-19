@@ -15,7 +15,6 @@ from .github_account import CALLBACK, FLOW_TTL, GitHubAccess
 from .errors import DiscoveryError
 from . import seo
 from .traffic import TrafficStore
-from .traffic_geo import RegionLookup
 
 
 def _traffic_report(traffic, accounts, days):
@@ -190,10 +189,19 @@ class AtlasHandler(SimpleHTTPRequestHandler):
         # Only our loopback reverse proxy provides the sanitized pair of headers.
         secure = self.server.owner_key is not None or "X-Forwarded-Proto" in self.headers or "X-Real-IP" in self.headers
         address = self.client_address[0]
+        registration_ip = address
         if secure:
-            if self.headers.get_all("X-Forwarded-Proto") != ["https"] or not self.headers.get("X-Real-IP"):
-                raise DiscoveryError("https_required", "账号服务需要安全连接。", "请通过 HTTPS 访问本站。", status=403)
-            ip = ipaddress.ip_address(self.headers["X-Real-IP"])
+            ips = self.headers.get_all("X-Real-IP", [])
+            try:
+                if (self.headers.get_all("X-Forwarded-Proto") != ["https"] or len(ips) != 1
+                        or "%" in ips[0] or not ipaddress.ip_address(address).is_loopback):
+                    raise ValueError
+                ip = ipaddress.ip_address(ips[0])
+            except ValueError:
+                raise DiscoveryError("https_required", "无法验证账号请求的安全连接或来源地址。",
+                                     "请通过本站 HTTPS 页面重新提交。", status=403) from None
+            # Keep the full address for new accounts only. Throttle IPv6 by network.
+            registration_ip = str(ip)
             address = str(ip if ip.version == 4 else ipaddress.ip_network((ip, 64), strict=False))
         name = "__Host-atlas" if secure else "atlas-local-" + str(self.server.server_port)
         if self.command == "GET" and path == CALLBACK:
@@ -203,12 +211,12 @@ class AtlasHandler(SimpleHTTPRequestHandler):
             page = """<!doctype html><html lang="zh-CN" data-region="auto"><meta charset="utf-8">
                 <meta name="referrer" content="no-referrer"><meta name="color-scheme" content="dark">
                 <meta name="viewport" content="width=device-width,initial-scale=1">
-                <title data-en="Sign in with GitHub · GitSteam">GitHub 登录 · GitSteam</title><link rel="stylesheet" href="/account.css?v=20261219-intl1">
+                <title data-en="Sign in with GitHub · GitSteam">GitHub 登录 · GitSteam</title><link rel="stylesheet" href="/account.css?v=20261219-signup1">
                 <body class="github-callback"><main><h1>GitSteam</h1>
                 <p id="github-result" role="status" data-en="Checking GitHub authorization…">正在确认 GitHub 授权…</p><a href="/" data-en="Back to GitSteam">返回 GitSteam</a></main>
-                <script src="/locales.js?v=20261219-intl1" defer></script>
-                <script src="/i18n.js?v=20261219-intl1" defer></script>
-                <script src="/account.js?v=20261219-intl1" defer></script></body></html>""".encode()
+                <script src="/locales.js?v=20261220-es1" defer></script>
+                <script src="/i18n.js?v=20261219-manage1" defer></script>
+                <script src="/account.js?v=20261220-es1" defer></script></body></html>""".encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(page)))
@@ -241,9 +249,11 @@ class AtlasHandler(SimpleHTTPRequestHandler):
             name += "-gh"
             lifetime = FLOW_TTL
         elif action == "github/finish":
-            state, cookie = self.server.accounts.finish_github(data, token, read_cookie(name + "-gh"))
+            state, cookie = self.server.accounts.finish_github(data, token, read_cookie(name + "-gh"),
+                                                                registration_ip=registration_ip)
         else:
-            state, cookie = self.server.accounts.post(action, data, token, stamp, address)
+            state, cookie = self.server.accounts.post(action, data, token, stamp, address,
+                                                      registration_ip=registration_ip)
         if cookie is not None:
             self._account_cookie = ("%s=%s; Path=/; Max-Age=%d; HttpOnly; SameSite=Strict%s" %
                                     (name, cookie, lifetime if cookie else 0, "; Secure" if secure else ""))
@@ -321,6 +331,15 @@ class AtlasHandler(SimpleHTTPRequestHandler):
                 return self._json(200, {"catalogVersion": self.service.store.get_meta("catalogVersion", 1)}, head=head)
             if path.startswith("/api/discovery/"):
                 self._require_management()
+            if path == "/api/discovery/registrations":
+                params = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
+                pages = params.get("page", [])
+                if params and (set(params) != {"page"} or len(pages) != 1
+                               or not re.fullmatch(r"[1-9][0-9]{0,8}", pages[0])):
+                    raise DiscoveryError("invalid_page", "注册明细页码必须是正整数。",
+                                         "请从注册地区重新打开明细。", field="page")
+                return self._json(200, self.server.accounts.registration_report(
+                    int(pages[0]) if pages else None), head=head)
             if path == "/api/discovery/traffic":
                 params = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
                 days = params.get("days", ["7"])
@@ -418,6 +437,6 @@ def make_server(service, host="127.0.0.1", port=4183, *, owner_key=None):
         print("traffic unavailable", type(exc).__name__, file=sys.stderr)
         server.traffic = None
     server.accounts = accounts
-    server.regions = RegionLookup(service.config.database_path.parent / "geo")
+    server.regions = accounts.regions
     server.owner_key = owner_key
     return server

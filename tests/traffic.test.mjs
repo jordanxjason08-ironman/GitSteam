@@ -85,7 +85,7 @@ test('a transient failure retries at most once with the original event id',async
 test('site accounts count distinct people separately from current Stars and period signups',async()=>{
   for (const english of [false,true]) {
     const {window}=browser({path:'/manage#updates',english});
-    const output={setAttribute(){},replaceChildren(){this.innerHTML=''}};
+    const output={querySelector:()=>null,setAttribute(){},replaceChildren(){this.innerHTML=''}};
     let click;
     const root={isConnected:true,querySelector:selector=>selector==='[data-report]'?output:{},
       querySelectorAll:()=>[],addEventListener:(_event,handler)=>{click=handler}};
@@ -109,12 +109,12 @@ test('site accounts count distinct people separately from current Stars and peri
 });
 
 const settle = () => new Promise(resolve=>setImmediate(resolve));
-function dashboard(english=false) {
+function dashboard(english=false, origins=null) {
   const {window} = browser({path:'/manage#updates',english});
   const events={}, pending=[], controls=[];
   const chart={innerHTML:'',querySelector:()=>null,getBoundingClientRect:()=>({bottom:0})};
   const output={innerHTML:'', setAttribute(){},replaceChildren(){this.innerHTML='';},querySelectorAll:()=>[],
-    querySelector:q=>q==='#traffic-timeline'?chart:null};
+    querySelector:q=>q==='#traffic-timeline'?chart:q==='.signup-locations'?origins:null};
   const refresh={},status={};
   const root={isConnected:true, querySelectorAll:()=>controls,addEventListener:(name,handler)=>{events[name]=handler;},
     querySelector:q=>q==='[data-report]'?output:q==='[data-refresh]'?refresh:status};
@@ -225,6 +225,8 @@ test('return rate uses only measured visitors and shows the ratio by day and hou
 test('regional search referrals use coarse engine IDs, never raw URLs, blogs or lookalikes',()=>{
   for (const [host,engine] of [['search.yahoo.co.jp','yahoo_jp'],['search.naver.com','naver'],
     ['m.search.naver.com','naver'],['search.daum.net','daum'],['www.google.co.jp','google'],
+    ['www.google.es','google'],['www.google.com.mx','google'],['www.google.com.ar','google'],
+    ['google.cl','google'],['es.search.yahoo.com','yahoo'],['mx.search.yahoo.com','yahoo'],
     ['www.google.co.kr','google'],['cn.bing.com','bing'],['www.baidu.com','baidu'],
     ['blog.naver.com',null],['search.yahoo.co.jp.example.com',null],['search.naver.com.evil.org',null]]){
     const b=browser({referrer:'https://'+host+'/?q=private-text'});
@@ -234,4 +236,45 @@ test('regional search referrals use coarse engine IDs, never raw URLs, blogs or 
     assert.equal(e.data.engine,engine??undefined,host);
     assert.ok(!e.body.includes(host) && !e.body.includes('private-text'));
   }
+});
+
+test('signup IPs require a detail request, disappear on collapse and ignore late responses',async()=>{
+  const handlers={},status={},body={replaceChildren(){this.innerHTML=''},querySelector(){return null}};
+  const panel={open:true,isConnected:true,querySelector:q=>q==='[data-origin-body]'?body:status,
+    addEventListener:(name,fn)=>{handlers[name]=fn}};
+  const d=dashboard(false,panel);
+  d.pending.shift().resolve(sample());
+  await settle();
+  assert.equal(d.pending.length,0);
+  handlers.toggle();
+  const summary={total:4,unrecorded:3,countries:[{country:'Japan',count:1,github:1,backfilled:1}]};
+  const page={...summary,records:[{name:'<tag>',member:1,created:'2026-12-19 01:02:03',
+    source:'login',ip:'192.0.2.1',country:'Japan',city:'Tokyo',method:'github'}],page:1,pages:1};
+  const show=n=>handlers.click({target:{closest:()=>({dataset:{originPage:String(n)}})}});
+  assert.equal(d.pending[0].path,'/api/discovery/registrations');
+  d.pending.shift().resolve(summary);
+  await settle();
+  assert.match(body.innerHTML,/登录补录 1 个，待补录 3/);
+  show(1);
+  assert.equal(d.pending[0].path,'/api/discovery/registrations?page=1');
+  d.pending.shift().resolve(page);
+  await settle();
+  assert.match(body.innerHTML,/192\.0\.2\.1/);
+  assert.match(body.innerHTML,/&lt;tag&gt;/);
+  assert.match(body.innerHTML,/注册 IP（登录补录）/);
+  assert.match(body.innerHTML,/其中补录/);
+  show(0);
+  assert.doesNotMatch(body.innerHTML,/192\.0\.2\.1/);
+  show(1);
+  panel.open=false;
+  handlers.toggle();
+  d.pending.shift().resolve(page);
+  await settle();
+  assert.equal(body.innerHTML,'');
+  panel.open=true;
+  handlers.toggle();
+  d.pending.shift().reject({status:403});
+  await settle();
+  assert.match(status.textContent,/重新登录管理后台/);
+  assert.equal(body.innerHTML,'');
 });

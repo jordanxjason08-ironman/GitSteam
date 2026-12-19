@@ -1,8 +1,8 @@
 # GitSteam · Discover creative GitHub projects through demos
 
-GitSteam is a directory of creative GitHub projects in English, Chinese, Japanese and Korean. Independent developers and creators can watch demos, read practical guides, and follow links to the original code and releases.
+GitSteam is a directory of creative GitHub projects in English, Chinese, Japanese, Korean and Spanish. Independent developers and creators can watch demos, read practical guides, and follow links to the original code and releases.
 
-[Explore in English](https://gitsteam.51winwin.com/en/?utm_source=github) · [Browse the charts](https://gitsteam.51winwin.com/en/charts?utm_source=github) · [简体中文 README](README.md) · [日本語版](https://gitsteam.51winwin.com/ja/) · [한국어판](https://gitsteam.51winwin.com/ko/)
+[Explore in English](https://gitsteam.51winwin.com/en/?utm_source=github) · [Browse the charts](https://gitsteam.51winwin.com/en/charts?utm_source=github) · [简体中文 README](README.md) · [日本語版](https://gitsteam.51winwin.com/ja/) · [한국어판](https://gitsteam.51winwin.com/ko/) · [Español](https://gitsteam.51winwin.com/es/?utm_source=github) · [Guía en español](README.es.md)
 
 **Browse GitHub like you browse Steam.** Half the fun is opening the store with no idea what to play and leaving with three new games on your wishlist.
 
@@ -43,7 +43,7 @@ https://github.com/user-attachments/assets/c5698c1d-3443-4ebe-b436-f0c2a2a74aaa
 
 ## How do I find a project to try?
 
-Switch between featured projects on the [home page](https://gitsteam.51winwin.com/en/). Open a demo to browse videos, images, GIFs, and audio. If a source blocks embedding, follow the link to the creator's page. Press ⌘K or Ctrl+K to search in English, Chinese, Japanese or Korean. Search handles synonyms and common spelling differences.
+Switch between featured projects on the [home page](https://gitsteam.51winwin.com/en/). Open a demo to browse videos, images, GIFs, and audio. If a source blocks embedding, follow the link to the creator's page. Press ⌘K or Ctrl+K to search in English, Chinese, Japanese, Korean or Spanish. Search handles synonyms and common spelling differences.
 
 **How are projects ranked?** The [charts](https://gitsteam.51winwin.com/en/charts) cover projects listed on GitSteam. Popularity uses total GitHub stars at each repository's last check. Newest sorts by repository creation date. Repositories may have different refresh times.
 
@@ -67,13 +67,15 @@ Browse [topics](https://gitsteam.51winwin.com/en/topics) by use case, or see the
 
 Use the sidebar on desktop or the bottom navigation on mobile. The menu in the top right includes quick search, recent views, and the management link.
 
-Choose [English](https://gitsteam.51winwin.com/en/), [简体中文](https://gitsteam.51winwin.com/zh/), [日本語](https://gitsteam.51winwin.com/ja/) or [한국어](https://gitsteam.51winwin.com/ko/) for a fixed language. The [home page](https://gitsteam.51winwin.com/) uses your saved choice or selects a language using region and browser hints. Switch in the header or sign-in window. All editions share one catalog and account system.
+Choose [English](https://gitsteam.51winwin.com/en/), [简体中文](https://gitsteam.51winwin.com/zh/), [日本語](https://gitsteam.51winwin.com/ja/), [한국어](https://gitsteam.51winwin.com/ko/) or [Español](https://gitsteam.51winwin.com/es/) for a fixed language. The [home page](https://gitsteam.51winwin.com/) uses your saved choice or selects a language using region and browser hints. Switch in the header or sign-in window. All editions share one catalog and account system.
 
-Try searching for “デスクトップマスコット” or “데스크톱 펫”. If a guide has changed since translation, Japanese and Korean pages fall back to available English content or the original source. The administrator interface remains in English and Chinese.
+Try searching for “デスクトップマスコット”, “데스크톱 펫” or “mascota de escritorio”. If a guide has changed since translation, Japanese, Korean and Spanish pages fall back to available English content or the original source. The administrator interface remains in English and Chinese.
 
 ## How does GitSteam estimate usage?
 
 Administrators can view activity for today, the last 7 days, or the last 30 days. All periods include today and follow Beijing time. The dashboard counts each active browser once per selected period. A visitor counts as engaged when they open a project, click a download link, or follow a link to a repository. A download click does not confirm a completed download.
+
+Under Site accounts, expand Signups by country to compare local and GitHub signups. For new accounts, the account database stores the signup time, method, full IP address and offline estimates of country and city. Only administrators can open IP details. Accounts missing a record when backfill is enabled get one entry on their next successful sign-in. Country totals include these entries and show their count separately. “Signup IP (added at sign-in)” reflects the network at that sign-in. Subsequent sign-ins and account linking leave it unchanged. A missing location database leaves the location unknown without blocking signup.
 
 The admin traffic dashboard opens on engaged visitors over the last seven days. Select any metric to see its peak, then select a day with hourly data to inspect it. Today opens in hourly view. Times use Beijing time. Dashes indicate untracked or future intervals. New Stars counts successful additions to signed-in collections, including a new addition after removal.
 
@@ -95,7 +97,7 @@ The sign-in prompt appears once per tab for guests. Browser-only stars stay sepa
 
 **Already have a GitSteam account?** Sign in with your password first. Use the invitation to link GitHub and keep your account and stars. If you choose “Not now,” you can still select “Link GitHub” from your account. Signing in directly with an unlinked GitHub account for the first time creates a separate GitSteam account. The two accounts won’t merge.
 
-Choose “Sign up with GitHub” or sign up with a display name, a phone number or email address, and a password. Display names can repeat and may include Chinese characters. Sign in with your phone or email and password. Sessions last 30 days. Include the country code for numbers outside mainland China. Email addresses are case insensitive. Double-check your entry before saving. GitSteam does not send verification codes or offer contact changes or password recovery. Passwords must be 8–128 characters long, with no character class requirements. Select your display name to change your password or sign out.
+Choose “Sign up with GitHub” or sign up with a display name, a phone number or email address, and a password. Display names can repeat and may include Chinese characters, Japanese kana, Korean syllables and Spanish letters such as ñ. Sign in with your phone or email and password. Sessions last 30 days. Include the country code for numbers outside mainland China. Email addresses are case insensitive. Double-check your entry before saving. GitSteam does not send verification codes or offer contact changes or password recovery. Passwords must be 8–128 characters long, with no character class requirements. Select your display name to change your password or sign out.
 
 If you used a username before, verify your original username and password and link GitHub to keep your name and Stars. GitHub will be your only sign-in method. Close the prompt to add a phone or email instead. Select “Used a username?” if you don’t see the prompt.
 

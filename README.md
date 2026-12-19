@@ -1,8 +1,8 @@
 # GitSteam · 看演示，发现 GitHub 上的创意项目
 
-GitSteam 是一个支持中、英、日、韩四种语言的 GitHub 创意项目发现网站。独立开发者和创作者可以先看作者演示、读上手指南，再到原仓库查看代码或下载发行版。
+GitSteam 是一个支持中、英、日、韩、西五种语言的 GitHub 创意项目发现网站。独立开发者和创作者可以先看作者演示、读上手指南，再到原仓库查看代码或下载发行版。
 
-[打开中文站](https://gitsteam.51winwin.com/zh/?utm_source=github) · [逛项目榜单](https://gitsteam.51winwin.com/zh/charts?utm_source=github) · [English README](README.en.md) · [日本語版](https://gitsteam.51winwin.com/ja/) · [한국어판](https://gitsteam.51winwin.com/ko/)
+[打开中文站](https://gitsteam.51winwin.com/zh/?utm_source=github) · [逛项目榜单](https://gitsteam.51winwin.com/zh/charts?utm_source=github) · [English README](README.en.md) · [日本語版](https://gitsteam.51winwin.com/ja/) · [한국어판](https://gitsteam.51winwin.com/ko/) · [Español](https://gitsteam.51winwin.com/es/?utm_source=github) · [Guía en español](README.es.md)
 
 **像逛 Steam 一样逛 GitHub。** 打开游戏商店时，你可能还不知道想玩什么。看完几段预告片，愿望单里却多了好几款游戏。
 
@@ -45,7 +45,7 @@ https://github.com/user-attachments/assets/c5698c1d-3443-4ebe-b436-f0c2a2a74aaa
 
 ## 怎么找到值得一试的项目？
 
-首页可以切换推荐，点击「观看演示」打开当前画面对应的视频、图片、动图或音频。按 ⌘K 或 Ctrl+K 快速搜索，支持中、英、日、韩四种语言、同义词和拼写容错。桌面从左栏切换栏目，手机从底栏切换。右上角的「…」可打开快速查找、最近浏览和管理入口。
+首页可以切换推荐，点击「观看演示」打开当前画面对应的视频、图片、动图或音频。按 ⌘K 或 Ctrl+K 快速搜索，支持中、英、日、韩、西五种语言、同义词和拼写容错。桌面从左栏切换栏目，手机从底栏切换。右上角的「…」可打开快速查找、最近浏览和管理入口。
 
 **榜单怎么排？** [热榜和新作榜](https://gitsteam.51winwin.com/zh/charts) 只比较 GitSteam 已收录的项目。热榜按各仓库最近一次采集时的累计 GitHub Star 数排序，新作榜按仓库创建时间排序。各仓库的采集时间可能不同。
 
@@ -67,8 +67,8 @@ GitSteam 的名称由 Git 和 Steam 连写而成。引用网站时，请附上�
 
 ## 语言和访问
 
-- 使用 [中文](https://gitsteam.51winwin.com/zh/)、[English](https://gitsteam.51winwin.com/en/)、[日本語](https://gitsteam.51winwin.com/ja/) 或 [한국어](https://gitsteam.51winwin.com/ko/) 链接直接进入对应版本。[首页](https://gitsteam.51winwin.com/) 可根据地区和浏览器语言自动选择，页头和登录窗口都能切换，浏览器会记住选择。四个版本共用同一目录和账号。
-- 日文可搜「デスクトップマスコット」，韩文可搜「데스크톱 펫」。项目资料变更且本地稿尚未更新时，显示可用英文或提供原始来源。管理后台保留中英文。
+- 使用 [中文](https://gitsteam.51winwin.com/zh/)、[English](https://gitsteam.51winwin.com/en/)、[日本語](https://gitsteam.51winwin.com/ja/)、[한국어](https://gitsteam.51winwin.com/ko/) 或 [Español](https://gitsteam.51winwin.com/es/) 链接直接进入对应版本。[首页](https://gitsteam.51winwin.com/) 可根据地区和浏览器语言自动选择，页头和登录窗口都能切换，浏览器会记住选择。五个版本共用同一目录和账号。
+- 日文可搜「デスクトップマスコット」，韩文可搜「데스크톱 펫」，西语可搜「mascota de escritorio」。项目资料变更且本地稿尚未更新时，显示可用英文或提供原始来源。管理后台保留中英文。
 - [管理后台](https://gitsteam.51winwin.com/manage#updates) 的流量看板、采集设置与候选区需要独立的管理账号。只有站主指定的 GitHub 数字 ID 所关联的账号能看到菜单入口。个人注册不会获得管理权限。
 
 公网后台由独立的 systemd 服务持续运行，开发机关闭后仍按每周计划采集。管理入口使用独立的 HTTPS 登录，服务端再次校验管理请求。公开状态接口仅返回目录版本。浏览、搜索和演示均可匿名访问。
@@ -87,6 +87,8 @@ GitSteam 的名称由 Git 和 Steam 连写而成。引用网站时，请附上�
 
 在管理后台的「访客分布」切换来源、地区、设备和浏览器，查看各组访客、活跃访客和浏览次数。网页只发送设备和浏览器的类别。服务器用离线 IP 地址库估算国家、省州及城市，流量库不保存 IP 或完整的浏览器标识字符串。代理网络和浏览器的桌面模式可能影响判断。未采集的历史浏览保留在总数中。
 
+在「全站账号」展开「注册地区与各国人数」，可按注册方式查看各国累计人数。新建普通或 GitHub 账号时，账号库单独保存注册时间、方式、完整 IP 以及离线估算的国家和城市。仅管理员主动打开明细时显示 IP。启用补录时缺少记录的历史账号，在下次成功登录时补录一次，标为「注册 IP（登录补录）」。各国人数包含补录并单列其数量。登录补录反映当时的网络出口，后续登录或绑定不再更新。地址库缺失时仍可注册，地区显示未识别。
+
 自托管时，可将 [ip2region](https://www.npmjs.com/package/ip2region/v/4.0.1) 数据包内的 `ip2region_v4.xdb`、`ip2region_v6.xdb` 及许可文件置于 `.work/geo/`。使用 XDB v3 五字段格式，校验文件摘要后再启用。仅生产模式读取本站反向代理覆盖的来源地址。未配置库、本机预览或查不到时显示「未识别」，不调用外部定位服务。
 
 ## 旧网址上的收藏
@@ -101,7 +103,7 @@ GitSteam 的旧网址会自动跳转到新站，项目链接仍会打开对应�
 
 **已有 GitSteam 账号？** 先用密码登录，在提示框中选「使用 GitHub 登录」，确认本站密码后前往 GitHub 授权。点「暂时不用」后仍可在账号中选择「关联 GitHub」。这样会保留原账号和 Star。首次用尚未关联的 GitHub 账号直接登录，会创建独立的 GitSteam 账号。两个账号不会合并。
 
-注册页可直接选「使用 GitHub 注册」。如果选择用密码注册，请填昵称、本人常用的手机号或邮箱（二选一）及密码。昵称支持中文，可以重名。以后用手机号或邮箱和密码登录，登录状态保留 30 天。大陆手机号可直接填 11 位，其他地区请带国际区号，例如 +1。邮箱不区分大小写。请核对输入，本站不发送验证码，也暂不支持更换登录方式或找回密码。密码为 8–128 个字符，不要求混合大小写、数字或特殊符号。点昵称可修改密码或退出。
+注册页可直接选「使用 GitHub 注册」。如果选择用密码注册，请填昵称、本人常用的手机号或邮箱（二选一）及密码。昵称可用中文、日文假名、韩文、英语和西班牙语字母，可以重名。以后用手机号或邮箱和密码登录，登录状态保留 30 天。大陆手机号可直接填 11 位，其他地区请带国际区号，例如 +1。邮箱不区分大小写。请核对输入，本站不发送验证码，也暂不支持更换登录方式或找回密码。密码为 8–128 个字符，不要求混合大小写、数字或特殊符号。点昵称可修改密码或退出。
 
 原先只用用户名登录的用户可以用原用户名和原密码验证账号，再关联 GitHub。关联后只通过 GitHub 登录，原昵称和 Star 保留。关闭提示会进入「继续登录」，也可改用手机号或邮箱和原密码登录。未看到提示时，点登录框的「以前用用户名登录？」。
 
@@ -167,7 +169,7 @@ python3 -m backend --host 127.0.0.1 --port 4183
 | `src/project-guides.json`、`src/chinese-translations.json` | 采集项目的中文介绍、简介和媒体标题译文。 |
 | `dist/locales.js`、`dist/i18n.js`、`dist/project-en.js` | 语言注册表、界面翻译与多语言项目介绍。 |
 | `backend/` | 公开来源读取、媒体提取、评分、任务调度、账号、下载清单、HTTP 与 SQLite。 |
-| `backend/seo.py`、`backend/traffic.py` | 四种语言的公开页面、站点地图和项目索引，以及管理后台的流量统计。 |
+| `backend/seo.py`、`backend/traffic.py` | 五种语言的公开页面、站点地图和项目索引，以及管理后台的流量统计。 |
 | `dist/` | 直接维护的界面源码。`search.js` 负责模糊搜索，`catalog.js` 合并目录，`updates.js` 管理采集与候选。 |
 | `.work/discovery.sqlite3` | 目录、候选、任务和设置。采集批次和迁移前自动在线备份到 `.work/backups/`。 |
 | `.work/accounts.sqlite3` | 个人账号和 Star，登录方式只保留带密钥的摘要。 |

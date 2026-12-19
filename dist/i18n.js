@@ -7,8 +7,19 @@
     zh:{tag:'zh-CN',label:'简体中文',compact:'中文'}, en:{tag:'en',label:'English',compact:'EN'}
   };
   const url = new URL(location.href);
-  const admin = url.pathname === '/manage' || url.pathname === '/local-stars';
-  const valid = code => Object.hasOwn(registry,code) && (!admin || ['zh','en'].includes(code));
+  const management = url.pathname === '/manage';
+  const legacy = url.pathname === '/local-stars';
+  const bilingual = code => ['zh','en'].includes(code);
+  const available = code => Object.hasOwn(registry,code) && (!legacy || bilingual(code));
+  const valid = code => available(code) && (!management || bilingual(code));
+  // Old links and browser history can leave Discover inside the private shell.
+  // Return to the public root so the visitor's normal preference and IP apply.
+  if (management && url.hash === '#discover') {
+    const home = new URL('/',url);
+    const explicit = url.searchParams.get('lang');
+    if (available(explicit) || explicit === 'auto') home.searchParams.set('lang',explicit);
+    location.replace(home.href);
+  }
   const browser = navigator.language?.toLowerCase().split('-')[0] || 'zh';
   const hint = root.dataset.region;
   const regional = valid(hint) && hint !== 'en' ? hint :
@@ -36,6 +47,12 @@
   const sectionLink = section => web ? '/' + lang + '/' + (section === 'discover' ? '' : section) : '#' + section;
   const projectLink = id => (web ? '/' + lang + '/projects/' : '#') + encodeURIComponent(id);
   window.ATLAS_I18N = {lang, locale, valid, t, translate, projectLink, sectionLink};
+  if (management) {
+    for (const anchor of document.querySelectorAll('a[href="#discover"]')) anchor.href = '/';
+    window.addEventListener('hashchange', () => {
+      if (location.hash === '#discover') location.replace('/');
+    });
+  }
   if (web) {
     for (const anchor of document.querySelectorAll('a[href="#charts"],a[href="#discover"],a[href="#latest"],a[href="#topics"]')) {
       anchor.href = sectionLink(anchor.hash.slice(1));
@@ -70,10 +87,16 @@
 
   function change(event) {
     const value = event.target.value;
-    if (!valid(value) && value !== 'auto') return;
+    if (!available(value) && value !== 'auto') return;
     // Keep the current route and search across the language change. Never
     // transfer account fields or replay a pending Star, login or other write.
     const next = new URL(location.href);
+    if (management && value !== 'auto' && !bilingual(value)) {
+      // Never carry the admin route or its query string onto a public page.
+      next.pathname = '/';
+      next.search = '';
+      if (next.hash === '#updates') next.hash = '';
+    }
     next.searchParams.delete('lang');
     if (pathLang) {
       if (value === 'auto') {
@@ -98,7 +121,10 @@
     const select = document.createElement('select');
     select.setAttribute('aria-label', t('切换语言', 'Language'));
     select.append(new Option(t('自动（按地区）', 'Auto (by region)'), 'auto'),
-      ...Object.keys(registry).filter(valid).map(code => new Option(registry[code].label,code)));
+      ...Object.keys(registry).filter(available).map(code => {
+        const note = management && !bilingual(code) ? t('（前往前台）',' (public site)') : '';
+        return new Option(registry[code].label + note,code);
+      }));
     select.value = choice;
     select.addEventListener('change', change);
     const current = document.createElement('span');

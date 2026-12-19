@@ -380,6 +380,8 @@
     options.hidden = !state?.githubEnabled || !['login','register','logout','invite'].includes(mode);
     const signup = mode === 'register' && !options.hidden;
     dialog.toggleAttribute('data-signup', signup);
+    const notice = $('signup-notice');
+    notice.hidden = !['register','login','legacy','migrate'].includes(mode);
     const before = signup ? $('account-note') : guestButton;
     if (options.nextElementSibling !== before) dialog.insertBefore?.(options, before);
     $('github-options').toggleAttribute('data-login-sync', !!withSync());
@@ -569,7 +571,7 @@
     } finally { busy(false); }
   }
 
-  const namePattern = /^[a-zA-Z0-9_\-\u4e00-\u9fff\u3041-\u3096\u30a1-\u30fa\u30fc\uac00-\ud7a3]{3,24}$/;
+  const namePattern = /^[a-zA-ZáéíóúüñÁÉÍÓÚÜÑ0-9_\-\u4e00-\u9fff\u3041-\u3096\u30a1-\u30fa\u30fc\uac00-\ud7a3]{3,24}$/;
   function isPhone(value) {
     const phone = value.replace(/[ ()-]/g,'').replace(/^00/,'+');
     return /^(?:\+86)?1[3-9]\d{9}$/.test(phone) || (!phone.startsWith('+86') && /^\+[1-9]\d{7,14}$/.test(phone));
@@ -633,7 +635,7 @@
       if (mode === 'register' && isPhone(username))
         return fail(t('请勿用手机号做昵称，请换一个昵称。', 'Don’t use a phone number as your display name. Choose another name.'),name);
       if (!namePattern.test(username))
-        return fail(t('昵称需要 3 至 24 个汉字、日文假名、韩文、英文字母、数字、下划线或短横线。', 'Use 3 to 24 characters for your display name. You can use letters, numbers, underscores and hyphens.'),name);
+        return fail(t('昵称需要 3 至 24 个汉字、日文假名、韩文、英语或西班牙语字母、数字、下划线或短横线。', 'Use 3 to 24 characters for your display name. You can use letters, numbers, underscores and hyphens.'),name);
       body.username = username;
     }
     if (signsIn()) {

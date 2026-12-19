@@ -296,6 +296,78 @@
       <div class="timeline-bars ${byHour?'is-hour':points.length>7?'is-month':'is-week'}">${bars}</div></div>`;
   }
 
+  function registrationView(data) {
+    const unknown = t('未识别','Unknown');
+    const recorded = data.total - data.unrecorded;
+    const filled = data.countries.reduce((sum,row)=>sum + row.backfilled,0);
+    const note = t(`共 ${fmt(data.total)} 个账号，注册时记录 ${fmt(recorded-filled)} 个，登录补录 ${fmt(filled)} 个，待补录 ${fmt(data.unrecorded)} 个。`,
+      `${fmt(data.total)} accounts · ${fmt(recorded-filled)} recorded at signup · ${fmt(filled)} added at sign-in · ${fmt(data.unrecorded)} pending.`);
+    const summary = `<p>${note}</p>`;
+    if (!recorded) return summary + `<p>${t('新账号注册或老账号下次登录后，这里会显示各国人数。','Country counts will appear after new signups or returning users sign in.')}</p>`;
+    const countries = data.countries.map(row => `<tr><th scope="row">${escapeText(row.country || unknown)}</th>
+      <td><strong>${fmt(row.count)}</strong></td><td>${fmt(row.count-row.github)}</td><td>${fmt(row.github)}</td><td>${fmt(row.backfilled)}</td></tr>`).join('');
+    const table = `<div class="traffic-scroll" ${data.countries.length>5?'tabindex="0"':''}>
+      <table aria-label="${t('各国注册人数','Accounts by signup country')}"><thead><tr>
+      <th scope="col">${t('国家或地区','Country or region')}</th><th scope="col">${t('注册人数','Total')}</th>
+      <th scope="col">${t('普通注册','Local')}</th><th scope="col">GitHub</th>
+      <th scope="col">${t('其中补录','Of which added later')}</th></tr></thead><tbody>${countries}</tbody></table></div>
+      <p>${t('人数已含补录。地区按 IP 估算，补录反映登录时的网络出口。','Counts include later entries. IP estimates for these entries reflect the location at sign-in.')}</p>`;
+    const toggle = `<button type="button" aria-expanded="${!!data.records}" data-origin-page="${data.records?0:1}">${data.records ?
+      t('收起注册明细','Hide details') : t('查看注册明细与 IP','View signups and IPs')}</button>`;
+    if (!data.records) return summary + table + `<div class="traffic-controls">${toggle}</div>`;
+    const records = data.records.map(row => `<li>
+      <div><strong>${escapeText(row.name)}</strong> #${row.member}<br>${row.method==='github'?'GitHub':t('普通注册','Local')} · ${timestamp(row.created)}</div>
+      <span>${escapeText(row.country || unknown)} · ${escapeText(row.city || unknown)}</span>
+      <div>${row.source==='login' ? t('注册 IP（登录补录）','Signup IP (added at sign-in)') : t('注册 IP','Signup IP')}<br>
+        <code>${escapeText(row.ip || unknown)}</code></div></li>`).join('');
+    return summary + table + `<div class="traffic-head"><div class="traffic-controls">${toggle}</div>
+      <span>${t('按采集时间倒序 · 北京时间','Capture time · newest first · Beijing time')}</span></div>
+      <ul aria-label="${t('注册明细','Signups')}">${records}</ul>
+      ${data.pages>1?`<div class="traffic-controls">
+        <button type="button" data-origin-page="${data.page-1}" ${data.page===1?'disabled':''}>${t('上一页','Previous')}</button>
+        <span>${data.page} / ${data.pages}</span>
+        <button type="button" data-origin-page="${data.page+1}" ${data.page===data.pages?'disabled':''}>${t('下一页','Next')}</button></div>`:''}`;
+  }
+
+  function mountRegistrations(panel) {
+    if (!panel) return;
+    const body = panel.querySelector('[data-origin-body]');
+    const status = panel.querySelector('[role="status"]');
+    let serial = 0, summary;
+    async function show(page) {
+      const request = ++serial;
+      body.replaceChildren();
+      status.textContent = t('正在读取注册地区…','Loading signup locations…');
+      try {
+        const data = !page && summary ? summary : await window.ATLAS_CATALOG.request(
+          '/api/discovery/registrations' + (page?'?page='+page:''));
+        if (request!==serial || !panel.open || !panel.isConnected) return;
+        summary = {total:data.total,unrecorded:data.unrecorded,countries:data.countries};
+        body.innerHTML = registrationView(data);
+        status.textContent = '';
+        if (page !== undefined) body.querySelector('[data-origin-page]')?.focus();
+      } catch (error) {
+        if (request!==serial || !panel.open || !panel.isConnected) return;
+        summary = null;
+        status.textContent = [401,403].includes(error.status) ?
+          t('请重新登录管理后台，再打开注册地区。','Sign in to the admin panel again and reopen signup locations.') :
+          t('无法读取注册地区，请检查网络后收起并重新打开。','Check your connection, then close and reopen signup locations.');
+      }
+    }
+    panel.addEventListener('toggle', () => {
+      if (panel.open) return show();
+      ++serial;
+      summary = null;
+      body.replaceChildren();
+      status.textContent = '';
+    });
+    panel.addEventListener('click', event => {
+      const button = event.target.closest('[data-origin-page]');
+      if (button && !button.disabled) show(Number(button.dataset.originPage));
+    });
+  }
+
+
   function report(data, dimension, view) {
     const started = timestamp(data.startedAt);
     const rows = data.daily.filter(row => row.date >= started.slice(0,10)).reverse();
@@ -313,6 +385,9 @@
         <div class="traffic-account-head"><h3 id="traffic-accounts-title">${t('全站账号','Site accounts')}</h3>
           <span>${t('当前总数不受日期筛选影响','All dates · current totals')}</span></div>
         <div class="traffic-totals" role="group" aria-labelledby="traffic-accounts-title">${totals(accountFields)}</div>
+        <details class="signup-locations"><summary>${t('注册地区与各国人数','Signups by country')}</summary>
+          <div role="status"></div><div data-origin-body></div>
+        </details>
       </section>
       <section id="traffic-timeline" aria-labelledby="timeline-title">${timeline(data,view)}</section>
       ${values.visitors || values.registrations || values.newStars ? `<div class="traffic-breakdown">
@@ -372,6 +447,7 @@
         if (!view.day || view.day < data.from || view.day > data.to || view.day===current?.to) view.day = data.to;
         if (!data.hourly?.length) view.unit = 'day';
         output.innerHTML = report(data, dimension, view);
+        mountRegistrations(output.querySelector('.signup-locations'));
         current = data;
         const start = data.startedAt.slice(0,10);
         const first = data.from <= start ? data.startedAt.slice(0,16).replace('T',' ') : data.from;

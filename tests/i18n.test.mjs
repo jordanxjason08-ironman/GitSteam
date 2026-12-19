@@ -5,11 +5,12 @@ import vm from 'node:vm';
 
 const read = file => readFileSync(new URL('../dist/' + file,import.meta.url),'utf8');
 const source = read('i18n.js');
-function page({region, browser='zh-CN', stored, query='', denied=false, locales=false}={}) {
-  const location = new URL('https://gitsteam.51winwin.com/' + query + '#search');
+function page({region, browser='zh-CN', stored, query='', denied=false, locales=false, hash='#search'}={}) {
+  const location = new URL('https://gitsteam.51winwin.com/' + query + hash);
   const root = {dataset:{region}};
   const select = new EventTarget();
-  select.append = select.setAttribute = () => {};
+  select.append = (...items) => {select.options=items;};
+  select.setAttribute = () => {};
   const current = {setAttribute(){}};
   const label = {append(){}};
   const document = {
@@ -28,15 +29,16 @@ function page({region, browser='zh-CN', stored, query='', denied=false, locales=
   const history = {replaceState(state,_,href){this.state=state;location.href=href;}};
   let reloaded = false;
   location.reload = () => {reloaded=true;};
-  const window = {ATLAS_ACCOUNT:{dialogMode:'register'}};
-  const ctx = vm.createContext({document,window,URL,location,navigator:{language:browser},history,localStorage,Option:class{}});
+  location.replace = next => {location.href=new URL(next,location.href).href;};
+  const window = {addEventListener(name, fn){this[name]=fn;},ATLAS_ACCOUNT:{dialogMode:'register'}};
+  const ctx = vm.createContext({document,window,URL,location,navigator:{language:browser},history,localStorage,Option:class{constructor(label,value){Object.assign(this,{label,value});}}});
   if (locales) vm.runInContext(read('locales.js'),ctx);
   vm.runInContext(source,ctx);
-  return {language:root.lang,choice:select.value,ctx,location,change(value){
+  return {language:root.lang,options:select.options,choice:select.value,ctx,location,change(value){
     select.value=value;
     select.dispatchEvent(new Event('change'));
     assert.equal(reloaded,true);
-    assert.equal(history.state.gitsteamLanguage.query,'桌宠');
+    assert.equal(history.state.gitsteamLanguage.query,hash==='#search'?'桌宠':'');
     assert.equal(history.state.gitsteamLanguage.dialog,'register');
     return [saved.get('gitsteam-language'),location.search,location.hash];
   }};
@@ -112,8 +114,8 @@ test('regional defaults, route precedence and format arguments survive language 
   assert.equal(page({locales:true,query:'?lang=__proto__',region:'ko'}).language,'ko');
 });
 
-test('Japanese and Korean discovery, local search, routes and stale copy protection',()=>{
-  for(const [lang,query,expected] of [['ja','デスクトップマスコット','デモを見る'],['ko','데스크톱 펫','데모 보기']]){
+test('Japanese, Korean and Spanish discovery, local search, routes and stale copy protection',()=>{
+  for(const [lang,query,expected] of [['ja','デスクトップマスコット','デモを見る'],['ko','데스크톱 펫','데모 보기'],['es','mascota de escritorio','Ver demo']]){
     const {ctx}=page({region:lang,locales:true});
     const {document,window}=ctx;
     document.body={classList:{remove(){}}};
@@ -126,6 +128,11 @@ test('Japanese and Korean discovery, local search, routes and stale copy protect
       assert.ok(p.steps.length>0);
     }
     assert.ok(window.ATLAS_SEARCH.search(window.ATLAS_PROJECTS,query).some(p=>p.id==='kurocat'));
+    if(lang==='es'){
+      for(const [term,id] of [['efectos de sonido','earshot'],['lienzo infinito','cowart'],['generador de imagenes','image-blaster']]){
+        assert.ok(window.ATLAS_SEARCH.search(window.ATLAS_PROJECTS,term).some(p=>p.id===id),term);
+      }
+    }
     const node={querySelector:()=>null};
     for (const route of ['discover','all','topics','topic/learning','latest','charts','charts/hot','saved','search']){
       window.ATLAS_DISCOVERY.render(node,route);
@@ -139,5 +146,61 @@ test('Japanese and Korean discovery, local search, routes and stale copy protect
     const p={id,repo:note.repo,guide:{mode:'readme',readmeSha256:'changed'},subtitle:'New source',media:[],steps:[],tags:[]};
     window.ATLAS_LOCALIZE_PROJECTS([p]);
     assert.equal(p.subtitle,'New source');
+  }
+});
+
+test('Discover exits the admin shell and its language menu offers public editions',()=>{
+  const admin = {query:'manage?internal=1',region:'zh',locales:true};
+  const back = page({...admin,hash:'#discover'});
+  assert.equal(back.location.href,'https://gitsteam.51winwin.com/');
+  for(const lang of ['ja','ko','es']){
+    const panel = page({...admin,hash:'#updates'});
+    assert.deepEqual(panel.options.map(o=>o.value),['auto','zh','en','ja','ko','es']);
+    assert.match(panel.options.find(o=>o.value===lang).label,/前往前台/);
+    panel.change(lang);
+    assert.equal(panel.location.href,'https://gitsteam.51winwin.com/'+lang+'/');
+    const search = page(admin);
+    search.change(lang);
+    assert.equal(search.location.href,'https://gitsteam.51winwin.com/'+lang+'/#search');
+    assert.equal(page({region:lang,locales:true,browser:'zh-CN'}).language,lang);
+    assert.equal(page({region:lang,locales:true,stored:'zh'}).language,'zh-CN');
+  }
+  const panel=page({...admin,hash:'#updates'});
+  panel.change('en');
+  assert.equal(panel.location.pathname,'/manage');
+  assert.equal(panel.location.hash,'#updates');
+  panel.location.hash='discover';
+  panel.ctx.window.hashchange();
+  assert.equal(panel.location.href,'https://gitsteam.51winwin.com/');
+  assert.deepEqual(page({query:'local-stars',locales:true}).options.map(o=>o.value),['auto','zh','en']);
+});
+
+test('Spanish addresses, regional browsers, explicit links and manual preferences',()=>{
+  const base={locales:true, region:'es', browser:'en-US'};
+  for(const browser of ['es-ES','es-419','es-MX','es-AR','es-PR']){
+    assert.equal(page({...base,region:'en',browser}).language,'es');
+  }
+  assert.equal(page(base).language,'es');
+  assert.equal(page({...base,stored:'ko'}).language,'ko');
+  assert.equal(page({...base,stored:'en',query:'?lang=auto'}).language,'es');
+  assert.equal(page({...base,query:'ja/?lang=es'}).language,'ja');
+  assert.equal(page({...base,region:'en',browser:'pt-BR'}).language,'en');
+  const detail=page({...base,query:'en/projects/kurocat',hash:''});
+  detail.change('es');
+  assert.equal(detail.location.pathname,'/es/projects/kurocat');
+  const {ctx}=page(base);
+  const {es,ja}=ctx.window.ATLAS_LOCALES;
+  assert.deepEqual(Object.keys(es.messages),Object.keys(ja.messages));
+  for(const [key,text] of Object.entries(es.messages)){
+    const slots=s=>(s.match(/\{\d+\}/g)||[]).sort();
+    assert.deepEqual(slots(text),slots(ja.messages[key]),key);
+  }
+  assert.deepEqual(Object.keys(es.projects),Object.keys(ja.projects));
+  for(const [id,project] of Object.entries(es.projects)){
+    const original=ja.projects[id];
+    assert.equal(project.repo,original.repo);
+    assert.equal(project.revision,original.revision);
+    assert.equal(project.steps.length,original.steps.length);
+    assert.doesNotMatch(JSON.stringify(project),/[ぁ-んァ-ヶ一-龥가-힣]/);
   }
 });

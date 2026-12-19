@@ -711,12 +711,12 @@ body:has(#download-dialog[open]){overflow:hidden}
   .reel-strip .preview-toggle{width:28px}
 }
 
-:lang(en) .film p{line-height:1.56;text-wrap:pretty}
-:lang(en) .film-meta{gap:10px}
-:lang(en) .film-meta>span:first-child{min-width:0}
-:lang(en) .film-meta>span:not(:first-child){white-space:nowrap}
-:lang(en) .film .hero-button,:lang(en) .film .film-save{padding-inline:19px}
-:lang(en) .global-search{width:clamp(240px,23vw,345px)}
+:is(:lang(en),:lang(es)) .film p{line-height:1.56;text-wrap:pretty}
+:is(:lang(en),:lang(es)) .film-meta{gap:10px}
+:is(:lang(en),:lang(es)) .film-meta>span:first-child{min-width:0}
+:is(:lang(en),:lang(es)) .film-meta>span:not(:first-child){white-space:nowrap}
+:is(:lang(en),:lang(es)) .film .hero-button,:is(:lang(en),:lang(es)) .film .film-save{padding-inline:19px}
+:is(:lang(en),:lang(es)) .global-search{width:clamp(240px,23vw,345px)}
 @media(max-width:1150px){
   .discovery-header{gap:13px}
   #menu-toggle{margin-left:-8px}
@@ -724,13 +724,13 @@ body:has(#download-dialog[open]){overflow:hidden}
 @media(max-width:760px){
   .discovery-header{gap:5px}
   #menu-toggle{margin-left:0}
-  :lang(en) .global-search{width:39px}
-  :lang(en) .global-search:focus-within,:lang(en) .global-search:has(input:not(:placeholder-shown)){width:auto}
+  :is(:lang(en),:lang(es)) .global-search{width:39px}
+  :is(:lang(en),:lang(es)) .global-search:focus-within,:is(:lang(en),:lang(es)) .global-search:has(input:not(:placeholder-shown)){width:auto}
 }
 @media(max-width:400px){
   .discovery-header{gap:3px}
-  :lang(en) .film-meta{gap:7px;font-size:13px}
-  :lang(en) .film .hero-button,:lang(en) .film .film-save{padding-inline:14px}
+  :is(:lang(en),:lang(es)) .film-meta{gap:7px;font-size:13px}
+  :is(:lang(en),:lang(es)) .film .hero-button,:is(:lang(en),:lang(es)) .film .film-save{padding-inline:14px}
 }
 
 /* Keep the lettering on the official GitSteam poster clear of the headline. */
@@ -746,12 +746,12 @@ body:has(#download-dialog[open]){overflow:hidden}
 /* Regional typography and navigation within the shared theater. */
 html:lang(ja){--font-ui:"Avenir Next","Hiragino Kaku Gothic ProN","Yu Gothic UI","Meiryo",sans-serif;line-break:strict}
 html:lang(ko){--font-ui:"Avenir Next","Apple SD Gothic Neo","Malgun Gothic",sans-serif;word-break:keep-all;overflow-wrap:anywhere}
-html:is(:lang(ja),:lang(ko)) [data-language]{min-width:62px}
-html:is(:lang(ja),:lang(ko)) .film-meta{gap:10px;flex-wrap:wrap}
-html:is(:lang(ja),:lang(ko)) .film-meta>span{white-space:nowrap}
-html:is(:lang(ja),:lang(ko)) .film-actions :is(.hero-button,.film-save){padding-inline:19px}
-html:is(:lang(ja),:lang(ko)) #account-dialog:has([data-language]:not([hidden])) #account-title{margin-right:105px}
-html:is(:lang(ja),:lang(ko)) .card-description{line-height:1.65;max-height:none}
+html:is(:lang(ja),:lang(ko),:lang(es)) [data-language]{min-width:62px}
+html:is(:lang(ja),:lang(ko),:lang(es)) .film-meta{gap:10px;flex-wrap:wrap}
+html:is(:lang(ja),:lang(ko),:lang(es)) .film-meta>span{white-space:nowrap}
+html:is(:lang(ja),:lang(ko),:lang(es)) .film-actions :is(.hero-button,.film-save){padding-inline:19px}
+html:is(:lang(ja),:lang(ko),:lang(es)) #account-dialog:has([data-language]:not([hidden])) #account-title{margin-right:105px}
+html:is(:lang(ja),:lang(ko),:lang(es)) .card-description{line-height:1.65;max-height:none}
 html:lang(ja) .film p{line-height:1.85;letter-spacing:.015em}
 html:lang(ko) .film p{line-height:1.62;font-weight:500;letter-spacing:-.015em}
 html:lang(ko) :is(.section-heading h2,.discovery-title h1,.project-head h1){letter-spacing:-.025em}
@@ -759,6 +759,8 @@ html:lang(ko) :is(.section-heading h2,.discovery-title h1,.project-head h1){lett
 .home-topics a{min-height:44px;color:var(--muted);font-size:14px;text-decoration:none;display:inline-flex;gap:6px;align-items:center;justify-content:center;white-space:nowrap;padding:0 16px;font-weight:600}
 .home-topics svg{width:15px;height:15px}
 .home-topics a:focus-visible{outline-offset:-3px}
+html:lang(es) .home-topics a{border-bottom:2px solid var(--line);padding-inline:10px}
+html:lang(es) .home-topics a:hover{color:var(--accent);border-color:currentColor}
 html:lang(ja) .home-topics{border-block:1px solid var(--line);gap:0}
 html:lang(ja) .home-topics a{flex:1;min-height:50px;letter-spacing:.02em}
 html:lang(ja) .home-topics a+a{border-inline-start:1px solid var(--line)}
@@ -782,14 +784,14 @@ html:lang(ko) .card-cover{border-radius:15px}
   .home-topics a{padding-inline:13px;font-size:13px;flex-shrink:0}
   html:lang(ja) .home-topics a{min-height:46px;flex:none}
   html:lang(ja) #theater-rail [data-main-nav]{font-size:10.5px;white-space:nowrap}
-  html:is(:lang(ja),:lang(ko)) .film-actions :is(.hero-button,.film-save){padding-inline:14px}
-  html:is(:lang(ja),:lang(ko)) .film-meta{gap:7px;font-size:12px}
-  html:is(:lang(ja),:lang(ko)) .theater-title{font-size:19px}
-  html:is(:lang(ja),:lang(ko)) .account-links{min-width:0}
+  html:is(:lang(ja),:lang(ko),:lang(es)) .film-actions :is(.hero-button,.film-save){padding-inline:14px}
+  html:is(:lang(ja),:lang(ko),:lang(es)) .film-meta{gap:7px;font-size:12px}
+  html:is(:lang(ja),:lang(ko),:lang(es)) .theater-title{font-size:19px}
+  html:is(:lang(ja),:lang(ko),:lang(es)) .account-links{min-width:0}
 }
 @media(max-width:370px){
-  html:is(:lang(ja),:lang(ko)) .discovery-header [data-language]{min-width:50px}
-  html:is(:lang(ja),:lang(ko)) .theater-title::before{display:none}
-  html:is(:lang(ja),:lang(ko)) #account-entry [data-icon]{display:none}
-  html:is(:lang(ja),:lang(ko)) .film-actions :is(.hero-button,.film-save){padding-inline:11px;font-size:13px}
+  html:is(:lang(ja),:lang(ko),:lang(es)) .discovery-header [data-language]{min-width:50px}
+  html:is(:lang(ja),:lang(ko),:lang(es)) .theater-title::before{display:none}
+  html:is(:lang(ja),:lang(ko),:lang(es)) #account-entry [data-icon]{display:none}
+  html:is(:lang(ja),:lang(ko),:lang(es)) .film-actions :is(.hero-button,.film-save){padding-inline:11px;font-size:13px}
 }

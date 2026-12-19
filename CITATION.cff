@@ -10,10 +10,10 @@ abstract: >-
   GitSteam is a multilingual directory for discovering creative GitHub
   projects through demos, practical guides, and charts. Project pages link to
   the original repositories, media sources, and available GitHub releases.
-  The catalog is available in Chinese, English, Japanese and Korean.
+  The catalog is available in Chinese, English, Japanese, Korean and Spanish.
 keywords:
   - GitHub project discovery
   - creative coding
   - generative art
   - project demos
-  - bilingual search
+  - multilingual search

@@ -239,3 +239,23 @@ html[data-variant="gallery"] .updates-message.is-error{background:#382522;color:
 .reader-guide dt{font-weight:600;margin-top:14px}
 .reader-guide dd{margin:4px 0 0;color:var(--muted)}
 .reader-guide+.site-footer{margin-top:20px}
+
+#site-traffic .signup-locations{margin:-6px 0 12px;font-variant-numeric:tabular-nums}
+#site-traffic .signup-locations summary{font-size:15px;font-weight:600;padding:10px 0}
+#site-traffic .signup-locations p{max-width:none;margin-bottom:6px}
+.signup-locations table{border-spacing:0;width:100%;max-width:740px;font-size:14px;color:var(--text)}
+.signup-locations th,.signup-locations td{text-align:right;padding:7px 5px;font-weight:400;border-bottom:1px solid var(--line)}
+.signup-locations th:first-child{text-align:left;padding-left:0;overflow-wrap:anywhere}
+.signup-locations thead th{font-size:13px;color:var(--muted);background:var(--side);position:sticky;top:0}
+.signup-locations strong,.signup-locations code{color:var(--text)}
+.signup-locations td strong{color:var(--accent-strong)}
+.signup-locations ul{padding:0;margin:0;list-style:none;max-height:420px;overflow:auto;scrollbar-width:thin}
+.signup-locations li{display:grid;grid-template-columns:1.2fr 1fr 1.4fr;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.signup-locations li span,.signup-locations li strong{color:var(--text);font-size:14px}
+.signup-locations .traffic-controls button{color:var(--accent-strong);padding-inline:6px}
+.signup-locations .traffic-controls button:disabled{cursor:default}
+@media(max-width:720px){
+  .signup-locations li{grid-template-columns:1fr;gap:4px}
+  .signup-locations thead th{font-size:12px}
+  .signup-locations th,.signup-locations td{padding-inline:3px}
+}
