@@ -221,3 +221,17 @@ test('return rate uses only measured visitors and shows the ratio by day and hou
     assert.doesNotMatch(none.chart.innerHTML,/NaN|undefined|Infinity/);
   }
 });
+
+test('regional search referrals use coarse engine IDs, never raw URLs, blogs or lookalikes',()=>{
+  for (const [host,engine] of [['search.yahoo.co.jp','yahoo_jp'],['search.naver.com','naver'],
+    ['m.search.naver.com','naver'],['search.daum.net','daum'],['www.google.co.jp','google'],
+    ['www.google.co.kr','google'],['cn.bing.com','bing'],['www.baidu.com','baidu'],
+    ['blog.naver.com',null],['search.yahoo.co.jp.example.com',null],['search.naver.com.evil.org',null]]){
+    const b=browser({referrer:'https://'+host+'/?q=private-text'});
+    b.visit('discover',false);
+    const e=b.events[0];
+    assert.equal(e.data.source,engine?'search':'other',host);
+    assert.equal(e.data.engine,engine??undefined,host);
+    assert.ok(!e.body.includes(host) && !e.body.includes('private-text'));
+  }
+});

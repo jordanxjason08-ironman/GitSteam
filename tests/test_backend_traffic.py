@@ -30,6 +30,27 @@ class TrafficTests(unittest.TestCase):
     def event(self, kind="view", source="direct", visitor=None):
         return dict(visitorId=visitor or self.visitor, eventId=str(uuid4()), kind=kind, source=source)
 
+    def test_search_engine_is_optional_validated_and_deduplicated(self):
+        item = dict(self.event("view", "search"), engine="naver")
+        self.store.record(item)
+        self.store.record(item)
+        self.store.record(dict(self.event("project", "search"), engine="naver"))
+        self.store.record(self.event("view", "search"))
+        summary = TrafficStore(self.path, clock=lambda: self.now).summary()
+        self.assertEqual(summary["audience"]["engine"], [dict(label="naver", visitors=1, views=1, engaged=1)])
+        self.assertEqual(next(r for r in summary["sources"] if r["source"] == "search")["views"], 2)
+        for source, engine in [("github", "naver"), ("search", "untrusted.example")]:
+            with self.assertRaises(DiscoveryError) as failure:
+                self.store.record(dict(self.event("view", source), engine=engine))
+            self.assertEqual(failure.exception.field, "engine")
+            self.assertIn("不匹配", failure.exception.message)
+            self.assertIn("移除", failure.exception.action)
+        with sqlite3.connect(self.path) as db:
+            db.execute("DROP TABLE traffic_engine")
+        upgraded = TrafficStore(self.path, clock=lambda: self.now)
+        self.assertNotIn("engine", upgraded.summary()["audience"])
+        self.assertEqual(upgraded.summary()["totals"]["views"], 2)
+
     def test_empty_dates_and_restart(self):
         summary = self.store.summary()
         self.assertEqual(summary["startedAt"], "2026-12-31T23:59:59+08:00")

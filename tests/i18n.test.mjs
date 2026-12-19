@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 const read = file => readFileSync(new URL('../dist/' + file,import.meta.url),'utf8');
 const source = read('i18n.js');
-function page({region, browser='zh-CN', stored, query='', denied=false}={}) {
+function page({region, browser='zh-CN', stored, query='', denied=false, locales=false}={}) {
   const location = new URL('https://gitsteam.51winwin.com/' + query + '#search');
   const root = {dataset:{region}};
   const select = new EventTarget();
@@ -30,6 +30,7 @@ function page({region, browser='zh-CN', stored, query='', denied=false}={}) {
   location.reload = () => {reloaded=true;};
   const window = {ATLAS_ACCOUNT:{dialogMode:'register'}};
   const ctx = vm.createContext({document,window,URL,location,navigator:{language:browser},history,localStorage,Option:class{}});
+  if (locales) vm.runInContext(read('locales.js'),ctx);
   vm.runInContext(source,ctx);
   return {language:root.lang,choice:select.value,ctx,location,change(value){
     select.value=value;
@@ -94,4 +95,49 @@ test('localized URLs override the region and keep the project across language ch
   const regional = page({query:'zh/charts',region:'en'});
   regional.change('auto');
   assert.equal(regional.location.pathname,'/');
+});
+
+test('regional defaults, route precedence and format arguments survive language changes',()=>{
+  const current = page({region:'ja',browser:'en',locales:true});
+  assert.equal(current.language,'ja');
+  assert.equal(page({region:'en',browser:'ko-KR',locales:true}).language,'ko');
+  const explicit=page({region:'ja',stored:'en',locales:true,query:'ko/projects/kurocat'});
+  assert.equal(explicit.language,'ko');
+  const {t}=explicit.ctx.window.ATLAS_I18N;
+  assert.equal(t('','', 'showing',3,7),'전체 7개 중 3개 표시');
+  assert.equal(t('','', 'watchName','KuroCat'),'KuroCat 데모 보기');
+  explicit.change('ja');
+  assert.equal(explicit.location.pathname,'/ja/projects/kurocat');
+  assert.equal(page({locales:true,region:'ko',stored:'ja'}).language,'ja');
+  assert.equal(page({locales:true,query:'?lang=__proto__',region:'ko'}).language,'ko');
+});
+
+test('Japanese and Korean discovery, local search, routes and stale copy protection',()=>{
+  for(const [lang,query,expected] of [['ja','デスクトップマスコット','デモを見る'],['ko','데스크톱 펫','데모 보기']]){
+    const {ctx}=page({region:lang,locales:true});
+    const {document,window}=ctx;
+    document.body={classList:{remove(){}}};
+    document.querySelector=()=>null;
+    window.ATLAS_CATALOG={state:{ready:true}};
+    for(const file of ['projects.js','repository-snapshot.js','project-en.js','search.js','discovery.js']) vm.runInContext(read(file),ctx);
+    const locale=window.ATLAS_LOCALES[lang];
+    for(const p of window.ATLAS_PROJECTS) {
+      assert.equal(p.subtitle,locale.projects[p.id].subtitle);
+      assert.ok(p.steps.length>0);
+    }
+    assert.ok(window.ATLAS_SEARCH.search(window.ATLAS_PROJECTS,query).some(p=>p.id==='kurocat'));
+    const node={querySelector:()=>null};
+    for (const route of ['discover','all','topics','topic/learning','latest','charts','charts/hot','saved','search']){
+      window.ATLAS_DISCOVERY.render(node,route);
+      assert.doesNotMatch(node.innerHTML,/undefined|\{\d+\}/);
+      if(route==='discover'){
+        assert.ok(node.innerHTML.includes(expected));
+        assert.ok(node.innerHTML.includes('/'+lang+'/topic/companions'));
+      }
+    }
+    const [id,note]=Object.entries(locale.projects).find(([,p])=>p.revision);
+    const p={id,repo:note.repo,guide:{mode:'readme',readmeSha256:'changed'},subtitle:'New source',media:[],steps:[],tags:[]};
+    window.ATLAS_LOCALIZE_PROJECTS([p]);
+    assert.equal(p.subtitle,'New source');
+  }
 });

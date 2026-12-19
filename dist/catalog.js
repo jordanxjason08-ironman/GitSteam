@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  const en = window.ATLAS_I18N?.lang === 'en';
+  const en = (window.ATLAS_I18N?.lang || 'zh') !== 'zh';
   const t = window.ATLAS_I18N?.t || ((zh) => zh);
   const state = {online: false, error: null, catalogError: null, status: null, ready: false, catalogVersion: null, featuredIds: []};
   const seedIds = new Set(window.ATLAS_PROJECTS.map(project => project.id));
@@ -12,7 +12,7 @@
     try {
       const response = await fetch(path, {
         ...options, signal: controller.signal, credentials: 'same-origin',
-        headers: {'Accept': 'application/json', 'Accept-Language': en ? 'en' : 'zh-CN', ...(options.body ? {'Content-Type':'application/json','X-Atlas-Client':'web'} : {}), ...(options.headers || {})}
+        headers: {'Accept': 'application/json', 'Accept-Language': window.ATLAS_I18N?.locale?.tag || (en ? 'en' : 'zh-CN'), ...(options.body ? {'Content-Type':'application/json','X-Atlas-Client':'web'} : {}), ...(options.headers || {})}
       });
       let body;
       try { body = await response.json(); } catch {
@@ -30,6 +30,7 @@
           } else {
             message = 'The catalog is unavailable. Your projects are unchanged. Try reloading the catalog later.';
           }
+          message = window.ATLAS_I18N?.translate?.(message) || message;
           action = '';
         }
         throw Object.assign(new Error(message || t('这次请求没有完成，请稍后重试。','The request didn’t finish. Try again later.')), {
@@ -74,7 +75,7 @@
     if ([...seedIds].some(id => !seen.has(id))) {
       throw new Error(t('更新目录缺少原有精选项目。已保留上一次完整资料，请重新更新。', 'The catalog is missing featured projects. Your previous catalog is still available. Reload it to try again.'));
     }
-    if (en) window.ATLAS_PROJECT_EN?.(projects);
+    if (en) (window.ATLAS_LOCALIZE_PROJECTS || window.ATLAS_PROJECT_EN)?.(projects);
     // Keep the array/object identities shared by the existing viewer and discovery page.
     window.ATLAS_PROJECTS.splice(0, window.ATLAS_PROJECTS.length, ...projects);
     const snapshot = window.ATLAS_REPOSITORY_SNAPSHOT;
@@ -85,7 +86,7 @@
     state.catalogVersion = payload.catalogVersion;
     document.querySelectorAll('[data-catalog-count]').forEach(node => { node.textContent = projects.length; });
     const footer = document.querySelector('#catalog-summary');
-    if (footer) footer.textContent = t(`GitSteam · 当前 ${projects.length} 个收录项目`, `GitSteam · ${projects.length} ${projects.length === 1 ? 'project' : 'projects'}`);
+    if (footer) footer.textContent = t(`GitSteam · 当前 ${projects.length} 个收录项目`, `GitSteam · ${projects.length} ${projects.length === 1 ? 'project' : 'projects'}`, "summary", projects.length);
     window.dispatchEvent(new CustomEvent('atlas:catalog-updated', {detail: {count: projects.length}}));
   }
 

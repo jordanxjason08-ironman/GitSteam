@@ -1,7 +1,7 @@
 # GitSteam
 
-> GitSteam 是一个中英双语的 GitHub 创意项目发现网站。独立开发者和创作者可以看作者演示、读上手指南，再到原仓库查看代码和发行版。
-> GitSteam is a directory of creative GitHub projects in English and Chinese. Independent developers and creators can browse demos, read practical guides, and follow links to the original code and releases.
+> GitSteam 是一个支持中、英、日、韩四种语言的 GitHub 创意项目发现网站。独立开发者和创作者可以看作者演示、读上手指南，再到原仓库查看代码和发行版。
+> GitSteam is a directory of creative GitHub projects in English, Chinese, Japanese and Korean. Independent developers and creators can browse demos, read practical guides, and follow links to the original code and releases.
 
 The name GitSteam combines Git and Steam. The official website is [gitsteam.51winwin.com](https://gitsteam.51winwin.com/). Its source repository is [jordanxjason08-ironman/GitSteam](https://github.com/jordanxjason08-ironman/GitSteam).
 
@@ -15,6 +15,8 @@ The repository contains the Python and JavaScript source, tests and curated star
 
 ## Live catalog
 
+- [日本語版](https://gitsteam.51winwin.com/ja/) · [한국어판](https://gitsteam.51winwin.com/ko/)
+- [日本語のランキング](https://gitsteam.51winwin.com/ja/charts) · [한국어 순위](https://gitsteam.51winwin.com/ko/charts)
 - [中文项目目录](https://gitsteam.51winwin.com/zh/) 和 [中文榜单](https://gitsteam.51winwin.com/zh/charts) 随已收录项目更新。
 - [English catalog](https://gitsteam.51winwin.com/en/) and [charts](https://gitsteam.51winwin.com/en/charts) cover the same projects.
 - [Live project index](https://gitsteam.51winwin.com/llms.txt) links to the current catalog. The repository starts with 16 curated projects and 1,340 media references. The live catalog grows independently.

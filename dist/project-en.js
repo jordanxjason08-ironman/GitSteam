@@ -796,8 +796,70 @@
     project.localization = {language: 'en', subtitle: reviewed ? 'edited' : 'native', pending: 0};
   }
 
-  window.ATLAS_PROJECT_EN = projects => {
-    projects.forEach(localize);
+  // Keep upstream identifiers and original captions searchable across languages.
+  function applyEdition(project, edition, translate) {
+    const note = edition.projects?.[project.id];
+    const matches = note && note.repo.toLowerCase() === project.repo?.toLowerCase() &&
+      (!note.revision || note.revision === (project.guide?.reviewedAt || project.guide?.readmeSha256));
+    const guide = project.guide;
+    if (matches) {
+      const original = project.subtitleOriginal || project.subtitle;
+      if (original && !original.startsWith('No English description')) project.subtitleOriginal = original;
+      project.subtitle = note.subtitle;
+      project.tags = [note.tag, ...project.tags.slice(1).map(tag => translate(tag))];
+      if (guide) {
+        guide.originals = guide.originals || {watch:project.watch, steps:project.steps,
+          features:guide.features, requirements:guide.requirements};
+        guide.features = [];
+        guide.requirements = [];
+        guide.mode = 'editorial';
+      }
+      project.steps = note.steps;
+      project.watch = note.watch;
+      project.learn = '';
+      project.boundary = '';
+      project.mediaIntro = '';
+    } else if (project.subtitle?.startsWith('No English description')) {
+      project.subtitle = translate('fallback');
+    }
+    for (const item of [...(project.sources || []), ...(project.liveDemos || []), ...project.media, guide?.entry]) {
+      if (item?.title) item.title = translate(item.title);
+      if (item?.displayNote) item.displayNote = translate(item.displayNote);
+    }
+    if (project.evaluation?.reasons) {
+      const formats = [
+        [/^(\d+) official media items?$/, 'mediaEvidence'],
+        [/^(\d+) official links?$/, 'linkEvidence'],
+        [/^README with (\d+) characters?$/, 'docEvidence'],
+        [/^(\d+) GitHub stars? \(secondary signal\)$/, 'starEvidence'],
+        [/^code updated within (\d+) days? of review$/, 'dayEvidence']
+      ];
+      function evidence(text) {
+        for (const [pattern,key] of formats) {
+          const match = text.match(pattern);
+          if (match) return translate(key,text,match[1]);
+        }
+        return translate(text);
+      }
+      project.evaluation.reasons = project.evaluation.reasons.map(reason => {
+        const match = reason.match(/^(.+?) (\d+\/\d+) · (.+)$/);
+        if (!match) return translate(reason);
+        const [,key,score,detail] = match;
+        return translate(key === 'Documentation' ? 'Documentation quality' : key) + ' ' + score +
+          ' · ' + detail.split(', ').map(evidence).join(translate(', '));
+      });
+    }
+    project.localization.language = edition.tag;
+  }
+
+  window.ATLAS_LOCALIZE_PROJECTS = projects => {
+    const {locale,translate} = window.ATLAS_I18N || {};
+    for (const project of projects) {
+      if (locale?.messages && project.localization?.language === locale.tag) continue;
+      localize(project);
+      if (locale?.messages) applyEdition(project, locale, translate);
+    }
     return projects;
   };
+  window.ATLAS_PROJECT_EN = window.ATLAS_LOCALIZE_PROJECTS;
 })();

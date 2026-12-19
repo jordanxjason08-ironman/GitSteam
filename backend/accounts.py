@@ -27,7 +27,7 @@ INVITE_REPOSITORY = "jordanxjason08-ironman/gitsteam"
 STOCKS = {"members": "members", "favorites": "stars", "star_members": "starredMembers",
           "github_links": "githubLinked"}
 SQL_HOUR = "strftime('%Y-%m-%dT%H', CURRENT_TIMESTAMP, '+8 hours')"
-NAME = re.compile(r"[a-zA-Z0-9_\-\u4e00-\u9fff]{3,24}")
+NAME = re.compile(r"[a-zA-Z0-9_\-\u4e00-\u9fff\u3041-\u3096\u30a1-\u30fa\u30fc\uac00-\ud7a3]{3,24}")
 RESERVED = {"admin", "administrator", "root", "gitsteam", "gitanidea", "moderator", "管理员", "官方账号", "创意放映室"}
 GUEST = {"user": None, "favorites": []}
 LEGACY_GITHUB = "github:"  # Ordinary login identifiers are always 64 hex digits.
@@ -480,7 +480,7 @@ class Accounts:
         name, password = data.get("username"), data.get("password")
         if not isinstance(name, str) or not NAME.fullmatch(name):
             raise DiscoveryError("invalid_name", "原用户名格式不正确。",
-                                 "请用 3 至 24 个汉字、字母、数字、下划线或短横线。", field="username")
+                                 "请用 3 至 24 个汉字、日文假名、韩文、英文字母、数字、下划线或短横线。", field="username")
         if not isinstance(password, str) or not 1 <= len(password) <= 128 or re.search(r"[\ud800-\udfff]", password):
             raise DiscoveryError("invalid_password", "原密码为空或格式不正确。", "请填写原账号密码。", field="password")
         self._throttle("migrate", address, name)
@@ -784,7 +784,7 @@ class Accounts:
             label = "昵称" if signup else "原用户名"
             if not isinstance(name, str) or not NAME.fullmatch(name):
                 raise DiscoveryError("invalid_name", label + "格式不正确。",
-                                     "请用 3 至 24 个汉字、字母、数字、下划线或短横线。", field="username")
+                                     "请用 3 至 24 个汉字、日文假名、韩文、英文字母、数字、下划线或短横线。", field="username")
             if signup and name.lower() in RESERVED:
                 raise DiscoveryError("unavailable_name", "这个昵称无法用于注册。", "请换一个昵称。", field="username", status=409)
             if signup and _phone(name):

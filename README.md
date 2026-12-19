@@ -1,8 +1,8 @@
 # GitSteam · 看演示，发现 GitHub 上的创意项目
 
-GitSteam 是一个中英双语的 GitHub 创意项目发现网站。独立开发者和创作者可以先看作者演示、读上手指南，再到原仓库查看代码或下载发行版。
+GitSteam 是一个支持中、英、日、韩四种语言的 GitHub 创意项目发现网站。独立开发者和创作者可以先看作者演示、读上手指南，再到原仓库查看代码或下载发行版。
 
-[打开中文站](https://gitsteam.51winwin.com/zh/?utm_source=github) · [逛项目榜单](https://gitsteam.51winwin.com/zh/charts?utm_source=github) · [English README](README.en.md)
+[打开中文站](https://gitsteam.51winwin.com/zh/?utm_source=github) · [逛项目榜单](https://gitsteam.51winwin.com/zh/charts?utm_source=github) · [English README](README.en.md) · [日本語版](https://gitsteam.51winwin.com/ja/) · [한국어판](https://gitsteam.51winwin.com/ko/)
 
 **像逛 Steam 一样逛 GitHub。** 打开游戏商店时，你可能还不知道想玩什么。看完几段预告片，愿望单里却多了好几款游戏。
 
@@ -45,7 +45,7 @@ https://github.com/user-attachments/assets/c5698c1d-3443-4ebe-b436-f0c2a2a74aaa
 
 ## 怎么找到值得一试的项目？
 
-首页可以切换推荐，点击「观看演示」打开当前画面对应的视频、图片、动图或音频。按 ⌘K 或 Ctrl+K 快速搜索，支持中英文、同义词和拼写容错。桌面从左栏切换栏目，手机从底栏切换。右上角的「…」可打开快速查找、最近浏览和管理入口。
+首页可以切换推荐，点击「观看演示」打开当前画面对应的视频、图片、动图或音频。按 ⌘K 或 Ctrl+K 快速搜索，支持中、英、日、韩四种语言、同义词和拼写容错。桌面从左栏切换栏目，手机从底栏切换。右上角的「…」可打开快速查找、最近浏览和管理入口。
 
 **榜单怎么排？** [热榜和新作榜](https://gitsteam.51winwin.com/zh/charts) 只比较 GitSteam 已收录的项目。热榜按各仓库最近一次采集时的累计 GitHub Star 数排序，新作榜按仓库创建时间排序。各仓库的采集时间可能不同。
 
@@ -67,7 +67,8 @@ GitSteam 的名称由 Git 和 Steam 连写而成。引用网站时，请附上�
 
 ## 语言和访问
 
-- 分享指定语言的页面可用 [中文站](https://gitsteam.51winwin.com/zh/) 或 [英文站](https://gitsteam.51winwin.com/en/)，以往的 `?lang=zh` 和 `?lang=en` 链接仍可用。[自动选择语言的首页](https://gitsteam.51winwin.com/) 在中国大陆 IP 默认显示简体中文，其他公网 IP 默认显示英文。内网和本地预览参考浏览器语言。页头和登录窗口都能切换语言，当前浏览器会记住选择。选择「自动（按地区）」即可恢复自动判断。
+- 使用 [中文](https://gitsteam.51winwin.com/zh/)、[English](https://gitsteam.51winwin.com/en/)、[日本語](https://gitsteam.51winwin.com/ja/) 或 [한국어](https://gitsteam.51winwin.com/ko/) 链接直接进入对应版本。[首页](https://gitsteam.51winwin.com/) 可根据地区和浏览器语言自动选择，页头和登录窗口都能切换，浏览器会记住选择。四个版本共用同一目录和账号。
+- 日文可搜「デスクトップマスコット」，韩文可搜「데스크톱 펫」。项目资料变更且本地稿尚未更新时，显示可用英文或提供原始来源。管理后台保留中英文。
 - [管理后台](https://gitsteam.51winwin.com/manage#updates) 的流量看板、采集设置与候选区需要独立的管理账号。只有站主指定的 GitHub 数字 ID 所关联的账号能看到菜单入口。个人注册不会获得管理权限。
 
 公网后台由独立的 systemd 服务持续运行，开发机关闭后仍按每周计划采集。管理入口使用独立的 HTTPS 登录，服务端再次校验管理请求。公开状态接口仅返回目录版本。浏览、搜索和演示均可匿名访问。
@@ -134,7 +135,7 @@ python3 -m backend --host 127.0.0.1 --port 4183
 
 周期任务只在后台服务运行时执行。公网服务由 systemd 管理并开机启动。本地预览依赖对应本机进程。目录、候选、任务与设置持久化到 SQLite。服务关闭后不会继续采集，下次启动会检查错过的更新。界面显示最近任务、进度、部分成功及具体失败原因。
 
-## 双语介绍与媒体预览
+## 多语言介绍与媒体预览
 
 详情页直接说明项目用途、操作和限制。已整理的项目还写明值得借鉴的做法，手机可点“看介绍”跳到正文。收录理由、原简介和来源在正文下方。新项目自动从 README 提取说明，缺少操作资料时只展示有依据的部分。
 
@@ -164,9 +165,9 @@ python3 -m backend --host 127.0.0.1 --port 4183
 | --- | --- |
 | `src/project-copy.json`、`src/media-inventory.json` | 16 个精选项目的人工文案与 1,340 条官方媒体记录。 |
 | `src/project-guides.json`、`src/chinese-translations.json` | 采集项目的中文介绍、简介和媒体标题译文。 |
-| `dist/i18n.js`、`dist/project-en.js` | 界面语言与英文项目介绍。 |
+| `dist/locales.js`、`dist/i18n.js`、`dist/project-en.js` | 语言注册表、界面翻译与多语言项目介绍。 |
 | `backend/` | 公开来源读取、媒体提取、评分、任务调度、账号、下载清单、HTTP 与 SQLite。 |
-| `backend/seo.py`、`backend/traffic.py` | 双语公开页面、站点地图和项目索引，以及管理后台的流量统计。 |
+| `backend/seo.py`、`backend/traffic.py` | 四种语言的公开页面、站点地图和项目索引，以及管理后台的流量统计。 |
 | `dist/` | 直接维护的界面源码。`search.js` 负责模糊搜索，`catalog.js` 合并目录，`updates.js` 管理采集与候选。 |
 | `.work/discovery.sqlite3` | 目录、候选、任务和设置。采集批次和迁移前自动在线备份到 `.work/backups/`。 |
 | `.work/accounts.sqlite3` | 个人账号和 Star，登录方式只保留带密钥的摘要。 |

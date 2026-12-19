@@ -29,6 +29,10 @@
   }
   const labels = en ? {all:'All', video:'Video', image:'Image', gif:'GIF', audio:'Audio'} :
     {all:'全部', video:'视频', image:'图片', gif:'动图', audio:'音频'};
+  const i18n = window.ATLAS_I18N;
+  if (i18n?.locale?.messages) Object.assign(labels, {
+    all:t('全部','All'),video:t('视频','Video'),image:t('图片','Image'),gif:'GIF',audio:t('音频','Audio')
+  });
   const filters = en ? {...labels, video:'Videos', image:'Images', gif:'GIFs'} : labels;
   const storageKey = 'creative-atlas-viewed-v1';
   const account = window.ATLAS_ACCOUNT, tabKey = 'atlas-tab-views';
@@ -117,8 +121,8 @@
       blocks.push('<section><' + heading + '>' + title + '</' + heading + '><div>' + body + '</div></section>');
     }
     const paragraphs = texts => (texts || []).filter(Boolean).map(s => '<p>' + esc(s) + '</p>').join('');
-    if (guide.mode === 'edited' || guide.mode === 'readme') {
-      block(t('能做什么','What it does'), paragraphs([p.watch]));
+    if (['edited','readme','editorial'].includes(guide.mode)) {
+      block(guide.mode === 'editorial' ? t('项目看点','Overview') : t('能做什么','What it does'), paragraphs([p.watch]));
       block(t('主要功能','Key features'), paragraphs(guide.features));
       block(t('使用条件与限制','Requirements and limitations'), paragraphs(guide.requirements));
       if (p.steps?.length) {
@@ -145,13 +149,13 @@
   function projectSource(p) {
     if (p.origin !== 'github-discovery') return '';
     const g = p.guide || {};
-    const edited = g.mode === 'edited';
+    const edited = g.mode === 'edited' || g.mode === 'editorial';
     const extracted = g.mode === 'readme' && (p.watch || p.steps?.length || g.features?.length || g.requirements?.length);
-    const label = edited ? t('根据官方 README 整理','Based on the official README') : extracted ? t('自动摘自官方 README','Extracted from the official README') : t('GitHub 仓库资料','GitHub repository');
-    const pending = !en && p.localization?.pending ? ' · 部分译文准备中' : '';
+    const label = g.mode === 'editorial' ? t('本站介绍','Site notes') : edited ? t('根据官方 README 整理','Based on the official README') : extracted ? t('自动摘自官方 README','Extracted from the official README') : t('GitHub 仓库资料','GitHub repository');
+    const pending = !en && !i18n?.locale?.messages && p.localization?.pending ? ' · 部分译文准备中' : '';
     const model = !edited && p.evaluation?.mode === 'model' ? t(' · AI 辅助简介',' · AI-assisted summary') : '';
     const media = p.media.length ? '' : t(' · 暂无官方演示',' · No official demo available');
-    const reviewed = edited && g.reviewedAt ? ' · ' + esc(g.reviewedAt.replace(/-/g, '/')) : '';
+    const reviewed = g.mode === 'edited' && g.reviewedAt ? ' · ' + esc(g.reviewedAt.replace(/-/g, '/')) : '';
     return '<p class="source-note guide-source">' + externalLink(p.readme, label) + reviewed + model + pending + media + '</p>';
   }
 
@@ -205,7 +209,7 @@
       if (tag) {
         $('.release-from span',panel).textContent = ' · ' + tag;
         source.href = base + '/archive/refs/tags/' + encodeURIComponent(tag) + '.zip';
-        $('.source-download p',panel).textContent = t(tag + ' 的源代码，需按项目说明运行。', `Source code for ${tag}. Follow the project instructions to run it.`);
+        $('.source-download p',panel).textContent = t(tag + ' 的源代码，需按项目说明运行。', `Source code for ${tag}. Follow the project instructions to run it.`, "sourceTag", tag);
       }
       if (!packages.length) {
         const message = tag ? t('这个版本未找到适用的安装包。','No compatible packages found for this release. ') : t('暂未找到正式发布版。','No stable release found. ');
@@ -233,7 +237,7 @@
           if (!primary) return '<li>'+externalLink(url,label)+'<small>'+esc(f.name)+'</small></li>';
           return '<p class="package-info">'+esc(label)+'</p><small>'+esc(f.name)+'</small>' +
             '<a class="button button-primary package-link" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">' +
-            icon('download') + esc(t(`下载 ${os} 版`, `Download for ${os}`)) + '</a>';
+            icon('download') + esc(t(`下载 ${os} 版`, `Download for ${os}`, "os", os)) + '</a>';
         };
         const first = list[0];
         const incompatible = arch && first.arch && first.arch !== '通用' && first.arch !== arch;
@@ -243,13 +247,13 @@
           files.innerHTML = '<p>'+(incompatible ? t('没有匹配当前处理器的文件。请核对目标设备。','No files match this processor. Check your target device before choosing a file.') : help) +
             '</p><ul>'+list.map(f=>row(f,false)).join('')+'</ul>';
         } else {
-          files.innerHTML = row(first,true) + (list.length>1 ? '<details><summary>' + t(`其他文件（${list.length-1}）`, `Other files (${list.length-1})`) + '</summary><ul>' +
+          files.innerHTML = row(first,true) + (list.length>1 ? '<details><summary>' + t(`其他文件（${list.length-1}）`, `Other files (${list.length-1})`, "otherFiles", list.length-1) + '</summary><ul>' +
             list.slice(1).map(f=>row(f,false)).join('') + '</ul></details>' : '');
         }
       }
       options.querySelectorAll('[data-system]').forEach(b=>b.onclick=()=>choose(b.dataset.system));
       if (matched) choose(device.system);
-      else files.textContent = device.system ? t(`该版本未找到 ${device.system} 安装包。请选择要下载到的系统。`, `No ${device.system} package for this release. Choose another platform.`) : t('请选择目标系统，查看对应文件。','Choose a platform to view available files.');
+      else files.textContent = device.system ? t(`该版本未找到 ${device.system} 安装包。请选择要下载到的系统。`, `No ${device.system} package for this release. Choose another platform.`, "missingPackage", device.system) : t('请选择目标系统，查看对应文件。','Choose a platform to view available files.');
     }
 
     async function load() {
@@ -275,7 +279,7 @@
 
   function projectGuide(p) {
     if (p.origin === 'github-discovery') return guideDetails(p);
-    return `<section class="playbook-how"><h2>${t('怎么体验','How to try it')}</h2><ol class="play-steps">${p.steps.map(s=>`<li>${esc(s)}</li>`).join('')}</ol></section><section class="playbook-watch"><h3>${t('先看哪个演示','Where to start')}</h3><p class="watch-for">${esc(p.watch)}</p></section><section class="playbook-learn"><h3>${t('可以借鉴的做法','Ideas to borrow')}</h3><p>${esc(p.learn)}</p></section>${p.boundary?`<p class="project-boundary">${esc(p.boundary)}</p>`:''}`;
+    return `<section class="playbook-how"><h2>${t('怎么体验','How to try it')}</h2><ol class="play-steps">${p.steps.map(s=>`<li>${esc(s)}</li>`).join('')}</ol></section><section class="playbook-watch"><h3>${t('先看哪个演示','Where to start')}</h3><p class="watch-for">${esc(p.watch)}</p></section>${p.learn ? `<section class="playbook-learn"><h3>${t('可以借鉴的做法','Ideas to borrow')}</h3><p>${esc(p.learn)}</p></section>` : ''}${p.boundary?`<p class="project-boundary">${esc(p.boundary)}</p>`:''}`;
   }
   function renderProject(id) {
     const p = projects.find(item => item.id === id) || projects[0];
@@ -294,8 +298,8 @@
     <div class="viewer-grid${p.origin === 'github-discovery' ? ' with-guide' + (p.media.length ? '' : ' text-only') : ''}"><section class="screening" aria-label="${t('项目媒体播放器','Project media player')}"><div id="stage" class="stage"></div><div id="media-caption" class="media-caption"></div><p class="source-note">${esc(p.mediaIntro || t('视频、截图与动图均引用项目官方展示内容。','Videos, screenshots and GIFs come from the project’s official sources.'))}</p></section><aside class="playbook" id="project-guide" tabindex="-1" aria-label="${p.origin === 'github-discovery' ? t('项目介绍与用法','Project overview and usage') : t('体验与借鉴','How to try it and what to learn')}">${projectGuide(p)}</aside></div>
     ${p.origin === 'github-discovery' ? `<div class="guide-evidence">${projectSource(p)}${originalText(p.subtitleOriginal, p.guide?.mode === 'edited' ? t('查看仓库原简介','View original repository description') : t('查看英文原文','View original text'))}</div>` : ''}
     <section class="gallery-section" aria-label="${t('全部官方媒体','All official media')}"><div class="gallery-top"><div class="media-filters" role="toolbar" aria-label="${t('按媒体类型筛选','Filter by media type')}">${Object.entries(filters).filter(([key]) => key === 'all' || c[key]>0).map(([key,label])=>`<button class="filter-button" type="button" data-filter="${key}" aria-pressed="${key==='all'}">${label}<span class="filter-count">${c[key]}</span><span class="filter-line" aria-hidden="true"></span></button>`).join('')}</div><label class="media-search" for="media-search">${icon('search')}<input id="media-search" type="search" placeholder="${t('搜索演示标题','Search titles')}" autocomplete="off" aria-label="${t('搜索当前项目的媒体标题','Search media titles in this project')}"></label></div><div class="gallery-description"><p id="gallery-count"></p><p>${t('点击媒体切换到上方观看','Select an item to view it above')}</p></div><div id="media-grid" class="media-grid"></div><div id="gallery-empty" class="gallery-empty" hidden></div><div id="load-more-wrap" class="load-more-wrap" hidden><button id="load-more" class="button" type="button">${t('显示更多媒体','Show more')}</button></div></section>
-    ${p.liveDemos?.length?`<section class="demo-section" aria-labelledby="demo-title"><h2 id="demo-title" class="section-title">${p.origin === 'github-discovery' ? t('项目相关链接','Project links') : t('继续体验','More demos')}</h2><div class="demo-links">${p.liveDemos.slice(0,8).map(d=>externalLink(d.url,d.title,'button')).join('')}</div>${p.liveDemos.length>8?`<details class="sources-section"><summary>${t(`查看其余 ${p.liveDemos.length-8} 个体验入口`, `Show ${p.liveDemos.length-8} more`)}</summary><div class="demo-links">${p.liveDemos.slice(8).map(d=>externalLink(d.url,d.title,'button')).join('')}</div></details>`:''}${playable?`<details class="live-preview"><summary>${t('在本站打开互动演示：','Try the interactive demo here · ')}${esc(playable.title)}</summary><iframe data-live-src="${esc(safeUrl(playable.url))}" title="${esc(p.name)}${t(' 官方互动演示',' interactive demo')}" loading="lazy" allow="fullscreen; autoplay; gamepad" sandbox="allow-scripts allow-same-origin allow-pointer-lock"></iframe><p class="source-note">${t('若原站限制内嵌，可使用上方入口打开。','If the demo won’t load here, open it using the link above.')}</p></details>`:''}</section>`:''}
-    <details class="sources-section"><summary>${t(`查看本项目的 ${p.sources.length} 个媒体来源`, `View ${englishCount(p.sources.length, 'media source')}`)}</summary><ul class="sources-list">${p.sources.map(s=>`<li>${externalLink(s.url,s.title)}</li>`).join('')}</ul></details>`;
+    ${p.liveDemos?.length?`<section class="demo-section" aria-labelledby="demo-title"><h2 id="demo-title" class="section-title">${p.origin === 'github-discovery' ? t('项目相关链接','Project links') : t('继续体验','More demos')}</h2><div class="demo-links">${p.liveDemos.slice(0,8).map(d=>externalLink(d.url,d.title,'button')).join('')}</div>${p.liveDemos.length>8?`<details class="sources-section"><summary>${t(`查看其余 ${p.liveDemos.length-8} 个体验入口`, `Show ${p.liveDemos.length-8} more`, "more", p.liveDemos.length-8)}</summary><div class="demo-links">${p.liveDemos.slice(8).map(d=>externalLink(d.url,d.title,'button')).join('')}</div></details>`:''}${playable?`<details class="live-preview"><summary>${t('在本站打开互动演示：','Try the interactive demo here · ')}${esc(playable.title)}</summary><iframe data-live-src="${esc(safeUrl(playable.url))}" title="${esc(p.name)}${t(' 官方互动演示',' interactive demo')}" loading="lazy" allow="fullscreen; autoplay; gamepad" sandbox="allow-scripts allow-same-origin allow-pointer-lock"></iframe><p class="source-note">${t('若原站限制内嵌，可使用上方入口打开。','If the demo won’t load here, open it using the link above.')}</p></details>`:''}</section>`:''}
+    <details class="sources-section"><summary>${t(`查看本项目的 ${p.sources.length} 个媒体来源`, `View ${englishCount(p.sources.length, 'media source')}`, "sources", p.sources.length)}</summary><ul class="sources-list">${p.sources.map(s=>`<li>${externalLink(s.url,s.title)}</li>`).join('')}</ul></details>`;
     $('#media-search').addEventListener('input', event => { state.query = event.target.value; state.limit=24; renderGallery(); });
     $('.guide-jump')?.addEventListener('click', () => {
       const target = $('#project-guide');
@@ -308,7 +312,7 @@
     });
     window.ATLAS_DISCOVERY?.onProject(p);
     renderStage(); renderGallery();
-    announce(t(`正在浏览 ${p.name}，共 ${p.media.length} 项官方媒体。`, `Viewing ${p.name} with ${englishCount(p.media.length, 'official media item')}.`));
+    announce(t(`正在浏览 ${p.name}，共 ${p.media.length} 项官方媒体。`, `Viewing ${p.name} with ${englishCount(p.media.length, 'official media item')}.`, "viewing", p.name, p.media.length));
   }
   function stageControls() {
     return `<div class="stage-controls"><button class="stage-control" type="button" data-stage="previous" aria-label="${t('观看上一项媒体','View previous item')}" ${state.project.media.length<2?'disabled':''}>${t('上一项','Previous')}</button><button class="stage-control" type="button" data-stage="next" aria-label="${t('观看下一项媒体','View next item')}" ${state.project.media.length<2?'disabled':''}>${t('下一项','Next')}</button></div>`;
@@ -429,14 +433,14 @@
     const list=filtered(), shown=list.slice(0,state.limit);
     const urls=new Map(shown.map(m=>[m.id,galleryUrls(m)]));
     grid.innerHTML=shown.map(m=>mediaCard(m,urls.get(m.id)[0])).join('');
-    $('#gallery-count').textContent=list.length ? t(`显示 ${shown.length} / ${list.length} 项媒体`, `Showing ${shown.length} of ${englishCount(list.length,'item')}`) : t('没有匹配的媒体','No matching media');
+    $('#gallery-count').textContent=list.length ? t(`显示 ${shown.length} / ${list.length} 项媒体`, `Showing ${shown.length} of ${englishCount(list.length,'item')}`, "showing", shown.length, list.length) : t('没有匹配的媒体','No matching media');
     const empty=$('#gallery-empty');empty.hidden=list.length>0;
     if(!list.length) empty.innerHTML = state.query ?
       t('<strong>没有找到这个标题</strong>换一个关键词，或清空搜索后继续浏览。','<strong>No matching titles</strong>Try another keyword or clear the search.') :
       t('<strong>暂无此类公开媒体</strong>可以切换其他类型，或查看下方官方体验入口。','<strong>No media of this type</strong>Try another filter or explore the project links below.');
     $('#load-more-wrap').hidden=shown.length>=list.length;
     const more = Math.min(24,list.length-shown.length);
-    $('#load-more').textContent = t(`再显示 ${more} 项媒体`, `Show ${more} more`);
+    $('#load-more').textContent = t(`再显示 ${more} 项媒体`, `Show ${more} more`, "more", more);
     grid.querySelectorAll('img').forEach(img=>{
       const ready=()=>img.parentElement?.querySelector('.thumb-loading')?.remove();
       const failed=()=>{
@@ -453,7 +457,7 @@
     state.current=media;renderStage();
     document.querySelectorAll('[data-media]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.media===id)));
     if(scroll)$('#stage').scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',block:'start'});
-    announce(t(`已选择${labels[assetKind(media)]||'演示'}：${media.title}`, `Selected ${media.title}`));
+    announce(t(`已选择${labels[assetKind(media)]||'演示'}：${media.title}`, `Selected ${media.title}`, "selected", media.title));
   }
   function advance(direction) {
     const list=filtered();const pool=list.length?list:state.project.media;
@@ -485,12 +489,12 @@
   }
   function overview() {
     stopMedia();state.project=null;state.current=null;updateNavigation(null);document.title=t('全部项目 · GitSteam','All projects · GitSteam');
-    main.innerHTML=`<section class="overview-heading"><h1>${t(`${projects.length}种想法，逐个看。`, `Explore ${englishCount(projects.length, 'project')}`)}</h1><p>${t('从行为养成、角色陪伴，到互动课堂、生成世界。选一个项目，观看它的官方展示。','Explore habit trackers, virtual companions, interactive classrooms and generated worlds. Select a project to see its demos.')}</p></section><div class="overview-grid">${projects.map(p=>{
+    main.innerHTML=`<section class="overview-heading"><h1>${t(`${projects.length}种想法，逐个看。`, `Explore ${englishCount(projects.length, 'project')}`, "explore", projects.length)}</h1><p>${t('从行为养成、角色陪伴，到互动课堂、生成世界。选一个项目，观看它的官方展示。','Explore habit trackers, virtual companions, interactive classrooms and generated worlds. Select a project to see its demos.')}</p></section><div class="overview-grid">${projects.map(p=>{
       const cover=p.media.find(m=>m.id===p.featuredId)?.poster||p.media.find(m=>assetKind(m)==='image')?.url||p.media.find(m=>assetKind(m)==='gif')?.url;
       const c=counts(p);
-      return `<a class="overview-card" href="#${esc(p.id)}"><div class="overview-visual">${cover?`<img src="${esc(safeUrl(cover))}" alt="${esc(p.name)}${t('官方展示',' official preview')}" loading="lazy">`:`<span class="overview-placeholder">${esc(p.name)}</span>`}</div><h2>${esc(p.name)}</h2><p>${esc(p.subtitle)}</p><span class="overview-count">${t(`${c.all} 项媒体`, englishCount(c.all,'media item'))}${p.liveDemos.length ? ' · ' + t(`${p.liveDemos.length} 个体验入口`, englishCount(p.liveDemos.length,'demo')) : ''}</span></a>`;
+      return `<a class="overview-card" href="#${esc(p.id)}"><div class="overview-visual">${cover?`<img src="${esc(safeUrl(cover))}" alt="${esc(p.name)}${t('官方展示',' official preview')}" loading="lazy">`:`<span class="overview-placeholder">${esc(p.name)}</span>`}</div><h2>${esc(p.name)}</h2><p>${esc(p.subtitle)}</p><span class="overview-count">${t(`${c.all} 项媒体`, englishCount(c.all,'media item'), "mediaCount", c.all)}${p.liveDemos.length ? ' · ' + t(`${p.liveDemos.length} 个体验入口`, englishCount(p.liveDemos.length,'demo'), "demoCount", p.liveDemos.length) : ''}</span></a>`;
     }).join('')}</div>`;
-    announce(t(`已打开全部${projects.length}个项目。`, `Showing all ${englishCount(projects.length,'project')}.`));
+    announce(t(`已打开全部${projects.length}个项目。`, `Showing all ${englishCount(projects.length,'project')}.`, "allCount", projects.length));
   }
   function setMenu(open, returnFocus=false) {
     state.menu=open;
@@ -540,7 +544,12 @@
     }
     announce(title);
   }
-  const direct = location.pathname?.match(/^\/(?:zh|en)\/(?:projects\/([\w-]+)|(charts|latest|topics|topic\/[\w-]+))$/);
+  const localRoute = path => {
+    const prefix = path?.split('/')[1];
+    if (!(i18n?.valid?.(prefix) ?? ['zh','en'].includes(prefix))) return null;
+    return path.slice(prefix.length+1).match(/^\/(?:projects\/([\w-]+)|(charts|latest|topics|topic\/[\w-]+))?$/);
+  };
+  const direct = localRoute(location.pathname);
   const landing = direct?.[1] || direct?.[2] || 'discover';
   const pageTitle = document.querySelector('link[rel="canonical"]') && document.title;
   const currentRoute = () => location.hash.slice(1) || landing;
@@ -573,7 +582,7 @@
       const list=filtered();
       if(list.length&&!list.some(m=>m.id===state.current?.id)){state.current=list[0];renderStage();}
       renderGallery();
-      announce(t(`已筛选${filters[state.filter]}，共${list.length}项。`, `${filters[state.filter]} · ${englishCount(list.length,'item')}`));
+      announce(t(`已筛选${filters[state.filter]}，共${list.length}项。`, `${filters[state.filter]} · ${englishCount(list.length,'item')}`, "filterCount", filters[state.filter], list.length));
       return;
     }
     if(event.target.closest('#load-more')){state.limit+=24;renderGallery();return;}
@@ -602,7 +611,7 @@
     event.preventDefault();
     const title=!state.menu && scrollY===0 && main.querySelector('h1')?.textContent;
     showPageTop();
-    if(title)window.ATLAS_DISCOVERY.notify(t(`已在「${title}」顶部`, `Already at the top of ${title}`),{pageOnly:true});
+    if(title)window.ATLAS_DISCOVERY.notify(t(`已在「${title}」顶部`, `Already at the top of ${title}`, "top", title),{pageOnly:true});
   }
   $('#sidebar').addEventListener('click',reselect);
   $('#theater-rail')?.addEventListener('click',reselect);
@@ -661,7 +670,7 @@
     if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const link=event.target.closest('a');
     if (!link || link.origin !== location.origin || link.target || link.hash) return;
-    const match=link.pathname.match(/^\/(?:zh|en)\/(?:projects\/([\w-]+)|(charts|latest|topics|topic\/[\w-]+))?$/);
+    const match=localRoute(link.pathname);
     if (match && (window.ATLAS_CATALOG?.state.catalogError || navigator.onLine === false)) {
       event.preventDefault();
       location.hash=match[1] || match[2] || 'discover';

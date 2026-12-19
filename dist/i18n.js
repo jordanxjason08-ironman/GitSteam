@@ -2,24 +2,40 @@
   'use strict';
   const root = document.documentElement;
   const key = 'gitsteam-language';
-  const valid = value => value === 'zh' || value === 'en';
-  // The production server sets only a language hint. Local previews and private
-  // addresses fall back to the browser language. A link override never writes storage.
-  const regional = valid(root.dataset.region) ? root.dataset.region :
-    (!navigator.language || /^zh(?:-|$)/i.test(navigator.language) ? 'zh' : 'en');
+  // The old static Star export and the private admin still have a bilingual shell.
+  const registry = window.ATLAS_LOCALES || {
+    zh:{tag:'zh-CN',label:'简体中文',compact:'中文'}, en:{tag:'en',label:'English',compact:'EN'}
+  };
   const url = new URL(location.href);
-  const pathLang = url.pathname.match(/^\/(zh|en)\//)?.[1];
-  const link = pathLang || url.searchParams.get('lang');
+  const admin = url.pathname === '/manage' || url.pathname === '/local-stars';
+  const valid = code => Object.hasOwn(registry,code) && (!admin || ['zh','en'].includes(code));
+  const browser = navigator.language?.toLowerCase().split('-')[0] || 'zh';
+  const hint = root.dataset.region;
+  const regional = valid(hint) && hint !== 'en' ? hint :
+    valid(browser) && (hint !== 'en' || browser !== 'zh') ? browser : 'en';
+  const first = url.pathname.split('/')[1];
+  const pathLang = valid(first) ? first : '';
   let preference;
-  try { preference = localStorage.getItem(key); } catch {}
+  try {
+    preference = localStorage.getItem(key);
+    if (url.pathname === '/api/account/github/callback')
+      preference = sessionStorage.getItem('atlas-github-language') || preference;
+  } catch {}
+  const link = pathLang || url.searchParams.get('lang');
   const choice = valid(link) || link === 'auto' ? link : valid(preference) ? preference : 'auto';
   const lang = choice === 'auto' ? regional : choice;
-  const t = (zh, en) => lang === 'en' ? en : zh;
-  root.lang = t('zh-CN', 'en');
+  const locale = registry[lang];
+  const messages = locale.messages || {};
+  // Static messages use their English source as the lookup key. Variable phrases
+  // supply a stable key and positional values, so translators control word order.
+  const translate = (id, fallback=id, ...args) => Object.hasOwn(messages,id)
+    ? messages[id].replace(/\{(\d+)\}/g, (_,i) => args[i] ?? '') : fallback;
+  const t = (zh, en, id=en, ...args) => lang === 'zh' ? zh : translate(id,en,...args);
+  root.lang = locale.tag;
   const web = ['http:', 'https:'].includes(url.protocol) && url.pathname !== '/manage';
   const sectionLink = section => web ? '/' + lang + '/' + (section === 'discover' ? '' : section) : '#' + section;
   const projectLink = id => (web ? '/' + lang + '/projects/' : '#') + encodeURIComponent(id);
-  window.ATLAS_I18N = {lang, t, projectLink, sectionLink};
+  window.ATLAS_I18N = {lang, locale, valid, t, translate, projectLink, sectionLink};
   if (web) {
     for (const anchor of document.querySelectorAll('a[href="#charts"],a[href="#discover"],a[href="#latest"],a[href="#topics"]')) {
       anchor.href = sectionLink(anchor.hash.slice(1));
@@ -28,11 +44,11 @@
 
   // Only translate the static shell. Project data and generated UI use their
   // own renderers, so a project name or a visitor's input is never replaced.
-  if (lang === 'en') {
-    for (const node of document.querySelectorAll('[data-en]')) node.textContent = node.dataset.en;
+  if (lang !== 'zh') {
+    for (const node of document.querySelectorAll('[data-en]')) node.textContent = translate(node.dataset.en);
     for (const attr of ['title', 'aria-label', 'placeholder', 'content']) {
       const source = 'data-en-' + attr;
-      for (const node of document.querySelectorAll('[' + source + ']')) node.setAttribute(attr, node.getAttribute(source));
+      for (const node of document.querySelectorAll('[' + source + ']')) node.setAttribute(attr, translate(node.getAttribute(source)));
     }
   }
 
@@ -61,11 +77,12 @@
     next.searchParams.delete('lang');
     if (pathLang) {
       if (value === 'auto') {
-        const suffix = next.pathname.slice(4);
+        const suffix = next.pathname.slice(pathLang.length+2);
         if (!next.hash && suffix) next.hash = suffix.replace(/^projects\//,'');
         next.pathname = '/';
-      } else next.pathname = '/' + value + next.pathname.slice(3);
+      } else next.pathname = '/' + value + next.pathname.slice(pathLang.length+1);
     }
+    if (!pathLang && next.pathname === '/' && value !== 'auto' && window.ATLAS_LOCALES) next.pathname = '/' + value + '/';
     try {
       if (value === 'auto') localStorage.removeItem(key);
       else localStorage.setItem(key, value);
@@ -81,12 +98,12 @@
     const select = document.createElement('select');
     select.setAttribute('aria-label', t('切换语言', 'Language'));
     select.append(new Option(t('自动（按地区）', 'Auto (by region)'), 'auto'),
-      new Option('简体中文', 'zh'), new Option('English', 'en'));
+      ...Object.keys(registry).filter(valid).map(code => new Option(registry[code].label,code)));
     select.value = choice;
     select.addEventListener('change', change);
     const current = document.createElement('span');
     current.setAttribute('aria-hidden','true');
-    current.textContent = t('中文', 'EN');
+    current.textContent = locale.compact;
     label.append(current, select);
   }
 })();

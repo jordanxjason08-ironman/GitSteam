@@ -5,8 +5,10 @@
     direct: t('直接或未知', 'Direct or unknown'), github: 'GitHub',
     search: t('搜索引擎', 'Search'), ai: t('AI 引荐', 'AI referrals'), other: t('其他网站', 'Other sites')
   };
+  const engines = {yahoo_jp:'Yahoo! JAPAN', naver:'NAVER', daum:'Daum', google:'Google',
+    bing:'Bing', baidu:'Baidu', yahoo:'Yahoo', duckduckgo:'DuckDuckGo', other:t('其他搜索','Other search')};
   const dimensions = {
-    source: t('来源','Source'), region: t('地区','Region'),
+    source: t('来源','Source'), engine:t('搜索引擎','Search engines'), region: t('地区','Region'),
     device: t('设备','Device'), browser: t('浏览器','Browser')
   };
   const deviceLabels = {desktop:t('电脑','Computer'), phone:t('手机','Phone'), tablet:t('平板','Tablet')};
@@ -49,13 +51,20 @@
     if (tag === 'github' || matches(['github.com','github.io'])) source = 'github';
     else if (['chatgpt.com','chatgpt','perplexity','claude','gemini'].includes(tag) ||
       matches(['chatgpt.com','chat.openai.com','perplexity.ai','claude.ai','gemini.google.com','copilot.microsoft.com','chat.baidu.com','yuanbao.tencent.com','grok.com','deepseek.com','doubao.com','kimi.com'])) source = 'ai';
-    else if (matches(['bing.com','duckduckgo.com','baidu.com','sogou.com','search.yahoo.com','yandex.com']) ||
-      /(^|\.)google\.(com(\.\w{2})?|co\.\w{2}|\w{2})$/.test(host)) source = 'search';
+    else if (matches(['search.yahoo.co.jp','search.yahoo.ne.jp'])) source='yahoo_jp';
+    else if (matches(['search.naver.com'])) source='naver';
+    else if (matches(['search.daum.net'])) source='daum';
+    else if (/^(?:(?:www|m|search)\.)?google\.(?:com(?:\.\w{2})?|co\.\w{2}|\w{2})$/.test(host)) source='google';
+    else if (matches(['bing.com'])) source='bing';
+    else if (matches(['baidu.com'])) source='baidu';
+    else if (matches(['search.yahoo.com'])) source='yahoo';
+    else if (matches(['duckduckgo.com'])) source='duckduckgo';
+    else if (matches(['sogou.com','yandex.com','yandex.ru','search.goo.ne.jp','search.biglobe.ne.jp','search.nifty.com','search.zum.com','so.com','ecosia.org','search.brave.com'])) source='search';
     else if (host && host !== location.hostname) source = 'other';
     try {
       const key = 'gitsteam-source';
       const previous = JSON.parse(sessionStorage.getItem(key) || 'null');
-      if (source === 'direct' && previous?.until > Date.now() && Object.prototype.hasOwnProperty.call(sourceLabels,previous.source)) source = previous.source;
+      if (source === 'direct' && previous?.until > Date.now() && (Object.hasOwn(sourceLabels,previous.source) || Object.hasOwn(engines,previous.source))) source = previous.source;
       sessionStorage.setItem(key, JSON.stringify({source, until: Date.now() + 1800000}));
     } catch {}
     return source;
@@ -87,6 +96,10 @@
         }
         source = referral();
         categories = clientCategories();
+        if (source === 'search' || (source !== 'other' && Object.hasOwn(engines,source))) {
+          categories.engine = source === 'search' ? 'other' : source;
+          source = 'search';
+        }
       }
       void deliver(JSON.stringify({visitorId, eventId:uuid(), kind, source, ...categories}));
     } catch { visitorId = null; }
@@ -146,7 +159,7 @@
       return breakdown(t('访问来源','Traffic sources'), dimensions.source, sources, row => sourceLabels[row.source]);
     }
     const rows = data.audience?.[dimension] || [];
-    const labels = dimension === 'device' ? deviceLabels : browserLabels;
+    const labels = dimension === 'engine' ? engines : dimension === 'device' ? deviceLabels : browserLabels;
     const unknown = t('未识别','Unknown');
     const label = row => dimension === 'region' ? row.label || unknown :
       Object.hasOwn(labels,row.label) ? labels[row.label] : unknown;
@@ -154,7 +167,8 @@
     const since = timestamp(data.audienceStartedAt);
     const notes = [];
     if (dimension === 'region') notes.push(t('地区按 IP 估算，切换网络可能改变结果。','Regions are estimated from IP addresses and can change with the network.'));
-    if (missing > 0 && since) notes.push(t(`${since} 起统计，所选时段有 ${fmt(missing)} 次浏览未采集此信息。`,
+    if (dimension === 'engine') notes.push(t('仅统计识别到搜索来源的新访问，不追溯历史记录。','Only new, identifiable search referrals are included.'));
+    else if (missing > 0 && since) notes.push(t(`${since} 起统计，所选时段有 ${fmt(missing)} 次浏览未采集此信息。`,
       `Tracking began ${since}. This information is missing for ${fmt(missing)} page views in this period.`));
     const table = rows.length ? breakdown(dimensions[dimension], dimensions[dimension], rows, label) :
       `<p>${t('暂无分布数据。新访客浏览公开页面后，点击刷新查看。','No breakdown yet. Refresh after a new visit to a public page.')}</p>`;

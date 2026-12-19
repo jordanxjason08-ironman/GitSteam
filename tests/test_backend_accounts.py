@@ -202,6 +202,15 @@ class AccountTests(AccountFixture):
         super().setUp()
         self.accounts = self.open_accounts()
 
+    def test_japanese_and_korean_display_names(self):
+        for index, name in enumerate(("なつめネコ", "하늘고양이")):
+            state, _ = self.register(name, f"language{index}@example.org")
+            self.assertEqual(state["user"], name)
+        with self.assertRaises(DiscoveryError) as failure:
+            self.register("한글?", "bad-name@example.org")
+        self.assertEqual(failure.exception.field, "username")
+        self.assertIn("韩文", failure.exception.action)
+
     def test_password_storage_and_account_isolation(self):
         a, first = self.register("Test_user")
         b, second = self.register("另外一位", "another@example.org")

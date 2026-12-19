@@ -52,8 +52,10 @@ class PublicDocumentTests(unittest.TestCase):
     def test_sitemap_round_trip_current_templates_and_public_links(self):
         mime, xml = seo.render("/sitemap.xml", TEMPLATE, self.catalog, origin=ORIGIN)
         self.assertEqual(mime, "application/xml")
-        urls = [loc.text for loc in ElementTree.fromstring(xml).iterfind(".//{*}loc")]
-        self.assertEqual(len(urls), 1 + 2 * (4 + 4 + len(self.catalog["projects"])))
+        entries = ElementTree.fromstring(xml).findall("{*}url")
+        by_url = {entry.findtext("{*}loc"): entry for entry in entries}
+        urls = [entry.findtext("{*}loc") for entry in entries]
+        self.assertEqual(len(urls), 1 + len(seo.LOCALES) * (4 + 4 + len(self.catalog["projects"])))
         self.assertEqual(len(urls), len(set(urls)))
         self.assertNotIn("unpublished", xml)
         self.assertNotIn("#", xml)
@@ -65,7 +67,7 @@ class PublicDocumentTests(unittest.TestCase):
                 self.assertIn("(" + url + ")", llms)
                 self.assertTrue(seo.is_public_path(path))
                 document = html(path, self.catalog)
-                language = "en" if path.startswith("/en/") else "zh-CN"
+                language = seo.LOCALES[path.split("/")[1] or "zh"]["tag"]
                 self.assertIn(f'<html lang="{language}" data-region="auto"', document)
                 self.assertEqual(document.count("<title"), 1)
                 self.assertEqual(document.count('<meta name="description"'), 1)
@@ -74,15 +76,33 @@ class PublicDocumentTests(unittest.TestCase):
                 self.assertIn(f'<meta property="og:url" content="{url}">', document)
                 self.assertIn(f'<meta name="twitter:image" content="{ORIGIN}/social.png">', document)
                 links = dict(re.findall(r'<link rel="alternate" hreflang="([^"]+)" href="([^"]+)">', document))
-                self.assertEqual(set(links), {"zh-CN", "en", "x-default"})
+                self.assertEqual(set(links), {"zh-CN", "en", "ja", "ko", "x-default"})
                 self.assertTrue(set(links.values()).issubset(urls))
                 self.assertIn(url, links.values())
+                sitemap_links = by_url[url].findall("{http://www.w3.org/1999/xhtml}link")
+                self.assertEqual(len(sitemap_links), len(links))
+                self.assertEqual({node.get("hreflang"): node.get("href") for node in sitemap_links}, links)
+                self.assertEqual(links["x-default"], ORIGIN + ("/en/" + path.split("/", 2)[-1] if path.count("/") > 1 and not path.endswith("/") else "/"))
                 self.assertNotIn("noindex", document)
                 self.assertNotIn("unpublished", document)
                 self.assertIn('<article class="public-page">', document)
                 self.assertEqual(document.count("<h1>"), 1)
                 metadata = schema(document)
                 self.assertEqual(metadata["url"], url)
+                self.assertEqual(metadata["@id"], url + "#page")
+                if path.endswith("/"):
+                    self.assertNotIn("breadcrumb", metadata)
+                    self.assertIn('<details class="reader-guide">', document)
+                    self.assertEqual(document.count("<dt "), 3)
+                    for phrase in seo._help(path.split("/")[1] or "zh"):
+                        self.assertIn(">" + escape(phrase) + "<", document)
+                        self.assertIn(phrase, llms)
+                else:
+                    self.assertNotIn('class="reader-guide"', document)
+                    crumbs = metadata["breadcrumb"]["itemListElement"]
+                    self.assertEqual([c["position"] for c in crumbs], [1, 2])
+                    self.assertEqual(crumbs[0]["item"], ORIGIN + "/" + path.split("/")[1] + "/")
+                    self.assertEqual(crumbs[1]["item"], url)
                 self.assertEqual(metadata["inLanguage"], language)
                 self.assertIn(">" + escape(metadata["name"]) + "</title>", document)
                 website = metadata["isPartOf"]
@@ -93,10 +113,18 @@ class PublicDocumentTests(unittest.TestCase):
                 if "/projects/" in path:
                     project = metadata["mainEntity"]
                     self.assertEqual(project["@type"], "SoftwareSourceCode")
+                    self.assertEqual(metadata["citation"], project["codeRepository"])
+                    self.assertEqual(project["@id"], metadata["citation"] + "#source")
                     self.assertIn(f'href="{project["codeRepository"]}"', document)
                     self.assertIn(f'href="{seo.SOURCE}"', document)
                     self.assertIn(escape(project["description"]), document)
-                    self.assertIn("<h2>Getting started</h2>" if language == "en" else "<h2>怎么上手</h2>", document)
+                    if language in ("ja", "ko"):
+                        words = seo.LOCALES[language]["messages"]
+                        self.assertIn("<h2>" + words["Overview"] + "</h2>", document)
+                        if seo.LOCALES[language]["projects"][path.split("/")[-1]]["steps"]:
+                            self.assertIn("<h2>" + words["Getting started"] + "</h2>", document)
+                    else:
+                        self.assertIn("<h2>Getting started</h2>" if language == "en" else "<h2>怎么上手</h2>", document)
 
     def test_home_identity_matches_visible_copy_share_cards_and_machine_index(self):
         source = "https://github.com/jordanxjason08-ironman/GitSteam"

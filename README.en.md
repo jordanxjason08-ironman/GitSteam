@@ -1,8 +1,8 @@
 # GitSteam · Discover creative GitHub projects through demos
 
-GitSteam is a directory of creative GitHub projects in English and Chinese. Independent developers and creators can watch demos, read practical guides, and follow links to the original code and releases.
+GitSteam is a directory of creative GitHub projects in English, Chinese, Japanese and Korean. Independent developers and creators can watch demos, read practical guides, and follow links to the original code and releases.
 
-[Explore in English](https://gitsteam.51winwin.com/en/?utm_source=github) · [Browse the charts](https://gitsteam.51winwin.com/en/charts?utm_source=github) · [简体中文 README](README.md)
+[Explore in English](https://gitsteam.51winwin.com/en/?utm_source=github) · [Browse the charts](https://gitsteam.51winwin.com/en/charts?utm_source=github) · [简体中文 README](README.md) · [日本語版](https://gitsteam.51winwin.com/ja/) · [한국어판](https://gitsteam.51winwin.com/ko/)
 
 **Browse GitHub like you browse Steam.** Half the fun is opening the store with no idea what to play and leaving with three new games on your wishlist.
 
@@ -43,7 +43,7 @@ https://github.com/user-attachments/assets/c5698c1d-3443-4ebe-b436-f0c2a2a74aaa
 
 ## How do I find a project to try?
 
-Switch between featured projects on the [home page](https://gitsteam.51winwin.com/en/). Open a demo to browse videos, images, GIFs, and audio. If a source blocks embedding, follow the link to the creator's page. Press ⌘K or Ctrl+K to search in English or Chinese. Search handles synonyms and common spelling differences.
+Switch between featured projects on the [home page](https://gitsteam.51winwin.com/en/). Open a demo to browse videos, images, GIFs, and audio. If a source blocks embedding, follow the link to the creator's page. Press ⌘K or Ctrl+K to search in English, Chinese, Japanese or Korean. Search handles synonyms and common spelling differences.
 
 **How are projects ranked?** The [charts](https://gitsteam.51winwin.com/en/charts) cover projects listed on GitSteam. Popularity uses total GitHub stars at each repository's last check. Newest sorts by repository creation date. Repositories may have different refresh times.
 
@@ -67,7 +67,9 @@ Browse [topics](https://gitsteam.51winwin.com/en/topics) by use case, or see the
 
 Use the sidebar on desktop or the bottom navigation on mobile. The menu in the top right includes quick search, recent views, and the management link.
 
-Share the [English](https://gitsteam.51winwin.com/en/) or [Chinese](https://gitsteam.51winwin.com/zh/) link for a particular language. Older links with `?lang=en` or `?lang=zh` still work. The [main site](https://gitsteam.51winwin.com/) defaults to Simplified Chinese for IP addresses in mainland China and English elsewhere. Local previews and private networks use your browser language. Use the language selector in the header or sign-in window to save a preference in this browser or switch back to automatic selection.
+Choose [English](https://gitsteam.51winwin.com/en/), [简体中文](https://gitsteam.51winwin.com/zh/), [日本語](https://gitsteam.51winwin.com/ja/) or [한국어](https://gitsteam.51winwin.com/ko/) for a fixed language. The [home page](https://gitsteam.51winwin.com/) uses your saved choice or selects a language using region and browser hints. Switch in the header or sign-in window. All editions share one catalog and account system.
+
+Try searching for “デスクトップマスコット” or “데스크톱 펫”. If a guide has changed since translation, Japanese and Korean pages fall back to available English content or the original source. The administrator interface remains in English and Chinese.
 
 ## How does GitSteam estimate usage?
 
@@ -150,7 +152,7 @@ Copy [`.env.example`](.env.example) to an untracked `.env` file, set the options
 | `backend/` | HTTP service, discovery, scoring, scheduling, accounts, release lookup, and SQLite storage. |
 | `backend/seo.py`, `backend/traffic.py` | Bilingual public pages, sitemap, project index, and usage metrics for administrators. |
 | `dist/` | Frontend source maintained directly here. See `search.js`, `catalog.js`, and `updates.js` for search, catalog updates, and review. |
-| `dist/i18n.js`, `dist/project-en.js` | Interface localization and English project guides. |
+| `dist/locales.js`, `dist/i18n.js`, `dist/project-en.js` | Locale registry, interface strings and localized project guides. |
 | `src/project-copy.json`, `src/media-inventory.json` | Curated project descriptions and media references. |
 | `src/project-guides.json`, `src/chinese-translations.json` | Edited Chinese guides and translations for discovered projects. |
 | `.work/discovery.sqlite3` | Catalog, review queue, jobs, and settings. Automatic backups go to `.work/backups/` before batches and migrations. |

@@ -1,7 +1,9 @@
 (() => {
   'use strict';
   const t = window.ATLAS_I18N?.t || (zh => zh);
-  const english = window.ATLAS_I18N?.lang === 'en';
+  const languageCode = window.ATLAS_I18N?.lang || 'zh';
+  const english = languageCode !== 'zh';
+  const translate = text => window.ATLAS_I18N?.translate?.(text) ?? text;
   const $ = id => document.getElementById(id);
   const dialog = $('account-dialog'), form = $('account-form'), entry = $('account-entry');
   const registerEntry = $('register-entry');
@@ -46,7 +48,7 @@
       wrong_password: 'Incorrect GitSteam password. Check it and try again.',
       account_busy: 'Another sign-in request is in progress. Try again in a moment.',
       rate_limited: action === 'register' ? 'Too many sign-up attempts. Try again in an hour.' : 'Too many attempts. Try again in 10 minutes.',
-      invalid_name: action === 'migrate' ? 'Enter your original GitSteam username.' : 'Use 3 to 24 characters for your display name. You can use Chinese characters, English letters, numbers, underscores and hyphens.',
+      invalid_name: action === 'migrate' ? 'Enter your original GitSteam username.' : 'Use 3 to 24 characters for your display name. You can use letters, numbers, underscores and hyphens.',
       invalid_contact: 'Enter a valid email address or phone number with country code.',
       unavailable_contact: 'Use another phone number or email, or sign in with your existing account.',
       invalid_password: 'Enter a password of up to 128 characters.',
@@ -73,7 +75,7 @@
     const fallback = status === 429 ? 'Too many requests. Try again later.' :
       'We couldn’t confirm the result. Refresh the page to check your account before trying again.';
     const text = Object.hasOwn(messages, detail.code) ? messages[detail.code] : fallback;
-    return text + (detail.requestId ? ' (Reference ' + detail.requestId + ')' : '');
+    return translate(text) + (detail.requestId ? ' (Reference ' + detail.requestId + ')' : '');
   }
 
   const displayName = value => value?.github?.only && !value.github.legacy ? '@' + value.github.login : value?.user;
@@ -94,7 +96,7 @@
       if (/^#[\w./%-]{1,180}$/.test(hash)) back = hash;
       const lang = sessionStorage.getItem('atlas-github-language');
       sessionStorage.removeItem('atlas-github-language');
-      if (lang === 'en' || lang === 'zh') home = '/?lang=' + lang;
+      if (window.ATLAS_I18N?.valid?.(lang) || lang === 'en' || lang === 'zh') home = '/?lang=' + lang;
     } catch {}
     document.querySelector('main a').href = home + back;
     if (query.has('error') || !query.get('state') || !query.get('code')) {
@@ -325,7 +327,7 @@
       $('account-note').textContent = !state || checking ? t('正在检查登录状态，Star 尚未更改。', 'Checking your sign-in status. Your stars haven’t changed.') :
         unknown ? t('暂时无法确认登录状态，Star 未更改。请检查网络后重试，或直接登录。', 'We couldn’t check your sign-in status. Your stars haven’t changed. Check your connection and try again, or sign in.')
         : t('把「' + star.label + '」存到账号，换台设备也能找到。',
-          'Save “' + star.label + '” to your account so you can find it on any device.');
+          'Save “' + star.label + '” to your account so you can find it on any device.', "saveName", star.label);
       submit.textContent = t('登录并 Star', 'Sign in and star');
     } else if (mode === 'migrate') {
       submit.textContent = t('保存、登录并 Star', 'Save, sign in and star');
@@ -402,17 +404,17 @@
       note = t('关联后可用 GitHub 登录。Star 同步需另行开启。',
         'Link GitHub to sign in with it. Star sync requires separate authorization.');
     } else if (github.connected) {
-      const until = new Intl.DateTimeFormat(english ? 'en-US' : 'zh-CN', {
+      const until = new Intl.DateTimeFormat(t('zh-CN','en-US'), {
         dateStyle:'medium', timeStyle:'short'
       }).format(github.syncUntil * 1000);
       note = t('新点的 Star 会同步到 GitHub @' + github.login + '，取消只影响本站。授权至本地时间 ' + until + '。退出或关闭同步仅影响本次登录。你也可以在 GitHub 撤销应用授权。',
-        'New Stars sync to GitHub @' + github.login + ' until ' + until + ' (local time). Removing a Star only affects GitSteam. Signing out or turning off sync stops it for this session only. You can also revoke access on GitHub.');
+        'New Stars sync to GitHub @' + github.login + ' until ' + until + ' (local time). Removing a Star only affects GitSteam. Signing out or turning off sync stops it for this session only. You can also revoke access on GitHub.', "syncUntil", github.login, until);
     } else if (github.syncAvailable) {
       note = t('已关联 @' + github.login + '，Star 同步未开启。每次授权最长 15 天，期间只在点 Star 时同步并按需自动续期。退出或关闭同步即停止。已有 Star 可逐个同步。GitHub 要求授权 public_repo，包含公开仓库代码的读写权限。',
-        'Linked to @' + github.login + '. Sync is off. For up to 15 days, GitSteam syncs new Stars and renews access as needed when you star a project. Signing out or turning off sync ends it. You can sync older Stars individually. GitHub requires public_repo, which includes read and write access to code in public repositories.');
+        'Linked to @' + github.login + '. Sync is off. For up to 15 days, GitSteam syncs new Stars and renews access as needed when you star a project. Signing out or turning off sync ends it. You can sync older Stars individually. GitHub requires public_repo, which includes read and write access to code in public repositories.', "syncTerms", github.login);
     } else {
       note = t('已关联 @' + github.login + '。本站暂未配置 GitHub 同步，Star 只保存在本站账号中。',
-        'Linked to @' + github.login + '. GitHub sync is unavailable on this site. Your Stars stay on GitSteam.');
+        'Linked to @' + github.login + '. GitHub sync is unavailable on this site. Your Stars stay on GitSteam.', "syncUnavailable", github.login);
     }
     if ($('github-note').textContent !== note) $('github-note').textContent = note;
     $('github-unlink').hidden = !github || github.only;
@@ -425,7 +427,7 @@
       const result = await api('github/start',body);
       try {
         sessionStorage.setItem('atlas-github-return',location.hash);
-        sessionStorage.setItem('atlas-github-language',english ? 'en' : 'zh');
+        sessionStorage.setItem('atlas-github-language',languageCode);
         if (body.legacy) sessionStorage.setItem(fallbackKey, String(Date.now()+600000));
         else sessionStorage.removeItem(fallbackKey);
       } catch {}
@@ -488,7 +490,7 @@
       link:['关联 GitHub','先验证本站密码，再前往 GitHub 授权。关联不会开启 Star 同步，其他设备需要重新登录。','继续前往 GitHub','返回我的账号'],
       unlink:['解除关联','解除后请用本站密码登录。两边的 Star 都会保留，其他设备会退出本站。','确认解除关联','返回我的账号'],
       password:['修改密码','修改成功后，其他设备需要重新登录。','保存新密码','返回我的账号']
-    })[mode];
+    })[mode].map((text,i) => i === 0 && mode === 'logout' ? text : translate(text));
     title.textContent = copy[0];
     const benefit = $('star-benefit'), terms = $('star-terms');
     benefit.hidden = !welcome;
@@ -567,7 +569,7 @@
     } finally { busy(false); }
   }
 
-  const namePattern = /^[a-zA-Z0-9_\-\u4e00-\u9fff]{3,24}$/;
+  const namePattern = /^[a-zA-Z0-9_\-\u4e00-\u9fff\u3041-\u3096\u30a1-\u30fa\u30fc\uac00-\ud7a3]{3,24}$/;
   function isPhone(value) {
     const phone = value.replace(/[ ()-]/g,'').replace(/^00/,'+');
     return /^(?:\+86)?1[3-9]\d{9}$/.test(phone) || (!phone.startsWith('+86') && /^\+[1-9]\d{7,14}$/.test(phone));
@@ -631,7 +633,7 @@
       if (mode === 'register' && isPhone(username))
         return fail(t('请勿用手机号做昵称，请换一个昵称。', 'Don’t use a phone number as your display name. Choose another name.'),name);
       if (!namePattern.test(username))
-        return fail(t('昵称需要 3 至 24 个汉字、字母、数字、下划线或短横线。', 'Use 3 to 24 characters for your display name. You can use Chinese characters, English letters, numbers, underscores and hyphens.'),name);
+        return fail(t('昵称需要 3 至 24 个汉字、日文假名、韩文、英文字母、数字、下划线或短横线。', 'Use 3 to 24 characters for your display name. You can use letters, numbers, underscores and hyphens.'),name);
       body.username = username;
     }
     if (signsIn()) {
@@ -670,7 +672,7 @@
           catch (e) { window.ATLAS_DISCOVERY.notify(t('已登录。', 'Signed in. ') + message(e)); return; }
         }
         window.ATLAS_DISCOVERY.notify(t('已登录，「' + intent.label + '」已在我的 Star 中。',
-          'Signed in. You can find “' + intent.label + '” in My Stars.'));
+          'Signed in. You can find “' + intent.label + '” in My Stars.', "savedName", intent.label));
         return;
       }
       window.ATLAS_DISCOVERY.notify({

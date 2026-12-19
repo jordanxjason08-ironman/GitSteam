@@ -7,9 +7,10 @@ authors:
 repository-code: "https://github.com/jordanxjason08-ironman/GitSteam"
 url: "https://gitsteam.51winwin.com/"
 abstract: >-
-  GitSteam is a Chinese and English directory for discovering creative GitHub
+  GitSteam is a multilingual directory for discovering creative GitHub
   projects through demos, practical guides, and charts. Project pages link to
   the original repositories, media sources, and available GitHub releases.
+  The catalog is available in Chinese, English, Japanese and Korean.
 keywords:
   - GitHub project discovery
   - creative coding

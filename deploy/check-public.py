@@ -143,7 +143,7 @@ def main():
         assert metrics["totals"]["newStars"] == sum(row.get("newStars", 0) for row in hours)
         assert metrics["totals"]["newStars"] == sum(row["newStars"] or 0 for row in metrics["daily"])
         assert all(hours[-1][key] == metrics["daily"][-1]["closing"][key] == accounts[key] for key in stock)
-        assert metrics["audienceStartedAt"] and set(metrics["audience"]) == {"region", "device", "browser"}
+        assert metrics["audienceStartedAt"] and set(metrics["audience"]) - {"engine"} == {"region", "device", "browser"}
         for rows in metrics["audience"].values():
             assert all(set(row) == {"label", "visitors", "engaged", "views"}
                        and 0 <= row["engaged"] <= row["visitors"] for row in rows)

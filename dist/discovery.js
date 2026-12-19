@@ -1,10 +1,10 @@
 (() => {
   'use strict';
-  const en = window.ATLAS_I18N?.lang === 'en';
+  const en = (window.ATLAS_I18N?.lang || 'zh') !== 'zh';
   const tr = window.ATLAS_I18N?.t || (zh => zh);
-  const count = n => tr(n+' 个项目', n+(n===1?' project':' projects'));
+  const count = n => tr(n+' 个项目', n+(n===1?' project':' projects'), "count", n);
   const projects = window.ATLAS_PROJECTS || [], snapshot = window.ATLAS_REPOSITORY_SNAPSHOT || {};
-  if (en) window.ATLAS_PROJECT_EN?.(projects);
+  if (en) (window.ATLAS_LOCALIZE_PROJECTS || window.ATLAS_PROJECT_EN)?.(projects);
   const repositories = snapshot.repositories || {}, $ = q => document.querySelector(q);
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const safe = value => { if(!value)return ''; try { const u = new URL(value); return ['http:','https:'].includes(u.protocol) ? u.href : ''; } catch { return ''; } };
@@ -60,6 +60,8 @@
   const stars = n => !Number.isFinite(n) ? tr('待更新',"Pending") : n >= 1000 ? (n/1000).toFixed(1).replace(/\.0$/,'')+'k' : String(n);
   const date = value => value && Number.isFinite(Date.parse(value)) ? new Intl.DateTimeFormat(tr('zh-CN','en-US'),{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(value)) : tr('待核对',"Pending");
   const shortDate = value => {
+    if (window.ATLAS_I18N?.locale?.messages && Number.isFinite(Date.parse(value)))
+      return new Intl.DateTimeFormat(tr('zh-CN','en-US'), {timeZone:'Asia/Shanghai',month:'numeric',day:'numeric'}).format(new Date(value));
     const formatted = date(value);
     return formatted.length === 10 ? (en ? formatted.slice(0,5) : formatted.slice(5)) : formatted;
   };
@@ -312,7 +314,7 @@
     const gh=account?.github;
     if(routeName!=='saved'||!gh?.connected)return '';
     return gh.synced.includes(p.id)?'<span class="star-receipt">'+tr('已同步到 GitHub','Synced to GitHub')+'</span>':
-      `<button class="star-sync" data-sync="${esc(p.id)}" type="button" aria-label="${tr(`同步 ${esc(p.name)} 到 GitHub`,`Sync ${esc(p.name)} to GitHub`)}">${tr('同步到 GitHub',"Sync to GitHub")}</button>`;
+      `<button class="star-sync" data-sync="${esc(p.id)}" type="button" aria-label="${tr(`同步 ${esc(p.name)} 到 GitHub`,`Sync ${esc(p.name)} to GitHub`, "syncName", esc(p.name))}">${tr('同步到 GitHub',"Sync to GitHub")}</button>`;
   }
   const starCount=p=>`<span class="star-number" title="${esc(repositories[p.id]?.stars?.toLocaleString(tr('zh-CN','en-US'))??tr('待更新',"Pending"))} ${tr('GitHub Star','GitHub stars')}">${icon('star')}${esc(stars(repositories[p.id]?.stars))}</span>`;
   const sectionLink = name => esc(window.ATLAS_I18N?.sectionLink?.(name) || '#' + name);
@@ -321,7 +323,7 @@
     const destination=projectLink(p.id);
     return `<article class="discovery-card">
       <div class="card-cover">
-        <a class="cover-link" href="${destination}" aria-label="${tr(`查看 ${esc(p.name)} 的演示`,`Watch the ${esc(p.name)} demo`)}">${art(p,eager)}
+        <a class="cover-link" href="${destination}" aria-label="${tr(`查看 ${esc(p.name)} 的演示`,`Watch the ${esc(p.name)} demo`, "watchName", esc(p.name))}">${art(p,eager)}
           ${p.media.length?`<span class="media-total" title="${tr('项目媒体总数',"Total media items")}">${icon('layers')}${p.media.length}</span>`:''}
           <span class="cover-play">${icon('play')}</span>
         </a>${saveButton(p)}
@@ -329,7 +331,7 @@
       <div class="card-meta"><a class="card-name" title="${esc(p.name)}" href="${destination}">${esc(p.name)}</a>${starCount(p)}</div>
       <p class="card-description" title="${esc(p.subtitle)}">${esc(p.subtitle)}</p>
       <div class="card-foot"><span>${esc(p.tags[0])}</span>
-        <a href="${esc(safe(p.repo))}" target="_blank" rel="noopener noreferrer" aria-label="${tr(`在 GitHub 查看 ${esc(p.name)}`,`View ${esc(p.name)} on GitHub`)}">GitHub${icon('external')}</a>
+        <a href="${esc(safe(p.repo))}" target="_blank" rel="noopener noreferrer" aria-label="${tr(`在 GitHub 查看 ${esc(p.name)}`,`View ${esc(p.name)} on GitHub`, "repoName", esc(p.name))}">GitHub${icon('external')}</a>
       </div>${syncOption(p)}</article>`;
   }
   const cards = (list,eager=false)=>list.map((p,i)=>card(p,eager&&i<5)).join('');
@@ -423,11 +425,11 @@
     const hasMedia=p.media.some(m=>!m.unavailable);
     const stats=hasMedia?`<span>${p.media.length}${tr(' 项演示',p.media.length===1?' demo':' demos')}</span><i></i>`:'';
     const action=hasMedia?tr('观看演示','Watch demo'):tr('查看项目','View project');
-    const label=hasMedia?tr(`打开 ${name} 的演示`,`Open the ${name} demo`):tr(`查看 ${name}`,`View ${name}`);
+    const label=hasMedia?tr(`打开 ${name} 的演示`,`Open the ${name} demo`, "openName", name):tr(`查看 ${name}`,`View ${name}`, "viewName", name);
     const current=reels.indexOf(selected);
     const controls=reels.length>1?`
       <div class="reel-strip" role="group" aria-label="${tr('选择推荐项目',"Choose a featured project")}">
-        ${reels.map((f,i)=>`<button type="button" data-reel="${i}" aria-pressed="${i===current}" aria-label="${tr(`切换到 ${esc(find(f.id).name)}`,`Show ${esc(find(f.id).name)}`)}"><span></span></button>`).join('')}
+        ${reels.map((f,i)=>`<button type="button" data-reel="${i}" aria-pressed="${i===current}" aria-label="${tr(`切换到 ${esc(find(f.id).name)}`,`Show ${esc(find(f.id).name)}`, "showName", esc(find(f.id).name))}"><span></span></button>`).join('')}
       </div>
       <div class="reel-pager">
         <button type="button" data-step="-1" aria-label="${tr('上一个推荐',"Previous featured project")}">${icon('chevron')}</button>
@@ -465,7 +467,7 @@
     bindCovers(list);
     feature.querySelector(step?`[data-step="${step}"]`:`[data-reel="${next}"]`).focus({preventScroll:true});
     $('#announcer').textContent=tr(`推荐 ${next+1} / ${reels.length}，${find(selected.id).name}。${selected.copy}`,
-      `Featured project ${next+1} of ${reels.length}, ${find(selected.id).name}. ${selected.copy}`);
+      `Featured project ${next+1} of ${reels.length}, ${find(selected.id).name}. ${selected.copy}`, "featureStatus", next+1, reels.length, find(selected.id).name, selected.copy);
   }
   function home() {
     const state=window.ATLAS_CATALOG?.state;
@@ -479,17 +481,21 @@
     const selected=reels.find(f=>f.id===chosenFeature)||reels[0];
     const feature=selected?`<section class="feature" aria-label="${tr('精选演示',"Featured demos")}" data-feature="${esc(selected.key)}">${featureView(reels,selected)}</section>`:pageTitle(tr('发现灵感',"Discover"),tr('看看这些项目能做什么。',"See what these projects can do."));
     const link=`<a class="section-link" href="#all">${tr('全部项目',"All projects")}${icon('chevron')}</a>`;
-    return feature+`<section class="more-demos">${heading(tr('更多演示',"More demos"),'',link)}${grid(moreDemos(reels,selected),true)}</section>`;
+    const locale = window.ATLAS_I18N?.locale;
+    const shortcuts = locale?.messages ? '<nav class="home-topics" aria-label="'+tr('专题','topicsNav')+'">'+
+      topics.map(t=>'<a href="'+sectionLink('topic/'+t.id)+'">'+esc(t.name)+'</a>').join('')+
+      '<a href="'+sectionLink('charts')+'">'+tr('榜单','Charts')+icon('chevron')+'</a></nav>' : '';
+    return feature+shortcuts+`<section class="more-demos">${heading(tr('更多演示',"More demos"),'',link)}${grid(moreDemos(reels,selected),true)}</section>`;
   }
   function library() {
     const filters=categoryButton('all',tr('全部推荐',"All"))+topics.map(t=>categoryButton(t.id,t.name)).join('');
-    return pageTitle(tr('全部项目',"All projects"),tr(projects.length+' 个创意项目，持续收录新的演示与玩法。',count(projects.length)+' with demos and tips. More added regularly.'))+
+    return pageTitle(tr('全部项目',"All projects"),tr(projects.length+' 个创意项目，持续收录新的演示与玩法。',count(projects.length)+' with demos and tips. More added regularly.', "libraryCount", projects.length))+
       `<section class="recommendation-section"><div class="category-tabs" role="toolbar" aria-label="${tr('按创意方向筛选','Filter by topic')}">${filters}</div>${grid(recommendations(),true)}</section>`;
   }
   function ranking(mode) {
     const isNew=mode==='new', list=isNew?latest():hot();
     return pageTitle(isNew?tr('新作榜',"Newest"):tr('热度榜',"Most starred"),tr('在当前 '+projects.length+' 个项目中，'+(isNew?'按 GitHub 仓库创建时间排列。':'按 GitHub 累计 Star 排列。'),
-      count(projects.length)+(isNew?' sorted by repository creation date.':' sorted by total GitHub stars.')))+'<div class="ranking-tabs"><a href="#charts/hot" '+(!isNew?'aria-current="page"':'')+'>'+tr('热度榜',"Most starred")+'</a><a href="#charts/new" '+(isNew?'aria-current="page"':'')+'>'+tr('新作榜',"Newest")+'</a></div><p class="snapshot-note">'+tr('最近有资料更新于 ',"Last catalog update on ")+esc(date(snapshot.checkedAt))+tr(' · 各项目核对日期见详情，不代表 GitHub 全站排行或本周涨幅。'," · See each project for its last check. Rankings cover this catalog only and show totals, not weekly growth.")+'</p><div class="ranking-table"><div class="ranking-table-head"><span>'+tr('排名 / 项目',"Rank / Project")+'</span><span>'+tr('创意方向',"Topic")+'</span><span>'+(isNew?tr('仓库创建时间','Created'):'GitHub Star')+'</span><span>Star</span></div>'+list.map((p,i)=>'<div class="ranking-table-row"><span class="table-project"><span class="rank-number">'+String(i+1).padStart(2,'0')+'</span><a href="'+projectLink(p.id)+'">'+art(p)+'<span><strong>'+esc(p.name)+'</strong><small>'+esc(p.subtitle)+'</small></span></a></span><span class="table-topic">'+esc(p.tags[0])+'</span><span class="table-value">'+(isNew?esc(date(repositories[p.id]?.createdAt)):icon('star')+esc((repositories[p.id]?.stars??tr('待更新',"Pending")).toLocaleString(tr('zh-CN','en-US'))))+'</span>'+saveButton(p)+'</div>').join('')+'</div>';
+      count(projects.length)+(isNew?' sorted by repository creation date.':' sorted by total GitHub stars.'), isNew?'rankNew':'rankHot', projects.length))+'<div class="ranking-tabs"><a href="#charts/hot" '+(!isNew?'aria-current="page"':'')+'>'+tr('热度榜',"Most starred")+'</a><a href="#charts/new" '+(isNew?'aria-current="page"':'')+'>'+tr('新作榜',"Newest")+'</a></div><p class="snapshot-note">'+tr('最近有资料更新于 ',"Last catalog update on ")+esc(date(snapshot.checkedAt))+tr(' · 各项目核对日期见详情，不代表 GitHub 全站排行或本周涨幅。'," · See each project for its last check. Rankings cover this catalog only and show totals, not weekly growth.")+'</p><div class="ranking-table"><div class="ranking-table-head"><span>'+tr('排名 / 项目',"Rank / Project")+'</span><span>'+tr('创意方向',"Topic")+'</span><span>'+(isNew?tr('仓库创建时间','Created'):'GitHub Star')+'</span><span>Star</span></div>'+list.map((p,i)=>'<div class="ranking-table-row"><span class="table-project"><span class="rank-number">'+String(i+1).padStart(2,'0')+'</span><a href="'+projectLink(p.id)+'">'+art(p)+'<span><strong>'+esc(p.name)+'</strong><small>'+esc(p.subtitle)+'</small></span></a></span><span class="table-topic">'+esc(p.tags[0])+'</span><span class="table-value">'+(isNew?esc(date(repositories[p.id]?.createdAt)):icon('star')+esc((repositories[p.id]?.stars??tr('待更新',"Pending")).toLocaleString(tr('zh-CN','en-US'))))+'</span>'+saveButton(p)+'</div>').join('')+'</div>';
   }
   const empty=(title,description)=>'<div class="discovery-empty">'+icon('folder')+'<h2>'+esc(title)+'</h2><p>'+esc(description)+'</p><a class="button button-primary" href="#discover">'+tr('返回发现页',"Back to Discover")+'</a></div>';
   function activateNav(route) {

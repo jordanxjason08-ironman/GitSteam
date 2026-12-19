@@ -17,12 +17,16 @@ SOURCE_NAME = "jordanxjason08-ironman/GitSteam"
 SOURCE = "https://github.com/" + SOURCE_NAME
 _DOCUMENTS = ("/robots.txt", "/sitemap.xml", "/llms.txt")
 _ID = r"[a-zA-Z0-9_-]{1,128}"
-_LOCALIZED = re.compile(r"/(zh|en)/(charts|latest|topics|(?:projects|topic)/(" + _ID + r"))?")
+# Read the same versioned, local JSON registry as the browser. Never execute scripts.
+_LOCALE_FILE = Path(__file__).resolve().parents[1] / "dist" / "locales.js"
+LOCALES = json.loads(_LOCALE_FILE.read_text(encoding="utf-8").split("window.ATLAS_LOCALES = ", 1)[1].strip().removesuffix(";"))
+_LANGUAGE = "|".join(map(re.escape, LOCALES))
+_LOCALIZED = re.compile(r"/(" + _LANGUAGE + r")/(charts|latest|topics|(?:projects|topic)/(" + _ID + r"))?")
 _BEIJING = timezone(timedelta(hours=8))
 _EN_TITLE = "GitSteam · Discover creative GitHub projects"
 _ZH_TITLE = "GitSteam · 发现有趣的 GitHub 创意项目"
-_EN_PURPOSE = "GitSteam helps you discover creative GitHub projects in English and Chinese."
-_ZH_PURPOSE = "GitSteam 是一个中英双语的 GitHub 创意项目发现网站。"
+_EN_PURPOSE = "GitSteam helps you discover creative GitHub projects."
+_ZH_PURPOSE = "GitSteam 是一个多语言的 GitHub 创意项目发现网站。"
 _EN_INTRO = _EN_PURPOSE + " Browse GitHub like you browse Steam. Watch demos, read guides and find official downloads."
 _ZH_INTRO = _ZH_PURPOSE + "像逛 Steam 一样逛 GitHub，看演示、读指南、找官方下载，用 Star 收藏想试的项目。"
 
@@ -31,18 +35,44 @@ def is_public_path(path):
     return path == "/" or path in _DOCUMENTS or bool(_LOCALIZED.fullmatch(path))
 
 
+def _alternates(origin, path):
+    suffix = path.split("/", 2)[-1]
+    links = {locale["tag"]: f"{origin}/{lang}/{suffix}" for lang, locale in LOCALES.items()}
+    links["x-default"] = origin + ("/en/" + suffix if suffix else "/")
+    return links
+
+
+def _help(lang):
+    source = LOCALES["en"]["help"]
+    words = LOCALES[lang].get("messages", {})
+    return LOCALES[lang].get("help") or [words.get(key, key) for key in source]
+
+
+def _reader_guide(lang):
+    # Keep the same explanations available before and after the app mounts.
+    def element(tag, idx):
+        return f'<{tag} data-en="{escape(english[idx])}">{escape(local[idx])}</{tag}>'
+    english, local = _help("en"), _help(lang)
+    items = "".join(element("dt", i) + element("dd", i + 1) for i in range(1, len(local), 2))
+    return '<details class="reader-guide">' + element("summary", 0) + "<dl>" + items + "</dl></details>"
+
+
 def _sitemap(origin, projects, topics):
     paths = ["/"]
-    for lang in ("zh", "en"):
+    for lang in LOCALES:
         root = "/" + lang + "/"
         paths.extend([root, root + "charts", root + "latest"])
         if topics:
             paths.append(root + "topics")
             paths.extend(root + "topic/" + key for key in topics)
         paths.extend(root + "projects/" + key for key in projects)
-    entries = "\n".join("<url><loc>" + escape(origin + path) + "</loc></url>" for path in paths)
+    def entry(path):
+        alternates = "".join(f'<xhtml:link rel="alternate" hreflang="{tag}" href="{escape(url)}"/>'
+                             for tag, url in _alternates(origin, path).items())
+        return f"<url><loc>{escape(origin + path)}</loc>{alternates}</url>"
+    entries = "\n".join(map(entry, paths))
     return ('<?xml version="1.0" encoding="UTF-8"?>\n'
-            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + entries + "\n</urlset>\n")
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n' + entries + "\n</urlset>\n")
 
 
 def _llms(origin, projects, topics):
@@ -67,6 +97,14 @@ def _llms(origin, projects, topics):
         "For licensing and setup, consult the author's repository linked on each project page.",
         "使用条件和许可请核对各项目所链接的原始仓库。", "",
     ]
+    for lang, locale in LOCALES.items():
+        help_text = _help(lang)
+        lines.extend(["## " + help_text[0], ""])
+        if locale.get("messages"):
+            lines.extend([locale["messages"]["intro"], ""])
+        for question, answer in zip(help_text[1::2], help_text[2::2]):
+            lines.append(f"- **{question}** {answer}")
+        lines.append("")
     if topics:
         lines.extend(["## Topics / 灵感专题", "", f"- [All topics]({origin}/en/topics) · [全部专题]({origin}/zh/topics)"])
         for key, topic in topics.items():
@@ -78,6 +116,21 @@ def _llms(origin, projects, topics):
         # A link index, not a copy of third-party README text or arbitrary Markdown.
         name = re.sub(r"[^\w .+-]", "", project["name"]).strip() or key
         lines.append(f"- [{name}]({origin}/en/projects/{key}) · [{name} 中文]({origin}/zh/projects/{key})")
+    for lang, locale in LOCALES.items():
+        if not locale.get("messages"):
+            continue
+        root = f"{origin}/{lang}/"
+        message = locale["messages"]
+        lines.extend(["", "## " + locale["label"], ""])
+        for key, suffix in [("Discover", ""), ("Latest", "latest"), ("Charts", "charts")]:
+            lines.append(f"- [{message[key]}]({root}{suffix})")
+        if topics:
+            lines.append(f"- [{message['Topics']}]({root}topics)")
+            for key, topic in topics.items():
+                lines.append(f"- [{message[topic['name'][1]]}]({root}topic/{key})")
+        for key, project in projects.items():
+            name = re.sub(r"[^\w .+-]", "", project["name"]).strip() or key
+            lines.append(f"- [{name}]({root}projects/{key})")
     return "\n".join(lines) + "\n"
 
 
@@ -108,12 +161,17 @@ def _timestamp(value):
     return stamp.timestamp() if stamp else 0
 
 
-def _copy(project, en):
-    if not en:
+def _copy(project, lang):
+    if lang == "zh":
         return project
+    edition = LOCALES[lang]
+    note = edition.get("projects", {}).get(project["id"])
+    guide = project.get("guide") or {}
+    if (note and note["repo"].lower() == project.get("repo", "").lower()
+            and (not note.get("revision") or note["revision"] == (guide.get("reviewedAt") or guide.get("readmeSha256")))):
+        return note
     # Match the identity and review guard in project-en.js. Do not show old
     # instructions after the upstream README has changed.
-    guide = project.get("guide") or {}
     note = _static_data("project-en.js", "notes").get(project["id"])
     if note and ("repository" not in note or (
             guide.get("mode") == "edited" and guide.get("reviewedAt") == "2026-12-12" and
@@ -126,7 +184,7 @@ def _copy(project, en):
 
     return {
         "subtitle": english(project.get("subtitleOriginal") or project.get("subtitle"))
-                    or "No English description is available yet. See the repository for details.",
+                    or edition.get("messages", {}).get("fallback", "No English description is available yet. See the repository for details."),
         "watch": english(original.get("watch") or project.get("watch")),
         "steps": [step for step in (original.get("steps") or project.get("steps") or []) if english(step)],
     }
@@ -137,12 +195,16 @@ def _date(value):
     return stamp.astimezone(_BEIJING).date().isoformat() if stamp else ""
 
 
-def _detail(project, repo, en):
+def _detail(project, repo, lang):
+    en = lang != "zh"
+    words = LOCALES[lang].get("messages", {})
+    def heading(key, zh):
+        return "<h2>" + escape(words.get(key, key) if en else zh) + "</h2>"
     name = project["name"]
-    copy = _copy(project, en)
+    copy = _copy(project, lang)
     subtitle = copy.get("subtitle") or ""
     description = name + (" · " + subtitle if subtitle else "")
-    title = name + (" – GitHub project guide" if en else " · GitHub 项目介绍") + " · GitSteam"
+    title = name + (" – " + words.get("Guide", "GitHub project guide") if en else " · GitHub 项目介绍") + " · GitSteam"
     entity = {"@type": "SoftwareSourceCode", "name": name, "description": subtitle}
     body = [f"<h1>{escape(name)}</h1>", f"<p>{escape(subtitle)}</p>"]
     facts = []
@@ -153,18 +215,18 @@ def _detail(project, repo, en):
         facts.append(str(repo["stars"]) + (" GitHub stars" if en else " GitHub Star"))
     date = _date(repo.get("checkedAt"))
     if date:
-        facts.append(("Checked " if en else "数据核对 ") + date)
+        facts.append((words.get("Checked ", "Checked ") if en else "数据核对 ") + date)
     if facts:
         body.append("<p>" + " · ".join(facts) + "</p>")
     if copy.get("watch"):
-        body.append(("<h2>Overview</h2>" if en else "<h2>项目看点</h2>") + "<p>" + escape(copy["watch"]) + "</p>")
+        body.append((heading("Overview", "项目看点")) + "<p>" + escape(copy["watch"]) + "</p>")
     if copy.get("steps"):
-        body.append("<h2>Getting started</h2>" if en else "<h2>怎么上手</h2>")
+        body.append(heading("Getting started", "怎么上手"))
         body.append("<ol>" + "".join("<li>" + escape(step) + "</li>" for step in copy["steps"]) + "</ol>")
     if copy.get("boundary"):
         body.append("<p>" + escape(copy["boundary"]) + "</p>")
     if copy.get("learn"):
-        body.append(("<h2>Ideas to borrow</h2>" if en else "<h2>可以借鉴什么</h2>") +
+        body.append((heading("Ideas to borrow", "可以借鉴什么")) +
                     "<p>" + escape(copy["learn"]) + "</p>")
     try:
         full_name = parse_repository(project.get("repo"))
@@ -177,12 +239,16 @@ def _detail(project, repo, en):
         readme = project.get("readme") or ""
         if readme.startswith(url + "/blob/"):
             links.append(f'<a href="{escape(readme)}">README</a>')
-        body.append(("<h2>Original sources</h2>" if en else "<h2>原始资料</h2>") + "<p>" + " · ".join(links) + "</p>")
+        body.append((heading("Original sources", "原始资料")) + "<p>" + " · ".join(links) + "</p>")
     return title, description, body, entity
 
 
-def _listing(origin, projects, repositories, en, section, topics, featured):
-    prefix = "/en/" if en else "/zh/"
+def _listing(origin, projects, repositories, lang, section, topics, featured):
+    prefix = "/" + lang + "/"
+    en = lang != "zh"
+    words = LOCALES[lang].get("messages", {})
+    def localized(key):
+        return words.get(key, key)
     topic = topics.get(section[6:]) if section and section.startswith("topic/") else None
     if section == "charts":
         heading = "GitHub project charts" if en else "GitHub 项目榜单"
@@ -210,10 +276,19 @@ def _listing(origin, projects, repositories, en, section, topics, featured):
     else:
         heading = _EN_TITLE if en else _ZH_TITLE
         description = _EN_INTRO if en else _ZH_INTRO
+    if words:
+        if topic:
+            heading = localized(topic["name"][1]) + " · GitHub"
+            description = localized(topic["description"][1]) + " · " + words["count"].format(len(topic["keys"]))
+        else:
+            heading = localized(heading)
+            description = words[{"charts":"By total GitHub stars", "latest":"Browse the newest GitHub repositories in this collection.",
+                                 "topics":"Find related projects and explore different takes on the same idea."}.get(section, "intro")]
     body = [f"<h1>{escape(heading)}</h1>", f"<p>{escape(description)}</p>"]
     lists = []
 
     def listing(label, rows, ordered=False):
+        label = localized(label)
         items = []
         tag = "ol" if ordered else "ul"
         body.append(f"<h2>{escape(label)}</h2><{tag}>")
@@ -233,7 +308,7 @@ def _listing(origin, projects, repositories, en, section, topics, featured):
             elif attr == "createdAt":
                 detail = _date(repo["createdAt"])
             else:
-                detail = _copy(project, en).get("subtitle") or ""
+                detail = _copy(project, lang).get("subtitle") or ""
                 if section == "latest" and _date(repo.get("createdAt")):
                     detail = _date(repo["createdAt"]) + " · " + detail
             yield "projects/" + key, project["name"], detail
@@ -249,7 +324,7 @@ def _listing(origin, projects, repositories, en, section, topics, featured):
             listing("By repository creation date" if en else "按仓库创建时间排序", rows(newest), True)
     elif section == "topics":
         listing("All topics" if en else "全部专题",
-                (("topic/" + key, group["name"][int(en)], group["description"][int(en)]) for key, group in topics.items()))
+                (("topic/" + key, localized(group["name"][int(en)]), localized(group["description"][int(en)])) for key, group in topics.items()))
     elif topic:
         listing("Projects in this topic" if en else "专题项目", rows(topic["keys"]))
     else:
@@ -259,14 +334,18 @@ def _listing(origin, projects, repositories, en, section, topics, featured):
     return title, description, body, lists
 
 
-def _metadata(origin, path, en, title, description, entity):
+def _metadata(origin, path, code, title, description, entity):
     url = origin + path
-    suffix = path[4:] if path != "/" else ""
-    lang = "en" if en else "zh-CN"
-    default = "/en/" + suffix if suffix else "/"
+    suffix = path.split("/", 2)[-1]
+    locale = LOCALES[code]
+    lang = locale["tag"]
+    alternates = "\n  ".join(f'<link rel="alternate" hreflang="{tag}" href="{escape(target)}">'
+                              for tag, target in _alternates(origin, path).items())
+    regions = "\n  ".join(f'<meta property="og:locale:alternate" content="{item["region"]}">'
+                           for key, item in LOCALES.items() if key != code)
     website = {"@type": "WebSite", "@id": origin + "/#website", "url": origin + "/",
-               "name": "GitSteam", "sameAs": SOURCE, "inLanguage": ["zh-CN", "en"],
-               "disambiguatingDescription": _EN_PURPOSE if en else _ZH_PURPOSE}
+               "name": "GitSteam", "sameAs": SOURCE, "inLanguage": [item["tag"] for item in LOCALES.values()],
+               "disambiguatingDescription": locale.get("messages", {}).get("intro", _EN_PURPOSE if code == "en" else _ZH_PURPOSE)}
     if not suffix:
         # Only the home pages describe the site's code. Project guides credit their own upstream.
         website["isBasedOn"] = {"@type": "SoftwareSourceCode", "@id": SOURCE + "#source",
@@ -274,6 +353,17 @@ def _metadata(origin, path, en, title, description, entity):
     page = {"@context": "https://schema.org", "@type": "CollectionPage" if isinstance(entity, list) else "WebPage",
             "name": title, "url": url, "inLanguage": lang, "description": description, "mainEntity": entity,
             "isPartOf": website}
+    page["@id"] = url + "#page"
+    if suffix:
+        # The catalog and each public document form the visible navigation path.
+        page["breadcrumb"] = {"@type": "BreadcrumbList", "itemListElement": [
+            {"@type": "ListItem", "position": 1, "name": "GitSteam", "item": f"{origin}/{code}/"},
+            {"@type": "ListItem", "position": 2, "name": entity["name"] if isinstance(entity, dict) else title.removesuffix(" · GitSteam"), "item": url},
+        ]}
+    if isinstance(entity, dict) and entity.get("codeRepository"):
+        page["citation"] = entity["codeRepository"]
+        entity["@id"] = entity["codeRepository"] + "#source"
+        entity["url"] = entity["codeRepository"]
     # HTML entities are not decoded in a script data block.
     data = json.dumps(page, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
     title = escape(title)
@@ -284,13 +374,11 @@ def _metadata(origin, path, en, title, description, entity):
     return f'''<title{auto_title}>{title}</title>
   <meta name="description" content="{summary}"{auto_description}>
   <link rel="canonical" href="{origin}{path}">
-  <link rel="alternate" hreflang="zh-CN" href="{origin}/zh/{suffix}">
-  <link rel="alternate" hreflang="en" href="{origin}/en/{suffix}">
-  <link rel="alternate" hreflang="x-default" href="{origin}{default}">
+  {alternates}
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="GitSteam">
-  <meta property="og:locale" content="{'en_US' if en else 'zh_CN'}">
-  <meta property="og:locale:alternate" content="{'zh_CN' if en else 'en_US'}">
+  <meta property="og:locale" content="{locale['region']}">
+  {regions}
   <meta property="og:url" content="{url}">
   <meta property="og:title" content="{title}">
   <meta property="og:description" content="{summary}">
@@ -306,17 +394,22 @@ def _metadata(origin, path, en, title, description, entity):
   <script type="application/ld+json">{data}</script>'''
 
 
-def _shell(template, en, count):
-    # Only translate the trusted, static template. Insert catalog text afterwards.
+def _shell(template, lang, count):
+    # Translate only annotated attributes/text in our own template, before inserting user content.
     template = template.replace('data-catalog-count>16<', f'data-catalog-count>{count}<')
     template = template.replace('GitSteam · 当前 16 个收录项目', f'GitSteam · 当前 {count} 个收录项目')
-    template = template.replace('GitSteam · 16 projects', f'GitSteam · {count} projects')
-    if en:
-        template = template.replace('<html lang="zh-CN"', '<html lang="en"')
-        template = re.sub(r'( data-en="([^"]*)")>([^<]*)<', r'\1>\2<', template)
+    if lang != "zh":
+        locale = LOCALES[lang]
+        words = locale.get("messages", {})
+        def text(key):
+            if key == "GitSteam · 16 projects":
+                return words.get("summary", "GitSteam · {0} projects").format(count)
+            return escape(words.get(key, key), quote=False)
+        template = template.replace('<html lang="zh-CN"', f'<html lang="{locale["tag"]}"')
+        template = re.sub(r'( data-en="([^"]*)")>([^<]*)<', lambda m: m[1] + ">" + text(m[2]) + "<", template)
         for attr in ("title", "aria-label", "placeholder"):
-            template = re.sub(r' ' + attr + r'="[^"]*" data-en-' + attr + r'="([^"]*)"',
-                              ' ' + attr + r'="\1" data-en-' + attr + r'="\1"', template)
+            template = re.sub(r' ' + attr + r'="[^"]*"( data-en-' + attr + r'="([^"]*)")',
+                              lambda m: ' ' + attr + '="' + text(m[2]).replace('"', '&quot;') + '"' + m[1], template)
     template = template.replace('<meta name="robots" content="noindex,nofollow">',
                                 '<meta name="robots" content="index,follow,max-image-preview:large">')
     return re.sub(r'<meta name="description" [^>]+>\s*', '', template, count=1)
@@ -358,26 +451,30 @@ def render(path, template, catalog, *, origin=SITE):
     if path == "/llms.txt":
         return "text/plain", _llms(origin, projects, topics)
     lang, section, key = _LOCALIZED.fullmatch(path).groups() if path != "/" else ("zh", None, None)
-    en = lang == "en"
     repos = catalog.get("repositories", {})
     if key and section.startswith("projects/"):
         if key not in projects:
             return None
-        title, description, body, entity = _detail(projects[key], repos.get(key, {}), en)
+        title, description, body, entity = _detail(projects[key], repos.get(key, {}), lang)
     else:
         if (key and key not in topics) or (section == "topics" and not topics):
             return None
-        title, description, body, entity = _listing(origin, projects, repos, en, section, topics, catalog.get("featuredIds", []))
-    other = "zh" if en else "en"
-    links = [f'<a href="/{lang}/">GitSteam</a>',
-             f'<a href="/{lang}/latest">{"Latest" if en else "新作"}</a>',
-             f'<a href="/{lang}/charts">{"Charts" if en else "榜单"}</a>']
-    if topics:
-        links.append(f'<a href="/{lang}/topics">{"Topics" if en else "专题"}</a>')
-    links.append(f'<a href="/{other}/{section or ""}">{"简体中文" if en else "English"}</a>')
+        title, description, body, entity = _listing(origin, projects, repos, lang, section, topics, catalog.get("featuredIds", []))
+    words = LOCALES[lang].get("messages", {})
+    links = [f'<a href="/{lang}/">GitSteam</a>']
+    for suffix, zh, english in [("latest", "新作", "Latest"), ("charts", "榜单", "Charts"), ("topics", "专题", "Topics")]:
+        if suffix != "topics" or topics:
+            label = zh if lang == "zh" else words.get(english, english)
+            links.append(f'<a href="/{lang}/{suffix}">{escape(label)}</a>')
+    for other, locale in LOCALES.items():
+        if other != lang:
+            links.append(f'<a href="/{other}/{section or ""}">{locale["label"]}</a>')
     nav = "<nav>" + " · ".join(links) + "</nav>"
     article = '<article class="public-page">' + nav + "".join(body) + "</article>"
-    head = _preloads(section, key, projects, catalog.get("featuredIds", [])) + "\n  " + _metadata(origin, path, en, title, description, entity)
-    document = re.sub(r"<title\b[^>]*>[^<]*</title>", lambda _: head, _shell(template, en, len(projects)), count=1)
+    head = _preloads(section, key, projects, catalog.get("featuredIds", [])) + "\n  " + _metadata(origin, path, lang, title, description, entity)
+    document = re.sub(r"<title\b[^>]*>[^<]*</title>", lambda _: head, _shell(template, lang, len(projects)), count=1)
+    if not section:
+        footer = '<footer class="site-footer">'
+        document = document.replace(footer, _reader_guide(lang) + footer, 1)
     mount = '<div id="project-content" tabindex="-1">'
     return "text/html", document.replace(mount + "</div>", mount + article + "</div>", 1)

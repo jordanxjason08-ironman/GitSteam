@@ -16,6 +16,7 @@ BEIJING = timezone(timedelta(hours=8))
 WINDOWS = (1, 7, 30)
 VISIT_GAP = 30 * 60
 SOURCES = ("direct", "github", "search", "ai", "other")
+ENGINES = ("yahoo_jp", "naver", "daum", "google", "bing", "baidu", "yahoo", "duckduckgo", "other")
 KINDS = ("view", "project", "download", "repository")
 DEVICES = ("desktop", "phone", "tablet", "unknown")
 BROWSERS = ("wechat", "edge", "firefox", "chrome", "safari", "samsung", "opera",
@@ -49,7 +50,7 @@ def _identifier(payload, field, label):
 def _prune(db, today):
     # Bound each write even after a long idle period. Queries always filter by day.
     cutoff = (today - timedelta(days=max(WINDOWS) - 1)).isoformat()
-    for table in ("receipts", "traffic", "audience", "traffic_hourly",
+    for table in ("receipts", "traffic", "audience", "traffic_engine", "traffic_hourly",
                   "return_last", "return_daily", "return_hourly"):
         db.execute(f"""DELETE FROM {table} WHERE rowid IN
                     (SELECT rowid FROM {table} WHERE day < ? ORDER BY day LIMIT 512)""", (cutoff,))
@@ -106,6 +107,10 @@ class TrafficStore:
                     dimension TEXT NOT NULL, label TEXT NOT NULL,
                     views INTEGER NOT NULL, engaged INTEGER NOT NULL,
                     PRIMARY KEY(day, visitor, dimension, label));
+                CREATE TABLE IF NOT EXISTS traffic_engine(
+                    day TEXT NOT NULL, visitor BLOB NOT NULL, label TEXT NOT NULL,
+                    views INTEGER NOT NULL, engaged INTEGER NOT NULL,
+                    PRIMARY KEY(day, visitor, label));
                 CREATE TABLE IF NOT EXISTS hourly_tracking(
                     id INTEGER PRIMARY KEY CHECK(id=1), started TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS traffic_hourly(
@@ -142,9 +147,9 @@ class TrafficStore:
                                  "浏览和下载不受影响，请稍后刷新看板。", status=503) from None
 
     def record(self, payload, *, region=""):
-        if not isinstance(payload, dict) or set(payload) - {"visitorId", "eventId", "kind", "source", "device", "browser"}:
+        if not isinstance(payload, dict) or set(payload) - {"visitorId", "eventId", "kind", "source", "device", "browser", "engine"}:
             raise DiscoveryError("invalid_traffic_fields", "统计数据包含不支持的字段，本次未计入。",
-                                 "请只提交 visitorId、eventId、kind、source 和可选的 device、browser。", field="event")
+                                 "请只提交 visitorId、eventId、kind、source 和可选的 device、browser、engine。", field="event")
         visitor = _identifier(payload, "visitorId", "访客标识")
         event = _identifier(payload, "eventId", "事件标识")
         kind, source = payload.get("kind"), payload.get("source")
@@ -157,6 +162,10 @@ class TrafficStore:
         # Older pages have no device or browser category. Never attribute their
         # events to a later visit or accept a location from the public payload.
         dimensions = {"region": region[:96]}
+        if "engine" in payload:
+            if source != "search" or payload["engine"] not in ENGINES:
+                raise DiscoveryError("invalid_traffic_engine", "搜索引擎与来源不匹配，本次未计入。",
+                                     "只在搜索来源提交已支持的引擎分类，其他来源请移除此字段。", field="engine")
         for field, name, choices in (("device", "设备", DEVICES), ("browser", "浏览器", BROWSERS)):
             if field in payload:
                 if payload[field] not in choices:
@@ -190,6 +199,16 @@ class TrafficStore:
                     ON CONFLICT(day, hour, visitor) DO UPDATE SET
                 """ + INCREMENT, (day, now.hour, hourly_digest, *counts))
                 _record_visit(db, day, now.hour, timestamp, cutoff, digest, hourly_digest)
+                # Older releases assume a closed set of audience dimensions.
+                # Keep the optional engine breakdown isolated, in the same receipt transaction.
+                if "engine" in payload:
+                    db.execute("""
+                        INSERT INTO traffic_engine(day, visitor, label, views, engaged)
+                        VALUES (?, ?, ?, ?, ?)
+                        ON CONFLICT(day, visitor, label) DO UPDATE SET
+                            views = views + excluded.views,
+                            engaged = MAX(engaged, excluded.engaged)
+                    """, (day, digest, payload["engine"], kind == "view", kind != "view"))
                 # Separate marginal counts, without an IP, raw UA or event trail.
                 db.executemany("""
                     INSERT INTO audience (day, visitor, dimension, label, views, engaged)
@@ -254,6 +273,14 @@ class TrafficStore:
             """, bounds):
                 item = dict(row)
                 audience[item.pop("dimension")].append(item)
+            engines = [dict(r) for r in db.execute("""
+                SELECT label, COUNT(DISTINCT visitor) AS visitors,
+                       COUNT(DISTINCT CASE WHEN engaged THEN visitor END) AS engaged,
+                       SUM(views) AS views FROM traffic_engine WHERE day BETWEEN ? AND ?
+                GROUP BY label ORDER BY visitors DESC, views DESC, label
+            """, bounds)]
+            if engines:
+                audience["engine"] = engines
         empty = dict.fromkeys(totals, 0)
         dates = [(first + timedelta(days=i)).isoformat() for i in range(days)]
         return {
