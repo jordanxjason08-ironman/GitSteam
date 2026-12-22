@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import {webcrypto} from 'node:crypto';
 
 const source = name => fs.readFileSync(new URL('../dist/' + name, import.meta.url), 'utf8');
 const scripts = Object.fromEntries(['catalog.js', 'updates.js', 'app.js'].map(name => [name, source(name)]));
@@ -65,6 +66,12 @@ class Element extends Events {
       child.parentElement.children.push(child);
       if (!voidTags.has(tag) && !match[3].trimEnd().endsWith('/')) stack.push(child);
     }
+  }
+  append(...nodes) { for (const child of nodes) { child.parentElement = this; this.children.push(child); } }
+  replaceChildren(...nodes) {
+    for (const child of this.descendants()) child.isConnected = false;
+    this.children = [];
+    this.append(...nodes);
   }
   get innerHTML() { return this.markup || ''; }
   *descendants() {
@@ -490,4 +497,47 @@ test('a conflicting editor does not overwrite an unsaved homepage selection, and
   assert.equal(byId('featured-0').value,'sketch');
   assert.match(byId('featured-feedback').textContent,/第 1 位.*已收录项目.*请重新选择/);
   assert.equal(byId('featured-save').disabled, false);
+});
+
+test('mailbox isolates drafts, renders feedback as text and retries a lost reply only once',async()=>{
+  const root=new Element(), window=new Events();
+  const sent=[];
+  window.ATLAS_I18N={t:zh=>zh,locale:{tag:'zh-CN'}};
+  window.ATLAS_ACCOUNT={ready:true,user:'tester',showManagement:true};
+  window.ATLAS_DISCOVERY={notify(){}};
+  window.ATLAS_CATALOG={async request(path,options){
+    if (path==='/api/discovery/feedback') return {items:[1,2].map(id=>({
+      id,author:'Reader',message:'<img> '+id,created:1700000000,replies:[]
+    })),more:false};
+    assert.equal(path,'/api/discovery/feedback/reply');
+    sent.push(JSON.parse(options.body));
+    if(sent.length===1)throw new TypeError('offline');
+    return {message:sent[1].message,created:1700000001};
+  }};
+  vm.runInNewContext(source('feedback.js'),{
+    window,location:{pathname:'/manage',hash:'#feedback'},document:{createElement:tag=>new Element(tag)},
+    crypto:webcrypto,matchMedia:()=>({matches:false})
+  });
+  window.ATLAS_FEEDBACK.render(root);
+  await settle();
+  assert.equal(root.querySelector('img'),null);
+  assert.ok(root.querySelectorAll('p').some(p=>p.textContent==='<img> 1'));
+  const field=()=>root.querySelector('#reply-text');
+  field().value='thanks';
+  field().oninput();
+  const rows=root.querySelectorAll('[aria-pressed]');
+  rows[1].onclick();
+  assert.equal(field().value,'');
+  rows[0].onclick();
+  assert.equal(field().value,'thanks');
+  const submit=()=>root.querySelector('form').onsubmit({preventDefault(){}});
+  await submit();
+  assert.equal(field().value,'thanks');
+  assert.match(root.querySelector('#reply-status').textContent,/保留.*重试/);
+  await Promise.all([submit(),submit()]);
+  assert.equal(sent.length,2);
+  assert.deepEqual(sent[0],sent[1]);
+  assert.equal(sent[0].id,1);
+  assert.equal(field().value,'');
+  assert.equal(root.querySelectorAll('p').filter(p=>p.textContent==='thanks').length,1);
 });

@@ -16,6 +16,7 @@
     person:'<circle cx="12" cy="8" r="4"/><path d="M4 21a8 7 0 0 1 16 0"/>',
     external:'<path d="M5 19 18 6M6 6h12v12"/>',
     more:'<path d="M4 12h.01M12 12h.01M20 12h.01" stroke-width="3.1"/>',
+    mail:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/>',
     settings:'<path d="M4 6h5m4 0h7M4 18h9m4 0h3M4 12h1m4 0h11"/><circle cx="11" cy="6" r="2"/><circle cx="7" cy="12" r="2"/><circle cx="15" cy="18" r="2"/>',
     grid:'<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>',
     chart:'<path d="M5 20V10m7 10V4m7 16v-7"/>',
@@ -511,6 +512,7 @@
     }
     target=node;routeName=route;activateNav(route);document.body.classList.remove('is-project');
     if(route==='updates')window.ATLAS_UPDATES.render(node);
+    else if(route==='feedback')window.ATLAS_FEEDBACK.render(node);
     else if(route==='discover')node.innerHTML=home();
     else if(route==='charts')node.innerHTML=pageTitle(tr('灵感排行榜',"Charts"),tr('看热门、新项目和有具体演示的创意。',"Explore popular projects, new releases and selected demos."))+charts()+'<p class="snapshot-note">'+tr('榜单只比较已收录项目。灵感推荐包含原有精选与自动评分通过的项目；各项目详情可查看收录理由。',"Charts cover this collection only. Top picks include curated projects and projects selected by score. Open a project to see why it was included.")+'</p>';
     else if(route.startsWith('charts/'))node.innerHTML=ranking(route.split('/')[1]);

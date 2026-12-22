@@ -74,7 +74,7 @@ class FeedbackTests(AccountFixture):
         submit(22)
         second = accounts.feedback_inbox(first["items"][-1]["id"])
         self.assertFalse(second["more"])
-        self.assertEqual(second["items"], [dict(id=1, created=1700000000, message="idea 1", author=None)])
+        self.assertEqual(second["items"], [dict(id=1, created=1700000000, message="idea 1", author=None, email=None, demo=False, replies=[])])
 
     def test_member_attribution_and_rejected_mutations(self):
         self.accounts = self.open_accounts()
@@ -93,8 +93,45 @@ class FeedbackTests(AccountFixture):
             send(dict(data, message="different"))
         self.assertEqual(error.exception.code, "feedback_conflict")
         self.assertEqual(self.accounts.feedback_inbox()["items"], [
-            dict(id=1, created=self.now, message="测试建议", author="Reader")])
+            dict(id=1, created=self.now, message="测试建议", author="Reader", email=None, demo=False, replies=[])])
         self.assertEqual(state, self.accounts.session(token))
+
+
+    def test_email_verified_encrypted_and_replies_isolated(self):
+        from backend import star_grants
+        if not star_grants.AESGCM:
+            self.skipTest("Optional cryptography dependency")
+        self.accounts = self.open_accounts()
+        one, token = self.register("Reader")
+        two, other = self.register("Other")
+        email = "reader@example.org"
+        mine = lambda: self.accounts.my_feedback({}, token, one["context"], "")
+        self.assertEqual(mine()["email"], email)
+        data = dict(message="new idea", requestKey=secrets.token_hex(16))
+        with self.assertRaises(DiscoveryError) as error:
+            self.accounts.post("feedback", dict(data, email="other@example.org"), token, one["context"], "local")
+        self.assertEqual(error.exception.field, "email")
+        self.assertIn("登录邮箱", error.exception.action)
+        self.accounts.post("feedback", dict(data, email=email), token, one["context"], "local")
+        self.assertNotIn(email.encode(), self.accounts.path.read_bytes())
+        item = self.accounts.feedback_inbox()["items"][0]
+        self.assertEqual(item["email"], email)
+        reply = dict(id=item["id"], message="thank you", requestKey=secrets.token_hex(16))
+        with concurrent.futures.ThreadPoolExecutor(4) as pool:
+            results = list(pool.map(self.accounts.reply_feedback, [reply] * 4))
+        self.assertEqual(mine()["items"][0]["replies"], [results[0]])
+        with self.assertRaises(DiscoveryError) as error:
+            self.accounts.reply_feedback(dict(reply, message="changed"))
+        self.assertEqual(error.exception.code, "reply_conflict")
+        self.assertFalse(self.accounts.my_feedback({}, other, two["context"], "")["items"])
+        self.assertFalse(self.accounts.my_feedback({}, "", "", "guest")["items"])
+        with self.assertRaises(DiscoveryError):
+            self.accounts.my_feedback({}, other, one["context"], "")
+        self.accounts.post("logout", {}, token, one["context"], "local")
+        with self.assertRaises(DiscoveryError):
+            mine()
+        self.assertEqual(self.open_accounts().feedback_inbox()["items"][0]["email"], email)
+        self.assertNotIn(email.encode(), self.accounts.path.read_bytes())
 
 
 class AccountTimelineTests(AccountFixture):

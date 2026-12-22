@@ -1132,7 +1132,10 @@ test('GitHub sign-up never submits the local form, including partial fields',asy
 test('feedback preserves a guest draft on network failure and reuses the same key on retry', async () => {
   const c=client({clock:{crypto:webcrypto}});
   await c.reply('session', guest);
-  c.click('feedback-entry');
+  assert.equal(c.element('feedback-rail').hidden,false);
+  c.account.composeFeedback();
+  assert.equal(c.element('feedback-compose').hidden,false);
+  assert.equal(c.element('feedback-address').hidden,true);
   const field=c.element('feedback-text');
   const submit=()=>c.element('feedback-form').dispatchEvent(new Event('submit',{cancelable:true}));
   submit();
@@ -1156,13 +1159,34 @@ test('feedback preserves a guest draft on network failure and reuses the same ke
 test('owner feedback entry opens the authenticated inbox, members submit with their own context',async()=>{
   const owner=client();
   await owner.reply('session',{...linkedAccount,showManagement:true});
-  owner.click('feedback-entry');
-  assert.equal(owner.window.location.next,'/manage?feedback=1#updates');
+  assert.equal(owner.element('feedback-entry').hidden,false);
+  assert.equal(owner.element('feedback-rail').hidden,true);
   const c=client({clock:{crypto:webcrypto}});
   await c.reply('session',member);
-  c.click('feedback-entry');
+  assert.equal(c.element('feedback-entry').hidden,true);
+  assert.equal(c.element('feedback-rail').hidden,false);
+  c.account.composeFeedback(email);
+  assert.equal(c.element('feedback-email').value,email);
   c.element('feedback-text').value='有个想法';
   c.element('feedback-form').dispatchEvent(new Event('submit',{cancelable:true}));
   assert.equal(c.requests[0].options.headers['X-Atlas-Context'],member.context);
   await c.reply('feedback',{received:true});
+});
+
+test('GitHub follow-up also reaches site-only savers and never stars on display or dismissal',async()=>{
+  for (const accept of [true,false]) {
+    const c=client(), opened=[];
+    c.window.open=url=>opened.push(url);
+    c.window.ATLAS_PROJECTS=[{id:gitsteamId}];
+    const session={...linkedAccount,github:{...linkedAccount.github,only:true},favorites:[gitsteamId]};
+    await c.reply('session',session);
+    assert.deepEqual(JSON.parse(c.requests[0].options.body),{githubReminder:true});
+    await c.reply('star-invite',{...session,starInvite:true,starInviteDone:true,githubReminder:true});
+    assert.equal(c.element('account-submit').textContent,'去 GitHub 点 Star');
+    assert.equal(opened.length,0);
+    if (accept) c.submit();
+    else c.click('account-switch');
+    assert.deepEqual(opened,accept?['https://github.com/jordanxjason08-ironman/GitSteam']:[]);
+    assert.equal(c.requests.length,0);
+  }
 });

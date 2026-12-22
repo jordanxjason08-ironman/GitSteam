@@ -120,6 +120,9 @@ def main():
         code, inbox, headers = request("/api/discovery/feedback", authenticated=True)
         assert code == 200 and "no-store" in headers.get("Cache-Control", "")
         assert isinstance(inbox["items"], list) and isinstance(inbox["more"], bool)
+        assert all({"email", "demo", "replies"} <= row.keys() for row in inbox["items"])
+        code, error, _ = request("/api/discovery/feedback/reply", {}, True, args.url)
+        assert code == 400 and error["error"]["field"] == "id"
         code, status, _ = request("/api/discovery/management", authenticated=True)
         assert code == 200 and "settings" in status and "activeJob" in status, "Owner status unavailable"
         if status["catalogVersion"] == catalog["catalogVersion"]:

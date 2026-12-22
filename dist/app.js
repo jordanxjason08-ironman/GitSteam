@@ -518,7 +518,7 @@
     if(fromMenu)main.focus({preventScroll:true});
   }
   function isDiscoveryRoute(id) {
-    return !id || ['discover','all','charts','latest','topics','saved','history','search','updates'].includes(id) || id.startsWith('charts/') || id.startsWith('topic/');
+    return !id || ['discover','all','charts','latest','topics','saved','history','search','updates','feedback'].includes(id) || id.startsWith('charts/') || id.startsWith('topic/');
   }
   const publicGuide = main.querySelector('.public-page');
   function pendingProject() {
@@ -561,11 +561,13 @@
     const raw=currentRoute();let id;
     try{id=decodeURIComponent(raw);}catch{id='kurocat';}
     const discoveryRoute = isDiscoveryRoute(id);
+    const composer = $('#feedback-compose');
+    if (composer) composer.hidden = id !== 'feedback' || location.pathname === '/manage' || !account?.ready || account.offline;
     state.pendingProjectRoute=false;
     document.body.classList.toggle('is-discover',!id||id==='discover');
     if(discoveryRoute && window.ATLAS_DISCOVERY){stopMedia();state.project=null;state.current=null;updateNavigation(null);window.ATLAS_DISCOVERY.render(main,id||'discover');announce(t('已打开灵感发现页面。','Discovery page open.'));}
     else if(id==='all')overview();else if(projects.some(p=>p.id===id))renderProject(id);else pendingProject();
-    if (id !== 'updates') window.ATLAS_TRAFFIC?.page(id, !!state.project);
+    if (id !== 'updates' && id !== 'feedback') window.ATLAS_TRAFFIC?.page(id, !!state.project);
     if (discoveryRoute || state.project) restoreTitle(id);
     showPageTop();
   }
@@ -657,7 +659,7 @@
     const y=scrollY;renderNavigation();
     if(state.pendingProjectRoute){route();return;}
     if(state.project){updateNavigation(state.project.id);refreshPreviews();return;}
-    if(location.hash==='#updates')return;
+    if(location.hash==='#updates'||location.hash==='#feedback')return;
     const name=currentRoute();
     if(!isDiscoveryRoute(name)){route();return;}
     window.ATLAS_DISCOVERY.render(main,name);
@@ -682,12 +684,20 @@
     main.querySelector('button').addEventListener('click',()=>location.reload());
     return;
   }
-  let managementVisible = account?.showManagement;
+  let managementVisible = account?.showManagement, accountReady = account?.ready;
+  // Migrate bookmarks without bringing the traffic dashboard into the inbox.
+  if (location.pathname === '/manage' && location.search && new URLSearchParams(location.search).get('feedback') === '1') {
+    const link = new URL(location.href);
+    link.searchParams.delete('feedback');
+    link.hash = '#feedback';
+    history.replaceState(null, '', link);
+  }
   window.addEventListener('atlas:account',()=>{
-    if (location.hash === '#updates' &&
-        (owner !== viewOwner() || managementVisible !== account?.showManagement)) {
-      window.ATLAS_DISCOVERY.render(main,'updates');
+    if (['#updates','#feedback'].includes(location.hash) &&
+        (owner !== viewOwner() || managementVisible !== account?.showManagement || accountReady !== account?.ready)) {
+      window.ATLAS_DISCOVERY.render(main,location.hash.slice(1));
     }
+    accountReady = account?.ready;
     managementVisible = account?.showManagement;
     if (owner === viewOwner()) return;
     loadViews();

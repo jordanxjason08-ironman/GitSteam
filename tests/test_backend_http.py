@@ -120,7 +120,10 @@ class HttpTests(unittest.TestCase):
             self.assertIn(reason, body["error"]["message"])
             self.assertIn(hint, body["error"]["action"])
         self.assertEqual(self.request("POST", write, data, headers), (200, {"received": True}))
-        self.assertNotIn("Set-Cookie", self.last_response_headers)
+        cookie = self.last_response_headers["Set-Cookie"]
+        self.assertIn("HttpOnly", cookie)
+        self.assertIn("Secure", cookie)
+        visitor = dict(headers, Cookie=cookie.split(";")[0])
         self.assertEqual(self.request("GET", write, headers=headers)[0], 405)
         self.assertEqual(self.request("GET", read, headers=headers)[0], 403)
         self.assertEqual(self.request("GET", read+"?before=-1", headers=admin)[0], 400)
@@ -128,7 +131,25 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertIn("no-store", self.last_response_headers["Cache-Control"])
         self.assertEqual(page["items"][0]["message"], data["message"])
-        self.assertEqual(set(page["items"][0]), {"id", "message", "author", "created"})
+        self.assertEqual(set(page["items"][0]), {"id", "message", "author", "created", "demo", "email", "replies"})
+        reply = dict(id=page["items"][0]["id"], message="收到", requestKey=secrets.token_hex(16))
+        route = read + "/reply"
+        self.assertEqual(self.request("POST", route, reply, visitor)[0], 403)
+        self.assertEqual(self.request("POST", route, reply, admin)[0], 403)
+        owner = dict(headers, **admin)
+        bad = self.request("POST", route, dict(reply, message=" "), owner)[1]["error"]
+        self.assertEqual(bad["field"], "message")
+        self.assertIn("不能为空", bad["message"])
+        self.assertIn("填写", bad["action"])
+        self.assertEqual(self.request("POST", route, dict(reply, id=9999), owner)[0], 404)
+        self.assertEqual(self.request("POST", route, reply, owner)[0], 200)
+        mine = write + "/mine"
+        self.assertEqual(self.request("POST", mine, {}, headers)[1]["items"], [])
+        self.assertEqual(self.request("POST", mine, {"id": reply["id"]}, visitor)[0], 400)
+        item = self.request("POST", mine, {}, visitor)[1]["items"][0]
+        self.assertEqual(item["replies"][0]["message"], "收到")
+        self.assertNotIn("email", item)
+        self.assertNotIn("author", item)
 
     def test_management_channel_is_required_before_any_production_discovery_action(self):
         with self.assertRaisesRegex(ValueError, "管理通道"):

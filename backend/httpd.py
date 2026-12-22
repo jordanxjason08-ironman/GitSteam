@@ -3,6 +3,7 @@ import hmac
 import ipaddress
 import json
 import re
+import secrets
 import socket
 import sys
 import uuid
@@ -211,12 +212,12 @@ class AtlasHandler(SimpleHTTPRequestHandler):
             page = """<!doctype html><html lang="zh-CN" data-region="auto"><meta charset="utf-8">
                 <meta name="referrer" content="no-referrer"><meta name="color-scheme" content="dark">
                 <meta name="viewport" content="width=device-width,initial-scale=1">
-                <title data-en="Sign in with GitHub · GitSteam">GitHub 登录 · GitSteam</title><link rel="stylesheet" href="/account.css?v=20261220-feedback1">
+                <title data-en="Sign in with GitHub · GitSteam">GitHub 登录 · GitSteam</title><link rel="stylesheet" href="/account.css?v=20261222-rail1">
                 <body class="github-callback"><main><h1>GitSteam</h1>
                 <p id="github-result" role="status" data-en="Checking GitHub authorization…">正在确认 GitHub 授权…</p><a href="/" data-en="Back to GitSteam">返回 GitSteam</a></main>
-                <script src="/locales.js?v=20261220-feedback1" defer></script>
+                <script src="/locales.js?v=20261222-rail1" defer></script>
                 <script src="/i18n.js?v=20261219-manage1" defer></script>
-                <script src="/account.js?v=20261220-feedback1" defer></script></body></html>""".encode()
+                <script src="/account.js?v=20261222-rail1" defer></script></body></html>""".encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(page)))
@@ -244,7 +245,18 @@ class AtlasHandler(SimpleHTTPRequestHandler):
         data = self._read_json(limit=4096)
         action = path[len("/api/account/"):]
         lifetime = LIFETIME
-        if action == "github/start":
+        if action in ("feedback", "feedback/mine"):
+            guest = read_cookie(name + "-feedback") if not stamp else ""
+            new_guest = not stamp and not guest
+            if new_guest:
+                guest = secrets.token_urlsafe(32)
+            if action == "feedback/mine":
+                state = self.server.accounts.my_feedback(data, token, stamp, guest)
+            else:
+                state, _ = self.server.accounts.post(action, data, token, stamp, address, guest=guest)
+            name += "-feedback"
+            cookie = guest if new_guest or (guest and action == "feedback") else None
+        elif action == "github/start":
             state, cookie = self.server.accounts.begin_github(data, token, stamp, address)
             name += "-gh"
             lifetime = FLOW_TTL
@@ -392,6 +404,8 @@ class AtlasHandler(SimpleHTTPRequestHandler):
                 return self._record_traffic()
             self._require_management()
             data = self._read_json()
+            if path == "/api/discovery/feedback/reply":
+                return self._json(200, self.server.accounts.reply_feedback(data))
             if path == "/api/discovery/settings":
                 return self._json(200, self.service.update_settings(data))
             if path == "/api/discovery/featured":

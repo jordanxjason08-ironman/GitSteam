@@ -142,6 +142,7 @@
           status:response.status, code:detail.code, requestId:detail.requestId, action:english ? '' : detail.action, field:detail.field
         });
       }
+      if (action === 'feedback/mine' && Array.isArray(payload?.items)) return payload;
       if (action === 'feedback') {
         if (payload?.received !== true) throw new Error();
         return payload;
@@ -186,14 +187,21 @@
       afterGrant = checkingInvite = '';
       lastVisitCheck = offer = null;
     }
-    if (!pending && dialog.open && mode === 'support' &&
+    if (!pending && dialog.open && mode === 'support' && !offer?.reminder &&
         (value.favorites.includes(supportProject) || !!currentGithub()?.connected !== offer?.sync)) {
       dialog.close();
     }
     $('management-entry').hidden = !(value.user && value.showManagement === true);
-    if ($('management-entry').hidden && window.location?.pathname !== '/manage') $('feedback-entry').setAttribute('aria-haspopup','dialog');
-    else $('feedback-entry').removeAttribute('aria-haspopup');
-    if (previous && previous.accountKey !== value.accountKey && (value.user || !feedbackDialog.open)) clearFeedback();
+    const admin = !$('management-entry').hidden || window.location?.pathname === '/manage';
+    $('feedback-entry').hidden = !admin;
+    $('feedback-rail').hidden = admin;
+    if (previous && previous.accountKey !== value.accountKey) {
+      if (value.user || $('feedback-compose').hidden) clearFeedback();
+      else {
+        $('feedback-address').hidden = true;
+        $('feedback-email').value = '';
+      }
+    }
     if (value.user) rememberPrompt(false);
     $('account-label').textContent = displayName(value) || t('登录', 'Sign in');
     registerEntry.hidden = !!value.user;
@@ -228,7 +236,7 @@
   }
   const legacyMode = () => state?.githubEnabled ? 'legacy' : 'migrate';
   function canPrompt() {
-    return !pending && !dialog.open && !document.hidden && window.location?.pathname !== '/manage' &&
+    return !pending && !dialog.open && !document.hidden && window.location?.pathname !== '/manage' && window.location?.hash !== '#feedback' &&
       !document.querySelector('dialog[open], #sidebar:not([hidden]), input:focus, textarea:focus');
   }
   function rememberInvite(key) {
@@ -261,15 +269,18 @@
     if (checkingInvite === context || (!afterSync && lastVisitCheck && Date.now()-lastVisitCheck < 60000)) return;
     checkingInvite = context;
     try {
-      const result = await api('star-invite',afterSync ? {afterSync:true} : {});
+      const request = afterSync ? {afterSync:true} : {};
+      if (state.github?.only && !state.github.legacy && !state.showManagement) request.githubReminder = true;
+      const result = await api('star-invite',request);
       if (state?.context !== context || result.accountKey !== accountKey || result.context !== context) return;
       lastVisitCheck = result.starInviteDone || result.starInvite ? Infinity : Date.now();
       afterGrant = '';
-      if (result.starInvite === true && canPrompt() && !state.favorites.includes(supportProject) &&
-          !result.favorites.includes(supportProject)) {
+      const reminder = request.githubReminder && result.githubReminder === true;
+      if (result.starInvite === true && canPrompt() && (reminder ||
+          (!state.favorites.includes(supportProject) && !result.favorites.includes(supportProject)))) {
         star = null;
         opener = entry;
-        offer = {context, sync:!!currentGithub()?.connected && !!currentGithub(result.github)?.connected};
+        offer = {context, reminder, sync:!!currentGithub()?.connected && !!currentGithub(result.github)?.connected};
         show('support');
         try { sessionStorage.setItem('gitsteam-support-shown',accountKey); } catch {}
       } else if (allowLink && !afterSync) inviteGithub();
@@ -468,6 +479,7 @@
     const copy = support ? [
       t('愿意给 GitSteam 点个 Star 吗？','Would you star GitSteam?'),
       t('您的支持是我们最大的动力','Your support keeps us going.'),
+      offer.reminder && !offer.sync ? t('去 GitHub 点 Star','Open GitHub to star') :
       offer.sync ? t('愿意，在 GitHub 上点 Star','Yes, star on GitHub') : t('愿意，在本站点 Star','Yes, star on GitSteam'),
       t('暂时不用','Not now')
     ] : welcome ? [
@@ -607,7 +619,12 @@
     clearError();
     if (mode === 'support') {
       const choice = offer;
-      if (!choice || choice.context !== state?.context || !state.user || state.favorites.includes(supportProject)) return dialog.close();
+      if (!choice || choice.context !== state?.context || !state.user ||
+          (!choice.reminder && state.favorites.includes(supportProject))) return dialog.close();
+      if (choice.reminder && !choice.sync) {
+        window.open('https://github.com/jordanxjason08-ironman/GitSteam','_blank','noopener,noreferrer');
+        return dialog.close();
+      }
       if (choice.sync && !currentGithub()?.connected) {
         dialog.close();
         window.ATLAS_DISCOVERY.notify(t('GitHub 同步已过期，尚未点 Star。请在账号设置重新开启后再试。',
@@ -756,31 +773,27 @@
     dialog.close();
     if (intent && !state.user) intent.saveLocal();
   });
-  const feedbackDialog = $('feedback-dialog'), suggestion = $('feedback-text');
-  const send = $('feedback-submit'), cancel = $('feedback-close'), status = $('feedback-status');
-  let draft, sending = false;
+  const suggestion = $('feedback-text');
+  const send = $('feedback-submit'), status = $('feedback-status');
+  let draft, sending = false, emailEdited = false;
   function clearFeedback() {
-    if (feedbackDialog.open) feedbackDialog.close();
-    suggestion.value = status.textContent = '';
+    suggestion.value = status.textContent = $('feedback-email').value = '';
+    $('feedback-email').removeAttribute('aria-invalid');
     suggestion.removeAttribute('aria-invalid');
     $('feedback-count').textContent = '0 / 500';
     draft = null;
+    emailEdited = false;
   }
-  $('feedback-entry').addEventListener('click', () => {
-    const inbox = document.querySelector('#feedback-toggle');
-    if (inbox || (state?.user && state.showManagement)) {
-      if (inbox) {
-        if (inbox.getAttribute('aria-expanded') !== 'true') inbox.click();
-        $('feedback-inbox').scrollIntoView({block:'start'});
-      } else location.assign('/manage?feedback=1#updates');
-      return;
-    }
-    feedbackDialog.showModal();
-    suggestion.focus();
-  });
-  cancel.addEventListener('click', clearFeedback);
-  feedbackDialog.addEventListener('cancel', event => {
-    if (sending) event.preventDefault();
+  function composeFeedback(email) {
+    const field = $('feedback-email');
+    $('feedback-address').hidden = !state?.user || !!state.github?.only;
+    if (!emailEdited && email !== undefined) field.value = email || '';
+    $('feedback-compose').hidden = false;
+  }
+  $('feedback-email').addEventListener('input', () => {
+    emailEdited = true;
+    $('feedback-email').removeAttribute('aria-invalid');
+    status.textContent = '';
   });
   suggestion.addEventListener('input', () => {
     $('feedback-count').textContent = [...suggestion.value].length + ' / 500';
@@ -799,23 +812,27 @@
       suggestion.focus();
       return;
     }
-    if (draft?.message !== text) {
+    const email = $('feedback-address').hidden ? '' : $('feedback-email').value.trim();
+    if (draft?.message !== text || draft.email !== email) {
       const requestKey = Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2,'0')).join('');
-      draft = {message:text, requestKey};
+      draft = {message:text, requestKey, email};
     }
     const attempt = draft;
-    sending = send.disabled = cancel.disabled = suggestion.readOnly = true;
+    sending = send.disabled = $('feedback-email').readOnly = suggestion.readOnly = true;
     status.textContent = t('正在提交…','Sending…');
     try {
       await api('feedback', attempt);
       if (draft !== attempt) return;
       clearFeedback();
+      window.dispatchEvent(new Event('atlas:feedback-sent'));
       window.ATLAS_DISCOVERY.notify(t('已收到反馈，谢谢你的建议！','Thanks! Your feedback was received.'));
     } catch (error) {
       if (draft !== attempt) return;
       const retry = t('暂时无法确认是否收到反馈。内容已保留，请检查网络后重试。','Delivery unconfirmed. Your draft is here. Check your connection and retry.');
       const errors = {
         feedback_empty:empty, feedback_long:long,
+        feedback_email:t('请填写当前账号的登录邮箱，或清空邮箱后提交。','Enter your sign-in email or clear the field to submit.'),
+        feedback_email_unavailable:t('暂时无法加密邮箱。请清空邮箱后提交。','Email encryption is unavailable. Clear the field to submit.'),
         feedback_text:t('请删除无法显示的字符再提交。','Remove invalid characters and try again.'),
         session_expired:t('登录已过期。内容已保留，请确认后以游客身份重试。','Session expired. Your draft is here. Retry as a guest.'),
         rate_limited:t('提交过于频繁。内容已保留，请 10 分钟后再试。','Too many submissions. Your draft is here. Retry in 10 minutes.')
@@ -823,9 +840,12 @@
       if (error.code === 'session_expired') refresh();
       if (error.code === 'feedback_conflict' || error.code === 'feedback_key') draft = null;
       status.textContent = errors[error.code] || retry + (error.requestId ? ' (' + error.requestId + ')' : '');
-      suggestion.focus();
+      if (error.field === 'email') {
+        $('feedback-email').setAttribute('aria-invalid','true');
+        $('feedback-email').focus();
+      } else suggestion.focus();
     } finally {
-      sending = send.disabled = cancel.disabled = suggestion.readOnly = false;
+      sending = send.disabled = $('feedback-email').readOnly = suggestion.readOnly = false;
     }
   });
 
@@ -848,6 +868,8 @@
   document.addEventListener('pointerup',()=>{if (lastVisitCheck && Date.now()-lastVisitCheck >= 60000) visit();});
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
   window.ATLAS_ACCOUNT = {
+    composeFeedback,
+    myFeedback: before => api('feedback/mine', before ? {before} : {}),
     get user(){return state?.user;},
     get showManagement(){return !!state?.user && state.showManagement === true;},
     get accountKey(){return state?.accountKey;},

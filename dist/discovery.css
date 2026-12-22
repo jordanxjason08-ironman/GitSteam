@@ -581,7 +581,7 @@ input,select,progress{accent-color:var(--accent)}
     padding:4px 7px max(5px,env(safe-area-inset-bottom));background:#16181cf5;
     backdrop-filter:blur(12px);border:0;border-top:1px solid #ffffff15;overflow:visible}
   #theater-rail .theater-logo,#theater-rail [data-main-nav=history]{display:none}
-  #theater-rail [data-main-nav]{flex:1;width:auto;min-width:48px;height:53px;gap:3px;
+  #theater-rail [data-main-nav]{flex:1;width:auto;min-width:0;height:53px;gap:3px;
     background:none;font-size:11px;border-radius:6px;outline-offset:-2px}
   .discovery-toast{bottom:calc(80px + env(safe-area-inset-bottom));width:max-content;text-align:center}
   .discovery-header{gap:5px}
@@ -794,4 +794,10 @@ html:lang(ko) .card-cover{border-radius:15px}
   html:is(:lang(ja),:lang(ko),:lang(es)) .theater-title::before{display:none}
   html:is(:lang(ja),:lang(ko),:lang(es)) #account-entry [data-icon]{display:none}
   html:is(:lang(ja),:lang(ko),:lang(es)) .film-actions :is(.hero-button,.film-save){padding-inline:11px;font-size:13px}
+}
+#theater-rail #feedback-rail{color:var(--accent);font-weight:650}
+#theater-rail #feedback-rail[aria-current]{background:var(--accent-soft);color:var(--accent-strong)}
+@media(max-width:360px){
+  #theater-rail{gap:0;padding-inline:3px}
+  #theater-rail [data-main-nav]{font-size:10px;letter-spacing:0}
 }

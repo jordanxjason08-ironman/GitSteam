@@ -11,10 +11,10 @@
   <title data-en="GitSteam · Discover creative GitHub projects">GitSteam · 发现有趣的 GitHub 创意项目</title>
   <link rel="icon" href="/icon.svg?v=20261214-theater1" type="image/svg+xml">
   <link rel="stylesheet" href="/styles.css?v=20261217-preview2">
-  <link rel="stylesheet" href="/discovery.css?v=20261220-es1">
-  <link rel="stylesheet" href="/updates.css?v=20261220-feedback1">
-  <link rel="stylesheet" href="/account.css?v=20261220-feedback1">
-  <script src="/locales.js?v=20261220-feedback1" defer></script>
+  <link rel="stylesheet" href="/discovery.css?v=20261222-rail1">
+  <link rel="stylesheet" href="/updates.css?v=20261220-mail1">
+  <link rel="stylesheet" href="/account.css?v=20261222-rail1">
+  <script src="/locales.js?v=20261222-rail1" defer></script>
   <script src="/i18n.js?v=20261219-manage1" defer></script>
   <script src="/projects.js?v=20261214-theater1" defer></script>
   <script src="/repository-snapshot.js?v=20261214-theater1" defer></script>
@@ -22,10 +22,12 @@
   <script src="/search.js?v=20261220-es1" defer></script>
   <script src="/catalog.js?v=20261219-intl1" defer></script>
   <script src="/traffic.js?v=20261219-signup2" defer></script>
-  <script src="/updates.js?v=20261220-feedback1" defer></script>
-  <script src="/account.js?v=20261220-feedback1" defer></script>
-  <script src="/discovery.js?v=20261219-intl1" defer></script>
-  <script src="/app.js?v=20261219-intl1" defer></script>
+  <script src="/updates.js?v=20261220-mail1" defer></script>
+  <link rel="stylesheet" href="/feedback.css?v=20261222-rail1">
+  <script src="/feedback.js?v=20261222-rail1" defer></script>
+  <script src="/account.js?v=20261222-rail1" defer></script>
+  <script src="/discovery.js?v=20261220-mail1" defer></script>
+  <script src="/app.js?v=20261222-rail1" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#project-content" data-en="Skip to projects">跳到项目内容</a>
@@ -38,6 +40,7 @@
     <a data-main-nav="charts" href="#charts"><span data-icon="chart"></span><span data-en="Charts">榜单</span></a>
     <a data-main-nav="topics" href="#topics"><span data-icon="layers"></span><span data-en="Topics">专题</span></a>
     <a data-main-nav="saved" href="#saved"><span data-icon="star"></span>Star</a>
+    <a id="feedback-rail" hidden data-main-nav="feedback" href="#feedback"><span data-icon="mail"></span><span data-en="Feedback">反馈</span></a>
     <a data-main-nav="history" href="#history"><span data-icon="history"></span><span data-en="Recent">最近</span></a>
   </nav>
   <button id="nav-backdrop" class="nav-backdrop" type="button" aria-label="关闭项目菜单" data-en-aria-label="Close project menu" tabindex="-1" hidden></button>
@@ -48,6 +51,7 @@
       <a class="main-nav-link" data-main-nav="history" href="#history"><span data-icon="history"></span><span data-en="Recently viewed">最近浏览</span></a>
       <a class="main-nav-link" data-main-nav="saved" href="#saved"><span data-icon="star"></span><span data-en="My Stars">我的 Star</span><span id="saved-count" class="nav-count">0</span></a>
       <a id="management-entry" hidden class="main-nav-link" data-main-nav="updates" href="#updates"><span data-icon="settings"></span><span data-en="Manage">管理后台</span><span id="update-indicator"></span></a>
+      <a id="feedback-entry" hidden class="main-nav-link" data-main-nav="feedback" href="/manage#feedback"><span data-icon="mail"></span><span data-en="Feedback">反馈</span></a>
     </nav>
     <details class="project-index" open><summary data-en="Find a project">快速查找项目</summary>
       <label class="search-field" for="project-search"><input id="project-search" type="search" placeholder="搜索项目名称或用途" data-en-placeholder="Search by name or use" aria-label="搜索项目索引" data-en-aria-label="Search project index" autocomplete="off"></label>
@@ -65,13 +69,29 @@
       <div class="account-links">
         <button id="account-entry" type="button" aria-haspopup="dialog"><span data-icon="person"></span><span id="account-label" data-en="Sign in">登录</span></button>
         <button id="register-entry" type="button" aria-haspopup="dialog" data-en="Sign up">注册</button>
-        <button id="feedback-entry" type="button" aria-haspopup="dialog">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9l-5 4v-4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"/><path d="M8 9h8m-8 4h5"/></svg>
-          <span data-en="Feedback">反馈</span>
-        </button>
       </div>
       <button id="menu-toggle" class="icon-button" type="button" aria-label="打开项目菜单" data-en-aria-label="Open project menu" title="更多 · 我的 Star 和最近浏览" data-en-title="More · My Stars and recently viewed" aria-controls="sidebar" aria-haspopup="dialog" aria-expanded="false"><span data-icon="more"></span></button>
     </header>
+    <section id="feedback-compose" hidden aria-labelledby="feedback-title">
+      <h1 id="feedback-title" data-en="How can we improve GitSteam?">你希望 GitSteam 怎么改进？</h1>
+      <p data-en="Tell us about a problem, request a feature or recommend a project.">遇到了问题、想要新功能，或有好项目想推荐，都可以告诉我们。</p>
+      <form id="feedback-form" novalidate>
+        <label class="sr-only" for="feedback-text" data-en="Your suggestion (required)">你的建议（必填）</label>
+        <div class="feedback-editor">
+          <textarea id="feedback-text" rows="5" required aria-describedby="feedback-count feedback-status" placeholder="写下你的建议…（必填）" data-en-placeholder="Write your suggestion… (required)"></textarea>
+          <div class="feedback-meta"><span id="feedback-status" role="status"></span><span id="feedback-count">0 / 500</span></div>
+        </div>
+        <div id="feedback-address" hidden>
+          <label for="feedback-email" data-en="Account email (optional)">账号邮箱（选填）</label>
+          <input type="email" id="feedback-email" maxlength="254" placeholder="name@example.com" autocomplete="off" aria-describedby="feedback-email-hint feedback-status">
+          <small id="feedback-email-hint" data-en="Shown to the admin. Clear it to omit it. Replies appear here.">填写后管理员可见，清空则不附带。回复会显示在本站。</small>
+        </div>
+        <div class="feedback-actions">
+          <small data-en="Only the site admin can read this. If signed in, your display name is included.">仅管理员可见。登录后提交会附上你的昵称。</small>
+          <button id="feedback-submit" class="button button-primary" type="submit"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m21 3-7 18-4-7-7-4 18-7ZM10 14 21 3"/></svg><span data-en="Send feedback">提交反馈</span></button>
+        </div>
+      </form>
+    </section>
     <div id="project-content" tabindex="-1"></div>
     <footer class="site-footer">
       <div>
@@ -84,19 +104,6 @@
   </main>
   <div id="announcer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
   <div id="discovery-toast" class="discovery-toast" role="status" hidden></div>
-  <dialog id="feedback-dialog" aria-labelledby="feedback-title">
-    <form id="feedback-form" novalidate>
-      <h2 id="feedback-title" data-en="Send feedback">提交反馈</h2>
-      <p data-en="Only the site admin can read this. If signed in, your display name is included.">仅管理员可见。登录后提交会附上你的昵称。</p>
-      <label for="feedback-text" data-en="Your suggestion (required)">你的建议（必填）</label>
-      <textarea id="feedback-text" rows="5" required aria-describedby="feedback-count feedback-status" placeholder="你希望 GitSteam 增加什么功能？哪里用起来不方便？" data-en-placeholder="What would you add or change in GitSteam?"></textarea>
-      <div class="feedback-meta"><span id="feedback-status" role="status"></span><span id="feedback-count">0 / 500</span></div>
-      <div class="feedback-actions">
-        <button id="feedback-close" class="button" type="button" data-en="Cancel">取消</button>
-        <button id="feedback-submit" class="button button-primary" type="submit" data-en="Send feedback">提交反馈</button>
-      </div>
-    </form>
-  </dialog>
   <dialog id="account-dialog" aria-labelledby="account-title" aria-describedby="account-note">
     <label data-language></label>
     <button id="account-close" class="icon-button" type="button" aria-label="关闭账号窗口" data-en-aria-label="Close account dialog"><span data-icon="close"></span></button>

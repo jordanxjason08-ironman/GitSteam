@@ -147,6 +147,18 @@ class Accounts:
                 CREATE TABLE IF NOT EXISTS sessions(
                     digest TEXT PRIMARY KEY, member INTEGER NOT NULL REFERENCES members ON DELETE CASCADE,
                     created INTEGER NOT NULL, used INTEGER NOT NULL);
+                CREATE TABLE IF NOT EXISTS feedback_prefill(
+                    session TEXT PRIMARY KEY REFERENCES sessions(digest) ON DELETE CASCADE,
+                    sealed BLOB NOT NULL);
+                CREATE TABLE IF NOT EXISTS feedback_delivery(
+                    feedback INTEGER PRIMARY KEY REFERENCES feedback ON DELETE CASCADE,
+                    guest TEXT, email BLOB, demo INTEGER NOT NULL DEFAULT 0);
+                CREATE INDEX IF NOT EXISTS feedback_guest ON feedback_delivery(guest,feedback);
+                CREATE INDEX IF NOT EXISTS feedback_member ON feedback(member,id);
+                CREATE TABLE IF NOT EXISTS feedback_replies(
+                    id INTEGER PRIMARY KEY, feedback INTEGER NOT NULL REFERENCES feedback ON DELETE CASCADE,
+                    request_key TEXT NOT NULL UNIQUE, created INTEGER NOT NULL, message TEXT NOT NULL);
+                CREATE INDEX IF NOT EXISTS feedback_thread ON feedback_replies(feedback,id);
                 CREATE INDEX IF NOT EXISTS member_sessions ON sessions(member, created);
                 CREATE TABLE IF NOT EXISTS favorites(
                     member INTEGER NOT NULL REFERENCES members ON DELETE CASCADE,
@@ -155,6 +167,10 @@ class Accounts:
                 CREATE TABLE IF NOT EXISTS star_invites(
                     member INTEGER PRIMARY KEY REFERENCES members ON DELETE CASCADE,
                     last_seen INTEGER);
+                -- An explicitly selected, one-time follow-up. Never enroll new signups here.
+                CREATE TABLE IF NOT EXISTS star_reminders(
+                    member INTEGER PRIMARY KEY REFERENCES members ON DELETE CASCADE,
+                    claimed INTEGER);
                 -- Both local and GitHub-backed Stars insert into favorites. Retain
                 -- only membership in this set, even after the last Star is removed.
                 CREATE TABLE IF NOT EXISTS star_members(
@@ -424,7 +440,28 @@ class Accounts:
                       VALUES(?,?,?,?,?,?)""", (member, now, method, ip, country, city))
         db.execute("INSERT INTO star_invites VALUES(?,?)", (member, now))
 
-    def _feedback(self, data, token, context, address):
+    def _email_cipher(self, token=""):
+        # Session prefill needs the raw cookie. Only submitted addresses can be opened by the inbox.
+        purpose = "prefill/" + token if token else "delivery"
+        return star_grants.AESGCM(bytes.fromhex(self._index("feedback-email/v1/" + purpose)))
+
+    def _seal_email(self, email, binding, token=""):
+        if not email:
+            return None
+        if not star_grants.AESGCM:
+            raise DiscoveryError("feedback_email_unavailable", "暂时无法加密邮箱。", "请清空邮箱后重试。", field="email", status=503)
+        nonce = secrets.token_bytes(12)
+        return nonce + self._email_cipher(token).encrypt(nonce, email.encode(), binding.encode())
+
+    def _open_email(self, sealed, binding, token=""):
+        if not sealed or not star_grants.AESGCM:
+            return None
+        try:
+            return self._email_cipher(token).decrypt(sealed[:12], sealed[12:], binding.encode()).decode()
+        except (star_grants.InvalidTag, ValueError):
+            raise DiscoveryError("email_unavailable", "无法读取反馈邮箱。", "请检查账号库与密钥是否匹配。", status=503) from None
+
+    def _feedback(self, data, token, context, address, guest=""):
         key, text = data.get("requestKey"), data.get("message")
         if not isinstance(key, str) or not re.fullmatch(r"[0-9a-f]{32}", key):
             raise DiscoveryError("feedback_key", "反馈提交标识无效。", "请重新打开反馈窗口再试。", field="requestKey")
@@ -437,10 +474,23 @@ class Accounts:
             raise DiscoveryError("feedback_text", "反馈含有无法显示的字符。", "请删除异常字符再提交。", field="message")
         now = int(self.clock())
         with self._db(write=True) as db:
-            uid = self._member(db, token, context)["id"] if context else None
-            old = db.execute("SELECT member,message FROM feedback WHERE request_key=?", (key,)).fetchone()
+            member = self._member(db, token, context) if context else None
+            uid = member["id"] if member else None
+            visitor = self._index("guest/" + guest) if not member and guest else None
+            email = data.get("email", "")
+            if email != "":
+                try:
+                    email = _contact(email)
+                except DiscoveryError:
+                    email = ""
+                if not member or "@" not in email or self._index("login/" + email) != member["contact"]:
+                    raise DiscoveryError("feedback_email", "邮箱与当前账号的登录邮箱不一致。",
+                                         "请填写登录邮箱，或清空邮箱后提交。", field="email")
+            old = db.execute("""SELECT f.member,f.message,d.guest,d.email FROM feedback f
+                                LEFT JOIN feedback_delivery d ON d.feedback=f.id WHERE f.request_key=?""", (key,)).fetchone()
             if old:
-                if tuple(old) != (uid, text):
+                if (tuple(old)[:3] != (uid, text, visitor)
+                        or (self._open_email(old["email"], key) or "") != email):
                     raise DiscoveryError("feedback_conflict", "这次提交的标识已使用。",
                                          "请重新打开反馈窗口并核对内容。", status=409)
                 return {"received": True}, None
@@ -450,21 +500,89 @@ class Accounts:
             if db.execute("SELECT COUNT(*) FROM attempts WHERE bucket=?", (bucket,)).fetchone()[0] >= 5:
                 raise DiscoveryError("rate_limited", "反馈提交过于频繁。", "内容已保留，请 10 分钟后再试。", status=429)
             db.execute("INSERT INTO attempts VALUES (?,?)", (bucket, now + 600))
-            db.execute("INSERT INTO feedback(request_key,member,created,message) VALUES (?,?,?,?)",
-                       (key, uid, now, text))
+            fid = db.execute("INSERT INTO feedback(request_key,member,created,message) VALUES (?,?,?,?)",
+                             (key, uid, now, text)).lastrowid
+            db.execute("INSERT INTO feedback_delivery(feedback,guest,email) VALUES (?,?,?)",
+                       (fid, visitor, self._seal_email(email, key)))
         return {"received": True}, None
 
+    @staticmethod
+    def _threads(db, rows):
+        items = [dict(row) for row in rows[:20]]
+        for item in items:
+            item["replies"] = [dict(reply) for reply in db.execute(
+                "SELECT created,message FROM feedback_replies WHERE feedback=? ORDER BY id", (item["id"],))]
+        return {"items": items, "more": len(rows) > 20}
+
     def feedback_inbox(self, before=None):
-        # Cursor pagination keeps older pages stable while new suggestions arrive.
         with self._db() as db:
             links = "github_links" in self._stock_tables(db)
             join = "LEFT JOIN github_links g ON g.member=f.member" if links else ""
             login = "'@'||g.login" if links else "NULL"
-            rows = db.execute(f"""SELECT f.id, f.created, f.message, COALESCE(l.nickname, {login}) AS author
+            rows = db.execute(f"""SELECT f.id, f.created, f.message, COALESCE(l.nickname, {login}) AS author,
+                                    f.request_key,d.email,d.demo
                                  FROM feedback f LEFT JOIN login_ids l ON l.member=f.member {join}
+                                 LEFT JOIN feedback_delivery d ON d.feedback=f.id
                                  WHERE f.id < ? ORDER BY f.id DESC LIMIT 21""",
                               (before if before is not None else 2**63 - 1,)).fetchall()
-        return {"items": [dict(row) for row in rows[:20]], "more": len(rows) > 20}
+            page = self._threads(db, rows)
+            for item in page["items"]:
+                item["email"] = self._open_email(item["email"], item.pop("request_key"))
+                item["demo"] = bool(item["demo"])
+            return page
+
+    def my_feedback(self, data, token, context, guest):
+        before = data.get("before", 2**63 - 1)
+        if set(data) - {"before"} or type(before) is not int or not 0 < before < 2**63:
+            raise DiscoveryError("invalid_cursor", "反馈分页位置无效。", "请刷新反馈页。", field="before")
+        with self._db() as db:
+            email = None
+            if context:
+                member = self._member(db, token, context)
+                rows = db.execute("""SELECT id,created,message FROM feedback
+                                     WHERE member=? AND id<? ORDER BY id DESC LIMIT 21""",
+                                  (member["id"], before)).fetchall()
+                sealed = db.execute("SELECT sealed FROM feedback_prefill WHERE session=?", (_digest(token),)).fetchone()
+                if sealed:
+                    email = self._open_email(sealed[0], str(member["id"]), token)
+            elif guest:
+                rows = db.execute("""SELECT f.id,f.created,f.message FROM feedback_delivery d
+                                     JOIN feedback f ON f.id=d.feedback
+                                     WHERE d.guest=? AND f.member IS NULL AND f.id<? ORDER BY f.id DESC LIMIT 21""",
+                                  (self._index("guest/" + guest), before)).fetchall()
+            else:
+                raise _expired()
+            return dict(self._threads(db, rows), email=email)
+
+    def reply_feedback(self, data):
+        fid, key, message = data.get("id"), data.get("requestKey"), data.get("message")
+        if set(data) - {"id", "requestKey", "message"} or type(fid) is not int or not 0 < fid < 2**63:
+            raise DiscoveryError("invalid_thread", "反馈编号无效。", "请重新选择反馈。", field="id")
+        if not isinstance(key, str) or not re.fullmatch("[a-f0-9]{32}", key):
+            raise DiscoveryError("reply_key", "回复标识无效。", "请刷新后重试。", field="requestKey")
+        if not isinstance(message, str) or not message.strip():
+            raise DiscoveryError("empty_reply", "回复不能为空。", "请填写回复内容。", field="message")
+        message = message.strip()
+        if len(message) > 1000 or re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff]", message):
+            raise DiscoveryError("invalid_reply", "回复超过 1000 字或含无效字符。", "请精简并删除无效字符。", field="message")
+        with self._db(write=True) as db:
+            thread = db.execute("""SELECT f.member,d.guest,d.demo FROM feedback f
+                                   LEFT JOIN feedback_delivery d ON d.feedback=f.id WHERE f.id=?""", (fid,)).fetchone()
+            if not thread:
+                raise DiscoveryError("missing_feedback", "找不到这条反馈。", "请刷新收件箱。", status=404)
+            if not any(thread):
+                raise DiscoveryError("no_recipient", "这条旧反馈没有可接收回复的账号或浏览器。",
+                                     "请保留原反馈供参考。", status=409)
+            row = db.execute("SELECT feedback,created,message FROM feedback_replies WHERE request_key=?", (key,)).fetchone()
+            if row:
+                if row["feedback"] != fid or row["message"] != message:
+                    raise DiscoveryError("reply_conflict", "回复标识已使用。", "请刷新核对回复。", status=409)
+                created = row["created"]
+            else:
+                created = int(self.clock())
+                db.execute("INSERT INTO feedback_replies(feedback,request_key,created,message) VALUES (?,?,?,?)",
+                           (fid, key, created, message))
+            return {"created": created, "message": message}
 
     def _throttle(self, action, address, name):
         now = int(self.clock())
@@ -817,6 +935,15 @@ class Accounts:
             state = dict(self._state(db, member, token), starInvite=False, starInviteDone=False)
             previous = db.execute("SELECT last_seen FROM star_invites WHERE member=?", (uid,)).fetchone()
             if previous and previous[0] is None:
+                # Only current clients can present a GitHub-specific follow-up. An
+                # atomic claim under BEGIN IMMEDIATE covers multiple tabs/devices.
+                if (data.get("githubReminder") is True and self.github.enabled and not state.get("showManagement")
+                        and member["name"].startswith("@") and state.get("github")
+                        and target and target.lower() == INVITE_REPOSITORY):
+                    claimed = db.execute("UPDATE star_reminders SET claimed=? WHERE member=? AND claimed IS NULL",
+                                         (int(self.clock()), uid)).rowcount
+                    if claimed and INVITE_PROJECT not in state["github"]["synced"]:
+                        state.update(starInvite=True, githubReminder=True)
                 state["starInviteDone"] = True
                 return state, None
             saved = INVITE_PROJECT in state["favorites"]
@@ -843,11 +970,11 @@ class Accounts:
                        (uid, None if saved or due else now))
             return state, None
 
-    def post(self, action, data, token, context, address, *, registration_ip=None):
+    def post(self, action, data, token, context, address, *, registration_ip=None, guest=""):
         fields = {"login": {"contact", "password"}, "register": {"username", "contact", "password"},
                   "migrate": {"username", "contact", "password"},
                   "password": {"password", "newPassword"}, "logout": set(), "favorite": {"project", "saved"},
-                  "star-invite": {"afterSync"}, "feedback": {"requestKey", "message"},
+                  "star-invite": {"afterSync", "githubReminder"}, "feedback": {"requestKey", "message", "email"},
                   "github/star": {"project"}, "github/unlink": {"password"}, "github/disconnect": set()}
         if action not in fields:
             raise DiscoveryError("unknown_account_action", "没有这个账号操作。", "请刷新页面。", status=404)
@@ -856,7 +983,7 @@ class Accounts:
         if action.startswith("github/"):
             self.require_github()
         if action == "feedback":
-            return self._feedback(data, token, context, address)
+            return self._feedback(data, token, context, address, guest)
         if action == "star-invite":
             return self._star_invite(data, token, context)
         if action == "github/star":
@@ -991,6 +1118,10 @@ class Accounts:
                                              "请换一个，或用已有的登录方式登录。", field="contact", status=409)
                 if action in ("login", "migrate"):
                     self._backfill_on_login(db, uid, registration_ip)
-                return self._issue(db, member, token)
+                state, issued = self._issue(db, member, token)
+                if not change and "@" in data["contact"] and star_grants.AESGCM:
+                    sealed = self._seal_email(_contact(data["contact"]), str(uid), issued)
+                    db.execute("INSERT INTO feedback_prefill VALUES(?,?)", (_digest(issued), sealed))
+                return state, issued
         finally:
             self.slots.release()

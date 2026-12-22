@@ -528,55 +528,6 @@
     finally { mutations.delete(id); renderCandidates(); }
   }
 
-  async function loadFeedback(panel, before) {
-    const list = panel.querySelector('ol'), note = panel.querySelector('[role="status"]');
-    const more = panel.querySelector('[data-older]'), refresh = panel.querySelector('[data-reload]');
-    refresh.disabled = more.disabled = true;
-    note.textContent = t('正在读取反馈…', 'Loading feedback…');
-    try {
-      const page = await api.request('/api/discovery/feedback' + (before ? '?before=' + before : ''), {cache:'no-store'});
-      if (!list.isConnected) return;
-      if (!before) list.replaceChildren();
-      for (const item of page.items) {
-        const row = document.createElement('li');
-        const author = document.createElement('strong'), when = document.createElement('time');
-        const text = document.createElement('p');
-        author.textContent = item.author || t('游客', 'Guest');
-        when.dateTime = new Date(item.created * 1000).toISOString();
-        when.textContent = new Intl.DateTimeFormat(english ? 'en-GB' : 'zh-CN', {
-          timeZone:'Asia/Shanghai', dateStyle:'medium', timeStyle:'short'
-        }).format(item.created * 1000);
-        text.textContent = item.message;
-        row.append(author, when, text);
-        list.append(row);
-        more.dataset.older = item.id;
-      }
-      more.hidden = !page.more;
-      note.textContent = list.childElementCount ? '' : t('暂时还没有收到反馈。', 'No feedback yet.');
-    } catch (error) {
-      note.textContent = (error.status === 403 || error.status === 401)
-        ? t('请重新登录管理后台查看反馈。','Sign in to the admin panel again to read feedback.')
-        : t('未能读取反馈，请检查网络后重试。','Couldn’t load feedback. Check your connection and retry.') +
-          (error.requestId ? ' (' + error.requestId + ')' : '');
-    } finally { refresh.disabled = more.disabled = false; }
-  }
-
-  function toggleFeedback(button) {
-    const panel = $('#feedback-inbox');
-    panel.hidden = !panel.hidden;
-    button.setAttribute('aria-expanded', String(!panel.hidden));
-    // Removing the old controls also isolates any late response after a reopen.
-    panel.replaceChildren();
-    if (panel.hidden) return;
-    panel.innerHTML = '<div class="traffic-head"><h2 id="inbox-heading">' + t('用户反馈','Feedback inbox') +
-      '</h2><button class="button" type="button" data-reload>' + t('刷新','Refresh') +
-      '</button></div><ol></ol><div role="status"></div><button type="button" class="button" data-older hidden>' +
-      t('查看更早的反馈','Load older feedback') + '</button>';
-    panel.querySelector('[data-reload]').onclick = () => loadFeedback(panel);
-    panel.querySelector('[data-older]').onclick = event => loadFeedback(panel, event.currentTarget.dataset.older);
-    loadFeedback(panel);
-  }
-
   function render(node) {
     const personal = window.ATLAS_ACCOUNT;
     // /manage is served only after the owner's separate authentication. Don't
@@ -595,10 +546,8 @@
     mountedSettings = false;
     node.innerHTML = '<div data-updates-root class="updates-page"><div class="discovery-title"><div><h1>' + t('管理后台', 'Admin panel') + '</h1>' +
       '<p>' + t('查看网站流量，管理项目收录与自动更新。', 'Review website traffic, submissions and automatic updates.') + '</p></div>' +
-      '<div class="update-shortcuts"><button class="button" type="button" id="feedback-toggle" aria-expanded="false" aria-controls="feedback-inbox">' + t('反馈','Feedback') +
-      '</button><button class="button" type="button" data-jump="discovery-progress">' + t('收录结果', 'Update results') +
+      '<div class="update-shortcuts"><button class="button" type="button" data-jump="discovery-progress">' + t('收录结果', 'Update results') +
       '</button><button class="button" type="button" id="jump-featured" data-jump="featured-panel" disabled>' + t('首页大屏', 'Homepage features') + '</button></div></div>' +
-      '<section id="feedback-inbox" class="update-panel" aria-labelledby="inbox-heading" hidden></section>' +
       '<section id="site-traffic" class="update-panel" aria-labelledby="traffic-title"></section>' +
       '<div id="updates-message" class="updates-message" hidden></div>' +
       '<section id="discovery-progress" class="update-panel" tabindex="-1" aria-label="' + t('自动采集状态', 'Discovery status') + '" aria-live="polite"><h2>' + t('正在读取更新状态', 'Loading update status') + '</h2></section>' +
@@ -615,7 +564,6 @@
       '<button type="button" class="quiet-action" data-candidates-refresh>' + t('刷新候选', 'Refresh candidates') + '</button></div><div class="category-tabs" role="toolbar" aria-label="' + t('候选状态', 'Candidate status') + '">' +
       '<button type="button" data-candidate-filter="candidate" aria-pressed="' + (candidateFilter === 'candidate') + '">' + t('待判断', 'Needs review') + '</button>' +
       '<button type="button" data-candidate-filter="dismissed" aria-pressed="' + (candidateFilter === 'dismissed') + '">' + t('暂不收录', 'Dismissed') + '</button></div><div id="candidate-list"></div></section></div>';
-    if (location.search && new URLSearchParams(location.search).get('feedback') === '1') toggleFeedback($('#feedback-toggle'));
     window.ATLAS_TRAFFIC?.mount(node.querySelector('#site-traffic'));
     if (api.state.status) { renderProgress(api.state.status); fillSettings(api.state.status); renderFeatured(api.state.status.featured); }
     renderCandidates();
@@ -625,8 +573,6 @@
 
   document.addEventListener('click', event => {
     if (!active()) return;
-    const inbox = event.target.closest('#feedback-toggle');
-    if (inbox) return toggleFeedback(inbox);
     const jump = event.target.closest('[data-jump]');
     if (jump) {
       const section = $('#' + jump.dataset.jump);

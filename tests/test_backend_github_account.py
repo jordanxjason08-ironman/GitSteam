@@ -855,6 +855,33 @@ class GitHubTests(unittest.TestCase):
         self.assertEqual(self.a.session(who[1]), who[0])
         self.assertFalse(self.grants())
 
+    def test_github_reminder_is_opt_in_once_across_tabs_excludes_owner_and_later_stars(self):
+        project = "gh-repo-1498647252"
+        self.catalog.store.upsert_result(
+            {"id": project, "discoveredAt": "2026-12-16"},
+            {"fullName": "jordanxjason08-ironman/GitSteam"}, {"decision": "published"})
+        user, owner, starred, other = [self.auth(uid=i) for i in range(100, 104)]
+        self.a.owner_github_id = "101"
+        self.action(user, "favorite", project=project, saved=True)
+        self.action(starred, "favorite", project=project, saved=True)
+        with self.a._db(write=True) as db:
+            db.execute("UPDATE star_invites SET last_seen=NULL")
+            db.execute("INSERT INTO star_reminders(member) SELECT member FROM github_links WHERE github_id<103")
+            db.execute("INSERT INTO github_sent SELECT member,? FROM github_links WHERE github_id=102", (project,))
+        self.http.request.reset_mock()
+
+        def check(who):
+            return self.action(who, "star-invite", githubReminder=True)[0]["starInvite"]
+
+        self.assertFalse(self.action(user, "star-invite")[0]["starInvite"])
+        for who in (owner, starred, other):
+            self.assertFalse(check(who))
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
+            self.assertEqual(sum(executor.map(check, [user] * 4)), 1)
+        self.restart()
+        self.assertFalse(check(user))
+        self.http.request.assert_not_called()
+
     @requires_crypto
     def test_star_invite_only_shortcuts_wait_for_active_sync_in_same_session(self):
         self.catalog.store.upsert_result(
