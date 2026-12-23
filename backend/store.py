@@ -77,6 +77,11 @@ class Store:
                 """)
         with self.connection:
             self.connection.execute("INSERT OR IGNORE INTO meta VALUES ('settings',?)", (_json(DEFAULT_SETTINGS),))
+            # Disable the old switch on upgrade, preserving the schedule and scoring preferences.
+            settings = self._get_meta("settings")
+            if settings.get("autoPublish") is not False:
+                settings["autoPublish"] = False
+                self.connection.execute("UPDATE meta SET value=? WHERE key='settings'", (_json(settings),))
             self.connection.execute("INSERT OR IGNORE INTO meta VALUES ('catalogVersion','1')")
 
     def close(self):
@@ -253,7 +258,9 @@ class Store:
 
     def candidates(self):
         with self.lock:
-            rows = self.connection.execute("SELECT * FROM projects WHERE status!='published' ORDER BY updated_at DESC,rowid DESC").fetchall()
+            rows = self.connection.execute("""SELECT * FROM projects WHERE status!='published'
+                ORDER BY CAST(json_extract(evaluation_json,'$.score') AS REAL) DESC,
+                         repo_key COLLATE NOCASE""").fetchall()
             return {"items": [{"id": row["id"], "project": json.loads(row["project_json"]),
                                "repository": json.loads(row["repository_json"]), "evaluation": json.loads(row["evaluation_json"]),
                                "status": row["status"]} for row in rows]}
@@ -263,17 +270,19 @@ class Store:
         github_id = str(github_id) if github_id is not None else None
         with self.lock, self.connection:
             row = self.connection.execute("SELECT * FROM projects WHERE repo_key=? OR (? IS NOT NULL AND github_id=?)", (repo_key, github_id, github_id)).fetchone()
-            status = evaluation["decision"]
+            if row and row["github_id"] and github_id and row["github_id"] != github_id:
+                raise DiscoveryError("repository_replaced", "同名仓库的 GitHub 编号已变化，保留了原项目。",
+                                     "请核对原仓库是否改名，先采集原仓库的新地址，再重试。", status=409)
+            # Scoring never grants publication. Only publish() can promote a candidate.
+            status = row["status"] if row else "candidate"
+            evaluation = dict(evaluation, decision="published" if status == "published" else "candidate")
+            if not row or not row["is_seed"]:
+                project["evaluation"] = evaluation
             if row:
                 project["id"] = row["id"]
                 project["discoveredAt"] = row["discovered_at"]
                 if row["is_seed"]:
                     project = json.loads(row["project_json"])
-                if row["status"] in ("published", "dismissed"):
-                    status = row["status"]
-                evaluation = dict(evaluation, decision="published" if status == "published" else "candidate")
-                if not row["is_seed"]:
-                    project["evaluation"] = evaluation
                 self.connection.execute("""UPDATE projects SET repo_key=?,github_id=COALESCE(?,github_id),
                     project_json=?,repository_json=?,evaluation_json=?,status=?,updated_at=? WHERE id=?""",
                     (repo_key, github_id, _json(project), _json(repository), _json(evaluation), status, iso(), row["id"]))
@@ -287,15 +296,14 @@ class Store:
                 # Persist the result with the project. A restart cannot leave it unaccounted for.
                 progress = copy.deepcopy(job)
                 if status == "published":
-                    kind = "updated" if row and row["status"] == "published" else "published"
                     entry = publication(project, repository, evaluation)
-                    if any(item["id"] == entry["id"] for key in ("publishedProjects", "updatedProjects")
-                           for item in progress[key]):
+                    if any(item["id"] == entry["id"] for item in progress["updatedProjects"]):
                         progress["counts"]["skipped"] += 1
                     else:
-                        key = kind + "Projects"
-                        progress[key] = ranked(progress[key] + [entry])
-                        progress["counts"][kind] += 1
+                        progress["updatedProjects"] = ranked(progress["updatedProjects"] + [entry])
+                        progress["counts"]["updated"] += 1
+                elif status == "dismissed":
+                    progress["counts"]["skipped"] += 1
                 else:
                     progress["counts"]["candidates"] += 1
                 progress["counts"]["processed"] += 1

@@ -74,6 +74,8 @@ class HttpTests(unittest.TestCase):
         for status in ("published", "candidate", "dismissed"):
             self.service.store.upsert_result({"id": status, "discoveredAt": "2026-12-15"},
                                              {"fullName": "Owner/" + status}, {"decision": status})
+        self.service.publish("published")
+        self.service.dismiss("dismissed")
         for query in ("", "https%3A%2F%2Fother.invalid", "a&downloads=published"):
             code, body = self.request("GET", "/api/catalog?downloads=" + query)
             self.assertEqual(code, 400)

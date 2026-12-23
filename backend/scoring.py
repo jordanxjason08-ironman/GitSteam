@@ -33,7 +33,7 @@ def _valid_model(result):
     return result
 
 
-def evaluate(metadata, readme, media, live_demos, threshold=70, auto_publish=True, now=None, model=None):
+def evaluate(metadata, readme, media, live_demos, *, now=None, model=None):
     now = now or utcnow()
     text = " ".join([metadata.get("name") or "", metadata.get("description") or "",
                      " ".join(metadata.get("topics") or []), readme[:8000]]).lower()
@@ -77,7 +77,7 @@ def evaluate(metadata, readme, media, live_demos, threshold=70, auto_publish=Tru
         weaknesses.append("仓库主要是资源集合，缺少可直接体验的独立创作项目。")
     if metadata.get("archived"):
         score -= 45
-        weaknesses.append("仓库已归档，不自动收录。")
+        weaknesses.append("仓库已归档，维护可能已停止。")
     score = max(0, min(100, score))
     category = "other"
     if labels:
@@ -95,10 +95,6 @@ def evaluate(metadata, readme, media, live_demos, threshold=70, auto_publish=Tru
             result["mode"] = "model"
         except Exception:
             result["weaknesses"].append("模型辅助未完成或返回格式不正确，已回退规则评分；本次未使用模型结果。")
-    eligible = (audience >= 18 and bool(media) and len(readme.strip()) >= 80 and has_license
-                and not metadata.get("archived") and not collection)
-    if auto_publish and eligible and result["score"] >= threshold:
-        result["decision"] = "published"
     return result
 
 

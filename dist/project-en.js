@@ -683,6 +683,7 @@
     'README 资料不足，尚不能说明如何体验。': 'The README lacks enough detail to explain how to try the project.',
     '近期维护资料不足，需核对实际可用性。': 'Recent maintenance is unclear. Check whether the project still works.',
     '仓库主要是资源集合，缺少可直接体验的独立创作项目。': 'This repository mainly lists resources and lacks a standalone project to try.',
+    '仓库已归档，维护可能已停止。': 'This repository is archived and may no longer be maintained.',
     '仓库已归档，不自动收录。': 'Archived repositories are excluded from automatic publication.',
     '模型辅助未完成或返回格式不正确，已回退规则评分；本次未使用模型结果。': 'The model response was incomplete or invalid. Only the rule-based score was used.'
   };

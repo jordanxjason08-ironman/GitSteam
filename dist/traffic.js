@@ -143,12 +143,13 @@
   function breakdown(title, column, rows, label, showRegistrations = false) {
     const peak = rows.reduce((max,row) => Math.max(max,row.visitors),1);
     const tr = row => `<tr><th scope="row">${escapeText(label(row))}</th>
-      <td><meter min="0" max="${peak}" value="${Number(row.visitors)}" aria-hidden="true"></meter>${fmt(row.visitors)}</td>
+      <td class="traffic-track" aria-hidden="true"><meter min="0" max="${peak}" value="${Number(row.visitors)}"></meter></td>
+      <td>${fmt(row.visitors)}</td>
       <td>${fmt(row.engaged)}</td><td>${fmt(row.views)}</td>
       ${showRegistrations ? `<td>${fmt(row.registrations)}</td>` : ''}</tr>`;
     return `<div class="traffic-scroll" ${rows.length>5?'tabindex="0"':''}>
       <table aria-label="${title}"><thead><tr><th scope="col">${column}</th>
-      <th scope="col">${t('访客','Visitors')}</th><th scope="col">${t('活跃','Engaged')}</th><th scope="col">${t('浏览','Views')}</th>
+      <th scope="col" colspan="2">${t('访客','Visitors')}</th><th scope="col">${t('活跃','Engaged')}</th><th scope="col">${t('浏览','Views')}</th>
       ${showRegistrations ? `<th scope="col">${t('新增注册','Signups')}</th>` : ''}
       </tr></thead><tbody>${rows.map(tr).join('')}</tbody></table></div>`;
   }

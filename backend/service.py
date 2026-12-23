@@ -33,11 +33,11 @@ def validate_settings(changes, current):
     if result["cadence"] not in ("weekly", "monthly", "manual"):
         raise DiscoveryError("invalid_cadence", "更新周期只能选择每周、每30天或仅手动。", "请选择一个页面提供的周期后重试。", field="cadence")
     if type(result["threshold"]) is not int or not 0 <= result["threshold"] <= 100:
-        raise DiscoveryError("invalid_threshold", "收录门槛必须是 0 至 100 的整数。", "请填写例如 70 的整数后重试，当前输入尚未保存。", field="threshold")
+        raise DiscoveryError("invalid_threshold", "优先查看分数必须是 0 至 100 的整数。", "请填写例如 70 的整数后重试，当前输入尚未保存。", field="threshold")
     if type(result["maxRepos"]) is not int or not 1 <= result["maxRepos"] <= 12:
         raise DiscoveryError("invalid_max_repos", "每批仓库数量必须是 1 至 12 的整数。", "请缩小批量后重试，避免耗尽 GitHub 请求额度。", field="maxRepos")
-    if type(result["autoPublish"]) is not bool:
-        raise DiscoveryError("invalid_auto_publish", "自动收录设置必须是 true 或 false。", "请使用自动收录开关重新提交。", field="autoPublish")
+    if result["autoPublish"] is not False:
+        raise DiscoveryError("invalid_auto_publish", "新项目必须由管理员手动收录。", "请移除 autoPublish 字段或设为 false 后重试。", field="autoPublish")
     queries = result["queries"]
     if (not isinstance(queries, list) or not 1 <= len(queries) <= 5
             or any(not isinstance(query, str) or not 3 <= len(query.strip()) <= 250
@@ -252,7 +252,7 @@ class DiscoveryService:
                     job["phase"] = "scoring"
                     self.store.save_job(job)
                     evaluation = evaluate(collected["metadata"], collected["readme"], collected["media"], collected["liveDemos"],
-                                          threshold=settings["threshold"], auto_publish=settings["autoPublish"], model=self.model)
+                                          model=self.model)
                     evaluation["weaknesses"].extend(collected.get("warnings", []))
                     project = build_project(collected, evaluation)
                     repository = repository_snapshot(collected["metadata"])

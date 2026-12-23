@@ -388,7 +388,7 @@ async function mountFeatured() {
   }};
 }
 
-test('a repository submitted by URL shows its own publication, score, stars and link beside the input', async () => {
+test('a submitted repository stays in the scored review list until explicitly published', async () => {
   const {byId, interact, respond, tickPoll, requests} = await mountFeatured();
   const input = byId('repository-url'), feedback = byId('repository-feedback');
   input.value = 'https://github.com/studio';
@@ -402,27 +402,28 @@ test('a repository submitted by URL shows its own publication, score, stars and 
   await respond('/api/discovery/management', status({activeJob:job, featured:featured()}));
   assert.match(feedback.innerHTML, /正在提取资料/);
   assert.equal(byId('repository-submit').disabled, true);
-  const result = {...job, state:'completed',phase:'completed',done:1,counts:{processed:1,published:1},publishedProjects:[
-    {id:'demo', name:'Demo <test>',fullName:'studio/demo',stars:19002,score:76}
-  ]};
-  const earlier = {id:'prior',finishedAt:'2026-12-17T01:02:00Z',publishedProjects:[
-    {id:'old',name:'Published earlier',stars:34}
-  ]};
+  const result = {...job, state:'completed',phase:'completed',done:1,counts:{processed:1,candidates:1}};
   await tickPoll();
-  await respond('/api/discovery/management', status({catalogVersion:2, featured:featured(), lastJob:result, recentPublications:[result, earlier]}));
-  await respond('/api/catalog', featuredCatalog(2));
-  await respond('/api/discovery/candidates', {items:[]});
-  assert.match(feedback.innerHTML, /已自动收录.*href="\/zh\/projects\/demo".*Demo &lt;test&gt;.*19,002 Star.*76 分/);
+  await respond('/api/discovery/management', status({featured:featured(), lastJob:result}));
+  await respond('/api/catalog', featuredCatalog());
+  await respond('/api/discovery/candidates', {items:[
+    {id:'demo',status:'candidate',project:{name:'Demo <test>'},evaluation:{score:98,reasons:['test']}},
+    {id:'defer',status:'candidate',project:{name:'Slow'},evaluation:{score:30}}
+  ]});
+  assert.match(feedback.innerHTML, /已采集.*候选项目/);
+  const list=byId('candidate-list').innerHTML;
+  assert.match(list,/Demo &lt;test&gt;.*优先查看.*98 分.*评分依据.*收录到网站.*Slow.*建议暂缓.*30 分/);
+  assert.equal(byId('candidate-count').textContent,'2');
   assert.equal(byId('repository-submit').disabled, false);
   assert.equal(input.value, 'https://github.com/studio/demo');
   const progress = byId('discovery-progress').innerHTML;
-  assert.match(progress, /本次自动收录.*Demo &lt;test&gt;.*此前自动收录.*Published earlier/);
-  assert.equal(progress.match(/href="\/zh\/projects\/demo"/g).length, 1);
+  assert.match(progress, /进入候选.*1/);
+  assert.doesNotMatch(progress, /自动收录/);
   interact('input', 'repository-url');
   assert.equal(feedback.innerHTML, '');
 });
 
-test('the newest automatic publications, refreshed projects and earlier results stay distinct when the user is editing', async () => {
+test('refreshing published projects keeps the pin editor intact and shows no auto-publication list', async () => {
   const {byId, pin, tickPoll, respond, main, document} = await mountFeatured();
   const selected = byId('featured-1');
   assert.equal(main.querySelectorAll('[data-slot]').length, 5);
@@ -440,7 +441,7 @@ test('the newest automatic publications, refreshed projects and earlier results 
       updatedProjects:[{id:'seed',name:'Seed project',stars:12000}]}}));
   await respond('/api/catalog', featuredCatalog(2, queue));
   await respond('/api/discovery/candidates', {items:[]});
-  assert.match(byId('discovery-progress').innerHTML, /本次自动收录.*Demo.*300 Star.*已更新现有项目.*Seed project.*12,000 Star/);
+  assert.match(byId('discovery-progress').innerHTML, /已更新现有项目.*Seed project.*12,000 Star/);
   assert.equal(byId('featured-1'), selected);
   assert.equal(selected.htmlWrites, before);
   assert.equal(selected.value, 'seed');

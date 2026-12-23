@@ -43,6 +43,21 @@ class RepositoryIdentityTests(unittest.TestCase):
         self.assertNotEqual(project_id("studio/original", 101), project_id("studio/original", 202))
         self.assertEqual(project_id("studio/original"), project_id("STUDIO/ORIGINAL"))
 
+    def test_reused_repository_name_cannot_inherit_manual_approval(self):
+        from backend.errors import DiscoveryError
+        with tempfile.TemporaryDirectory() as folder:
+            store = Store(Path(folder) / "catalog.sqlite3")
+            try:
+                original = store.upsert_result(*self.make_result("studio/old", 101), github_id=101)
+                store.publish(original["project"]["id"])
+                with self.assertRaises(DiscoveryError) as error:
+                    store.upsert_result(*self.make_result("studio/old", 202), github_id=202)
+                self.assertEqual(error.exception.code, "repository_replaced")
+                self.assertIn("原仓库的新地址", error.exception.action)
+                self.assertEqual([p["id"] for p in store.catalog()["projects"]], [original["project"]["id"]])
+            finally:
+                store.close()
+
     def test_legacy_link_survives_rename_then_original_name_can_be_reused(self):
         with tempfile.TemporaryDirectory() as folder:
             store = Store(Path(folder) / "catalog.sqlite3")
@@ -56,6 +71,9 @@ class RepositoryIdentityTests(unittest.TestCase):
                 replacement, repository, evaluation = self.make_result("studio/original", 202)
                 third = store.upsert_result(replacement, repository, evaluation, github_id=202)
                 self.assertNotEqual(third["project"]["id"], second["project"]["id"])
+                self.assertEqual(store.catalog()["projects"], [])
+                store.publish(second["project"]["id"])
+                store.publish(third["project"]["id"])
                 projects = store.catalog()["projects"]
                 self.assertEqual(len(projects), 2)
                 self.assertEqual({project["repo"] for project in projects},

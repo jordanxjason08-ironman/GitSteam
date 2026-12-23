@@ -41,15 +41,16 @@
     invalid_settings: 'The settings format is invalid. Check the form and submit it again.',
     unknown_setting: 'Unsupported setting. Use only the fields on this page.',
     invalid_cadence: 'Choose Weekly, Every 30 days or Manual only as the update frequency.',
-    invalid_threshold: 'Enter a whole number from 0 to 100 for the minimum score. Your settings haven’t been saved.',
+    invalid_threshold: 'Enter a whole number from 0 to 100 for the priority score. Your settings haven’t been saved.',
     invalid_max_repos: 'Enter a whole number from 1 to 12 for projects per batch. Your settings haven’t been saved.',
-    invalid_auto_publish: 'Choose whether to publish automatically and submit your settings again.',
+    invalid_auto_publish: 'New projects require manual review. Omit autoPublish or set it to false.',
     invalid_queries: 'Enter 1 to 5 GitHub queries with 3 to 250 characters each.',
     invalid_repository: 'Enter owner/repo or https://github.com/owner/repo without a branch or file path.',
     invalid_repositories: 'Check the number of repositories against your batch limit, or leave it blank for automatic discovery.',
     invalid_run_payload: 'Submit a list of repositories or run discovery without one.',
     invalid_idempotency_key: 'The request ID is invalid. Check the current update, then submit a new request.',
     idempotency_conflict: 'That request ID was used for a different batch. Start a new request.',
+    repository_replaced: 'A different GitHub repository now uses this name. Check the original repository and refresh its new URL first.',
     candidate_not_found: 'Candidate not found. Refresh the candidate list and try again.',
     already_published: 'This project is already published. Refresh the catalog to view it.',
     invalid_featured: 'Choose a project or Automatic for each of the five slots, then save again.',
@@ -142,10 +143,9 @@
   function showSubmission(job) {
     if (!submittedId || job?.id !== submittedId || running(job)) return;
     submittedId = null;
-    const added = job.publishedProjects?.[0], updated = job.updatedProjects?.[0];
-    if (added || updated) {
-      const p = added || updated;
-      feedback('<strong>' + (added ? t('已自动收录', 'Published automatically') : t('已更新现有项目', 'Existing project updated')) +
+    const p = job.updatedProjects?.[0];
+    if (p) {
+      feedback('<strong>' + t('已更新现有项目', 'Existing project updated') +
         '</strong> ' + projectAnchor(p) + ' · ' + starCount(p.stars) +
         (Number.isFinite(p.score) ? ' · ' + p.score + t(' 分', ' pts') : ''));
     } else if (job.errors?.length) {
@@ -167,35 +167,26 @@
     const next = settings.cadence === 'manual' ? t('由你点击开始', 'Start manually') : status.nextRunAt ? date(status.nextRunAt) + t('（北京时间）', ' (Beijing time)') : t('首次更新后安排', 'Scheduled after the first update');
     const model = status.modelConfigured ? t('规则评分 + 模型辅助', 'Rules with AI assistance') : t('规则评分', 'Rules');
     const errors = job && Array.isArray(job.errors) ? job.errors : [];
-    const threshold = esc(settings.threshold == null ? 70 : settings.threshold);
-    const earlier = (status.recentPublications || []).filter(batch => batch.id !== job?.id && batch.publishedProjects?.length);
     const html = '<div class="update-schedule"><div><span class="update-label">' + t('自动发现', 'Discovery schedule') + '</span><strong>' + cadence +
       '</strong><span>' + t('下次：', 'Next run · ') + esc(next) + '</span></div><div><span class="update-label">' + t('筛选方式', 'Scoring') + '</span><strong>' + model +
-      '</strong><span>' + t('达到 ' + threshold + ' 分且资料符合条件后自动收录',
-        'Automatically publish eligible projects that score ' + threshold + ' or higher.') + '</span></div></div>' +
+      '</strong><span>' + t('新项目全部进入候选，由你决定是否收录。', 'All new projects go to Candidates for your review.') + '</span></div></div>' +
       '<div class="job-summary"><div><h2>' + esc(job ? stateNames[job.state] || job.state : t('准备好发现新项目', 'Ready to find new projects')) + '</h2><p>' +
       esc(job ? (phaseNames[job.phase] || t('正在读取项目资料', 'Loading project details')) + (job.currentRepository ? ' · ' + job.currentRepository : '') : t('上次更新：', 'Last update · ') + date(status.lastRunAt)) +
       (job?.finishedAt ? ' · ' + date(job.finishedAt) + t('（北京时间）', ' · Beijing time') : '') + '</p></div>' +
       '<button class="button button-primary" type="button" data-run ' + (runPending || running(job) ? 'disabled' : '') + '>' +
       (runPending || running(job) ? t('正在更新…', 'Updating…') : t('立即更新', 'Update now')) + '</button></div>' +
       (job ? '<div class="update-counts"><span>' + t('已处理 ', 'Processed ') + '<strong>' + esc(counts.processed || job.done || 0) +
-      '</strong> / ' + esc(job.total || counts.discovered || 0) + '</span><span>' + t('自动收录 ', 'Published ') + '<strong>' + esc(counts.published || 0) +
-      '</strong></span>' + (counts.updated ? '<span>' + t('已更新 ', 'Refreshed ') + '<strong>' + esc(counts.updated) + '</strong></span>' : '') +
-      '<span>' + t('留作候选 ', 'Candidates ') + '<strong>' + esc(counts.candidates || 0) + '</strong></span>' +
+      '</strong> / ' + esc(job.total || counts.discovered || 0) + '</span>' + (counts.updated ? '<span>' + t('已更新 ', 'Refreshed ') + '<strong>' + esc(counts.updated) + '</strong></span>' : '') +
+      '<span>' + t('进入候选 ', 'Candidates ') + '<strong>' + esc(counts.candidates || 0) + '</strong></span>' +
       (counts.failed ? '<span>' + t('待重试 ', 'To retry ') + '<strong>' + esc(counts.failed) + '</strong></span>' : '') + '</div>' : '') +
       (running(job) ? '<progress aria-label="' + t('项目采集进度', 'Project collection progress') + '" max="' + Math.max(1, job.total || 1) + '" value="' + (job.done || 0) + '"></progress>' : '') +
-      projectList(t('本次自动收录', 'Published automatically'), job?.publishedProjects) +
       projectList(t('已更新现有项目', 'Existing projects refreshed'), job?.updatedProjects) +
-      (earlier.length ? '<details id="publication-history"><summary>' + t('此前自动收录', 'Previous automatic publications') + '</summary>' +
-        earlier.map(batch => projectList(date(batch.finishedAt) + t('（北京时间）', ' · Beijing time'), batch.publishedProjects)).join('') + '</details>' : '') +
       (errors.length ? '<details class="update-errors"><summary>' +
       t('查看 ' + errors.length + ' 条未完成说明', 'View issues (' + errors.length + ')') + '</summary><ul>' +
       errors.map(error => '<li>' + esc(jobError(error)) + '</li>').join('') +
       '</ul></details>' : '') + '<p class="update-footnote">' + t('服务运行时按计划采集；关闭服务后，下次启动会检查错过的更新。', 'Scheduled updates run while the service is online. When it restarts, it checks for missed updates.') + '</p>';
     if (html !== progressMarkup || !node.querySelector('.job-summary')) {
-      const expanded = $('#publication-history')?.open;
       node.innerHTML = progressMarkup = html;
-      if (expanded && $('#publication-history')) $('#publication-history').open = true;
     }
     const submit = $('#repository-submit');
     if (submit) {
@@ -220,8 +211,8 @@
     return '<section id="featured-panel" class="update-panel" aria-labelledby="featured-title" tabindex="-1" hidden>' +
       '<div class="featured-heading"><h2 id="featured-title">' + t('首页大屏', 'Homepage features') + '</h2>' +
       '<a target="_blank" rel="noopener" href="/' + t('zh', 'en') + '/">' + t('查看首页', 'View homepage') + '</a></div>' +
-      '<p>' + t('每次更新后，按 GitHub Star 从高到低推荐本批项目。选择项目可固定位置，改回「自动推荐」即可取消固定。',
-        'Each update ranks the batch by GitHub stars. Pick a project to pin it in place, or choose Automatic to unpin it.') + '</p>' +
+      '<p>' + t('首页只展示已收录项目。选择项目可固定位置，改回「自动推荐」即可取消固定。',
+        'Only published projects appear here. Pick a project to pin it in place, or choose Automatic to unpin it.') + '</p>' +
       '<form id="featured-form"><div class="featured-slots">' + Array.from({length: 5}, (_, i) =>
         '<div class="featured-slot"><label for="featured-' + i + '">' + t('第 ' + (i + 1) + ' 位', 'Slot ' + (i + 1)) +
         ' · <span data-pin-mode></span></label><div class="featured-preview"></div>' +
@@ -367,9 +358,10 @@
     if (!visible.length) {
       node.innerHTML = '<div class="candidate-empty"><h3>' + (candidateLoading ? t('正在读取候选项目', 'Loading candidates') :
         candidateFilter === 'dismissed' ? t('还没有暂不收录的项目', 'No dismissed projects') : t('当前没有待判断项目', 'No projects to review')) + '</h3><p>' +
-        (candidateLoading ? t('已收录的项目仍可正常浏览。', 'You can still browse published projects.') : t('采集后，资料不足或分数未达门槛的项目会留在这里，并附上原因。', 'Projects that need more information or fall below the score threshold appear here with an explanation.')) + '</p></div>';
+        (candidateLoading ? t('已收录的项目仍可正常浏览。', 'You can still browse published projects.') : t('采集到的新项目会在这里按评分从高到低排列。', 'New projects appear here in descending score order.')) + '</p></div>';
       return;
     }
+    const priority = api.state.status?.settings?.threshold ?? 70;
     node.innerHTML = visible.map(item => {
       const project = item.project || {}, evaluation = item.evaluation || project.evaluation || {};
       const repository = item.repository || {};
@@ -378,12 +370,16 @@
       const pending = mutations.has(item.id);
       const weaknesses = Array.isArray(evaluation.weaknesses) ? evaluation.weaknesses : [];
       const reasons = Array.isArray(evaluation.reasons) ? evaluation.reasons : [];
+      const advice = !Number.isFinite(evaluation.score) ? '' :
+        evaluation.score < priority ? t('建议暂缓', 'Lower priority') :
+        weaknesses.length ? t('优先核实', 'Check details') : t('优先查看', 'High priority');
       return '<article class="candidate-card"><div class="candidate-visual"><span>' + esc(project.name || repository.fullName) + '</span>' +
         (safe(image) ? '<img src="' + esc(safe(image)) + '" alt="' + esc(project.name) + t(' 官方展示', ' official preview') + '" loading="lazy">' : '') +
         '</div><div class="candidate-content"><div class="candidate-title"><h3>' + esc(project.name || repository.fullName) +
-        '</h3><span class="candidate-score">' + esc(evaluation.score == null ? t('待核对', 'Review pending') : evaluation.score + t(' 分', ' pts')) + '</span></div>' +
+        '</h3><span class="candidate-score">' + (advice ? advice + ' · ' : '') + esc(evaluation.score == null ? t('待核对', 'Review pending') : evaluation.score + t(' 分', ' pts')) + '</span></div>' +
         '<p>' + esc(project.subtitle || repository.description || t('官方简介尚未提供，请先查看仓库说明。', 'No official summary yet. Check the repository for details.')) + '</p>' +
-        '<ul class="candidate-reasons">' + reasons.map(reason => '<li>' + esc(reason) + '</li>').join('') + '</ul>' +
+        (reasons.length ? '<details class="score-breakdown"><summary>' + t('评分依据', 'Score breakdown') + '</summary><ul class="candidate-reasons">' +
+          reasons.map(reason => '<li>' + esc(reason) + '</li>').join('') + '</ul></details>' : '') +
         (weaknesses.length ? '<p class="candidate-weakness">' + t('待判断：', 'Review needed · ') + esc(weaknesses.slice(0, 2).join(t('；', ' · '))) + '</p>' : '') +
         '<div class="candidate-actions"><a href="' + esc(safe(project.repo || repository.url)) +
         '" target="_blank" rel="noopener noreferrer">' + t('查看 GitHub', 'View on GitHub') + '</a><button class="button button-primary" type="button" data-publish="' +
@@ -444,7 +440,8 @@
       } else showSubmission(lastJob);
       renderProgress(status);
       fillSettings(status);
-      const completedBetweenPolls = status.lastRunAt && status.lastRunAt !== observedRunAt;
+      const completedBetweenPolls = (status.lastRunAt && status.lastRunAt !== observedRunAt) ||
+        (previous && lastJob && previous.id !== lastJob.id && !running(lastJob));
       const catalogChanged = status.catalogVersion != null && status.catalogVersion !== api.state.catalogVersion;
       if (completedBetweenPolls || catalogChanged || previous && running(previous) && lastJob && !running(lastJob)) {
         await api.refresh(true);
@@ -546,22 +543,23 @@
     mountedSettings = false;
     node.innerHTML = '<div data-updates-root class="updates-page"><div class="discovery-title"><div><h1>' + t('管理后台', 'Admin panel') + '</h1>' +
       '<p>' + t('查看网站流量，管理项目收录与自动更新。', 'Review website traffic, submissions and automatic updates.') + '</p></div>' +
-      '<div class="update-shortcuts"><button class="button" type="button" data-jump="discovery-progress">' + t('收录结果', 'Update results') +
+      '<div class="update-shortcuts"><button class="button" type="button" data-jump="discovery-progress">' + t('采集结果', 'Update results') +
+      '</button><button class="button" type="button" data-jump="candidate-section">' + t('候选项目', 'Candidates') +
       '</button><button class="button" type="button" id="jump-featured" data-jump="featured-panel" disabled>' + t('首页大屏', 'Homepage features') + '</button></div></div>' +
       '<section id="site-traffic" class="update-panel" aria-labelledby="traffic-title"></section>' +
       '<div id="updates-message" class="updates-message" hidden></div>' +
       '<section id="discovery-progress" class="update-panel" tabindex="-1" aria-label="' + t('自动采集状态', 'Discovery status') + '" aria-live="polite"><h2>' + t('正在读取更新状态', 'Loading update status') + '</h2></section>' +
-      '<div class="update-form-grid"><section class="update-panel"><h2>' + t('提交一个项目', 'Submit a project') + '</h2><p>' + t('粘贴 GitHub 仓库地址，程序会提取图片和演示，再判断是否收录。', 'Paste a GitHub repository URL to collect images and demos and check whether the project qualifies for publication.') + '</p>' +
+      '<div class="update-form-grid"><section class="update-panel"><h2>' + t('提交一个项目', 'Submit a project') + '</h2><p>' + t('粘贴 GitHub 仓库地址，新项目采集评分后会出现在下方候选列表。', 'Paste a GitHub repository URL. New projects appear in Candidates with a score.') + '</p>' +
       '<form id="repository-form" novalidate><label for="repository-url">' + t('GitHub 仓库地址（必填）', 'GitHub repository URL (required)') + '</label><input id="repository-url" name="repositories" type="text" ' +
       'placeholder="https://github.com/owner/repo" autocomplete="off" maxlength="250" required aria-describedby="repository-feedback"><button id="repository-submit" class="button button-primary" type="submit">' + t('采集这个项目', 'Collect project') + '</button><div id="repository-feedback" role="status"></div></form></section>' +
       '<section class="update-panel"><h2>' + t('自动更新设置', 'Automatic updates') + '</h2><form id="discovery-settings" novalidate><label for="discovery-cadence">' + t('更新频率', 'Update frequency') + '</label>' +
       '<select id="discovery-cadence" name="cadence"><option value="weekly">' + t('每周', 'Weekly') + '</option><option value="monthly">' + t('每 30 天', 'Every 30 days') + '</option><option value="manual">' + t('仅手动', 'Manual only') + '</option></select>' +
-      '<div class="settings-number-row"><label for="discovery-threshold">' + t('自动收录分数', 'Minimum score') + '<input id="discovery-threshold" name="threshold" type="number" min="0" max="100" value="70" required></label>' +
+      '<div class="settings-number-row"><label for="discovery-threshold">' + t('优先查看分数', 'Priority score') + '<input id="discovery-threshold" name="threshold" type="number" min="0" max="100" value="70" required></label>' +
       '<label for="discovery-max">' + t('每批最多项目数', 'Projects per batch') + '<input id="discovery-max" name="maxRepos" type="number" min="1" max="12" value="8" required></label></div>' +
       '<button class="button" type="submit">' + t('保存设置', 'Save settings') + '</button></form></section></div>' +
       featuredPanel() +
-      '<section class="candidate-section"><div class="section-heading"><div><h2>' + t('候选项目 ', 'Candidates ') + '<span id="candidate-count">0</span></h2><p>' + t('分数未达门槛或资料需要再判断的项目，会附上原因留在这里。', 'Review projects below the score threshold or missing key information. Each includes a reason.') + '</p></div>' +
-      '<button type="button" class="quiet-action" data-candidates-refresh>' + t('刷新候选', 'Refresh candidates') + '</button></div><div class="category-tabs" role="toolbar" aria-label="' + t('候选状态', 'Candidate status') + '">' +
+      '<section id="candidate-section" tabindex="-1" class="candidate-section"><div class="section-heading"><div><h2>' + t('候选项目 ', 'Candidates ') + '<span id="candidate-count">0</span></h2><p>' + t('按评分从高到低排列。点「收录到网站」后才会公开。', 'Highest scores first. Only projects you publish appear on the site.') + '</p></div>' +
+      '<button type="button" class="button" data-candidates-refresh>' + t('刷新候选', 'Refresh candidates') + '</button></div><div class="category-tabs" role="toolbar" aria-label="' + t('候选状态', 'Candidate status') + '">' +
       '<button type="button" data-candidate-filter="candidate" aria-pressed="' + (candidateFilter === 'candidate') + '">' + t('待判断', 'Needs review') + '</button>' +
       '<button type="button" data-candidate-filter="dismissed" aria-pressed="' + (candidateFilter === 'dismissed') + '">' + t('暂不收录', 'Dismissed') + '</button></div><div id="candidate-list"></div></section></div>';
     window.ATLAS_TRAFFIC?.mount(node.querySelector('#site-traffic'));
@@ -640,7 +638,7 @@
       const form = event.target, button = form.querySelector('button[type="submit"]');
       if (button.disabled) return;
       const payload = {};
-      for (const [name, label, min, max] of [['threshold', t('自动收录分数', 'Minimum score'), 0, 100], ['maxRepos', t('每批最多项目数', 'Projects per batch'), 1, 12]]) {
+      for (const [name, label, min, max] of [['threshold', t('优先查看分数', 'Priority score'), 0, 100], ['maxRepos', t('每批最多项目数', 'Projects per batch'), 1, 12]]) {
         const input = form.elements[name], value = Number(input.value);
         if (!input.value.trim() || !Number.isInteger(value) || value < min || value > max) {
           input.setAttribute('aria-invalid', 'true'); input.focus();
@@ -656,7 +654,7 @@
       try {
         const status = await api.request('/api/discovery/settings', {method: 'POST', body: JSON.stringify(payload)});
         api.state.status = status;
-        mountedSettings = false; fillSettings(status); renderProgress(status);
+        mountedSettings = false; fillSettings(status); renderProgress(status); renderCandidates();
         message(t('更新频率和收录门槛已保存。', 'Update frequency and publishing settings saved.'), true);
       } catch (error) { message(error); }
       finally { button.disabled = false; }

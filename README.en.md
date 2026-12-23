@@ -129,9 +129,9 @@ Media, release information, and discovery use external sources. GitSteam keeps l
 
 ## How discovery works
 
-By default, the scheduler checks weekly for up to eight new repositories across creative coding, generative art, animation, AI agents, and desktop companions. You can run a check immediately, submit a public GitHub repository URL, change the batch size or score threshold, and choose weekly, every 30 days, or manual updates. After a restart, the service checks for missed runs. The management page shows progress, partial results, and failure reasons.
+By default, the scheduler checks weekly for up to eight new repositories across creative coding, generative art, animation, AI agents, and desktop companions. You can run a check immediately, submit a public GitHub repository URL, change the batch size or priority score, and choose weekly, every 30 days, or manual updates. After a restart, the service checks for missed runs. The management page shows progress, partial results, and failure reasons.
 
-The rule-based score considers audience fit, demos, instructions, maintenance, licensing, and community adoption. A project needs at least 70 points by default and must meet the content requirements to enter the catalog automatically. The rest go to a review queue with the reasons for each decision. Reviewers can accept or defer them.
+The rule-based score considers audience fit, demos, instructions, maintenance, licensing, and community adoption. Every new project enters the review queue, highest score first. The default priority score of 70 only highlights projects for review. Only an administrator can publish them.
 
 The service resolves relative media links from the repository README and official website, removes duplicates, and skips badges. Project guides use the available README content. If instructions are missing, GitSteam leaves those steps out. New projects use the original English description or README where available and otherwise link to the source.
 

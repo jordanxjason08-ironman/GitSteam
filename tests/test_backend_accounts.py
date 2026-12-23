@@ -204,6 +204,7 @@ class StarInviteTests(AccountFixture):
         self.catalog.store.upsert_result(
             {"id": self.project, "discoveredAt": "2026-12-16"},
             {"fullName": "jordanxjason08-ironman/GitSteam"}, {"decision": "published"})
+        self.catalog.store.publish("gh-repo-1498647252")
 
     def check(self, who, **body):
         state, cookie = self.accounts.post("star-invite", body, who[1], who[0]["context"], "local")

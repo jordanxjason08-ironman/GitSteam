@@ -860,6 +860,7 @@ class GitHubTests(unittest.TestCase):
         self.catalog.store.upsert_result(
             {"id": project, "discoveredAt": "2026-12-16"},
             {"fullName": "jordanxjason08-ironman/GitSteam"}, {"decision": "published"})
+        self.catalog.store.publish("gh-repo-1498647252")
         user, owner, starred, other = [self.auth(uid=i) for i in range(100, 104)]
         self.a.owner_github_id = "101"
         self.action(user, "favorite", project=project, saved=True)
@@ -887,6 +888,7 @@ class GitHubTests(unittest.TestCase):
         self.catalog.store.upsert_result(
             {"id": "gh-repo-1498647252", "discoveredAt": "2026-12-16"},
             {"fullName": "jordanxjason08-ironman/GitSteam"}, {"decision": "published"})
+        self.catalog.store.publish("gh-repo-1498647252")
         plain = self.auth()
         linked = self.connect(self.auth())
         disconnected = self.connect(self.auth())

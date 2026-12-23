@@ -73,29 +73,65 @@ class ServiceTests(unittest.TestCase):
         self.github.failures["studio/z"] = "network_timeout"
         batch = run("zfbadec")
         self.assertEqual(batch["state"], "partial")
-        self.assertEqual(batch["counts"]["published"], 6)
-        self.assertEqual([r["name"] for r in batch["publishedProjects"]], list("cfadeb"))
-        keys = {item["name"]: item["id"] for item in batch["publishedProjects"]}
+        self.assertEqual(batch["counts"]["published"], 0)
+        self.assertEqual(batch["counts"]["candidates"], 6)
+        self.assertEqual(self.service.catalog()["featuredIds"], ["seed"])
+        self.assertEqual(self.service.status()["recentPublications"], [])
+        keys = {item["project"]["name"]: item["id"] for item in self.service.candidates()["items"]}
+        for c in "badfec":
+            self.service.publish(keys[c])
+        refreshed = run("fbadec")
+        self.assertEqual([r["name"] for r in refreshed["updatedProjects"]], list("cfadeb"))
         self.assertEqual(self.service.catalog()["featuredIds"], [keys[c] for c in "cfade"])
-        self.assertEqual(self.service.status()["recentPublications"][0]["publishedProjects"], batch["publishedProjects"])
         pins = [keys["e"], None, keys["c"], None, None]
         result = self.service.store.update_featured({"pins": pins, "revision": 0})
         self.assertEqual(result["featured"]["ids"], [keys[c] for c in "efcad"])
         second = run("bg")
         self.assertEqual(second["counts"]["updated"], 1)
-        self.assertEqual(second["counts"]["published"], 1)
+        self.assertEqual(second["counts"]["published"], 0)
+        self.assertEqual(second["counts"]["candidates"], 1)
         self.assertEqual(second["updatedProjects"][0]["id"], keys["b"])
-        keys["g"] = second["publishedProjects"][0]["id"]
-        self.assertEqual(self.service.catalog()["featuredIds"], [keys[c] for c in "ebcgf"])
+        self.assertEqual(second["publishedProjects"], [])
+        self.assertEqual(self.service.catalog()["featuredIds"], [keys[c] for c in "ebcfa"])
         run("z")
-        self.assertEqual(len(self.service.status()["recentPublications"]), 2)
-        self.assertEqual(self.service.catalog()["featuredIds"], [keys[c] for c in "ebcgf"])
+        self.assertEqual(self.service.status()["recentPublications"], [])
+        self.assertEqual(self.service.catalog()["featuredIds"], [keys[c] for c in "ebcfa"])
         self.service.close()
         from backend.config import Config
         self.service = self.module.DiscoveryService(Config(self.root), github=self.github)
         self.assertEqual(self.service.status()["featured"]["pins"], pins)
         result = self.service.store.update_featured({"pins": [None] * 5, "revision": 1})
-        self.assertEqual(result["featured"]["ids"], [keys[c] for c in "bgcfa"])
+        self.assertEqual(result["featured"]["ids"], [keys[c] for c in "bcfad"])
+
+    def test_old_settings_and_scheduled_discovery_never_publish_even_perfect_scores(self):
+        from backend.config import Config
+        original = self.service.status()
+        self.service.store.set_meta({"settings": dict(original["settings"], autoPublish=True, threshold=0)})
+        self.service.close()
+        self.service = self.module.DiscoveryService(Config(self.root), github=self.github)
+        self.assertFalse(self.service.status()["settings"]["autoPublish"])
+        self.assertEqual(self.service.status()["nextRunAt"], original["nextRunAt"])
+        with self.assertRaises(self.module.DiscoveryError) as error:
+            self.service.update_settings({"autoPublish": True})
+        self.assertEqual(error.exception.field, "autoPublish")
+        self.assertIn("手动收录", str(error.exception))
+        self.assertIn("false", error.exception.action)
+        self.github.search = lambda *args, **kw: [{"full_name": "studio/b"}, {"full_name": "studio/a"}]
+        job, _ = self.service.submit(trigger="scheduled")
+        job["settings"]["autoPublish"] = True  # queued before upgrade
+        self.service.store.save_job(job)
+        result = self.service.execute(job["id"])
+        self.assertEqual(result["counts"]["candidates"], 2)
+        self.assertEqual(result["publishedProjects"], [])
+        for name, score in [("z", 100), ("c", 3), ("a", 100)]:
+            self.service.store.upsert_result({"id": name, "discoveredAt": "2026-12-11"},
+                {"fullName": "studio/" + name}, {"decision": "published", "score": score})
+        items = self.service.candidates()["items"]
+        self.assertEqual([i["repository"]["fullName"] for i in items], ["studio/a","studio/z","studio/b","studio/c"])
+        self.assertTrue(all(i["project"]["evaluation"]["decision"] == "candidate" for i in items))
+        self.assertEqual(self.service.catalog()["featuredIds"], ["seed"])
+        self.assertEqual(len(self.service.catalog()["projects"]), 1)
+        self.assertEqual(self.service.catalog()["catalogVersion"], original["catalogVersion"])
 
     def test_manual_publication_is_promoted_only_once_and_concurrent_edits_are_checked(self):
         self.service.update_settings({"autoPublish": False})
@@ -123,7 +159,15 @@ class ServiceTests(unittest.TestCase):
     def test_legacy_rotation_import_requires_exact_batch_and_preserves_job(self):
         job, _ = self.service.submit({"repositories": ["x/a", "x/b"]})
         done = self.service.execute(job["id"])
-        expected = done.pop("publishedProjects")
+        from backend.store import ranked, publication
+        done.pop("publishedProjects")
+        done["settings"]["autoPublish"] = True
+        done["counts"]["candidates"] = 0
+        items = self.service.candidates()["items"]
+        for item in items:
+            self.service.publish(item["id"])
+        expected = ranked([publication(i["project"], i["repository"], i["evaluation"]) for i in items])
+        done["finishedAt"] = "2099-01-01T00:00:00Z"
         done.pop("updatedProjects")
         store = self.service.store
         for discrepancy in (1, 0):
@@ -159,6 +203,7 @@ class ServiceTests(unittest.TestCase):
         self.service = self.module.DiscoveryService(Config(self.root, translation_enabled=True), github=self.github)
         job, _ = self.service.submit({"repositories": ["maker/chinese-test"]}, "chinese-overlay")
         self.service.execute(job["id"])
+        self.service.publish(self.service.candidates()["items"][0]["id"])
         shown = self.service.catalog()["projects"][-1]
         raw = self.service.store.catalog()["projects"][-1]
         self.assertEqual(shown["id"], raw["id"])
@@ -185,7 +230,7 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(job["id"], original["id"])
         self.assertFalse(created)
         self.assertEqual(self.github.calls, ["studio/puppet"])
-        self.assertEqual(self.service.catalog()["repositories"][self.service.catalog()["projects"][-1]["id"]]["fullName"], "studio/puppet")
+        self.assertEqual([i["repository"]["fullName"] for i in self.service.candidates()["items"]], ["studio/puppet"])
 
     def test_partial_failure_keeps_success_and_repository_recollection_deduplicates(self):
         self.github.failures["broken/repo"] = "network_timeout"
@@ -197,11 +242,12 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(done["counts"]["failed"], 1)
         self.assertEqual(done["errors"][0]["repository"], "broken/repo")
         self.assertEqual(done["errors"][0]["code"], "network_timeout")
-        self.assertEqual(len(self.service.catalog()["projects"]), 2)
+        self.assertEqual(len(self.service.catalog()["projects"]), 1)
         job2, _ = self.service.submit({"repositories": ["studio/puppet"]})
         self.service.execute(job2["id"])
-        self.assertEqual(len(self.service.catalog()["projects"]), 2)
-        self.assertTrue(self.service.catalog()["repositories"][self.service.catalog()["projects"][-1]["id"]]["checkedAt"].endswith("Z"))
+        items = self.service.candidates()["items"]
+        self.assertEqual(len(items), 1)
+        self.assertTrue(items[0]["repository"]["checkedAt"].endswith("Z"))
 
     def test_batch_creates_restore_point_before_new_catalog_entries(self):
         job, _ = self.service.submit({"repositories": ["studio/puppet"]})
@@ -232,6 +278,7 @@ class ServiceTests(unittest.TestCase):
         project = build_project(old, evaluation)
         old_id = project["id"]
         self.service.store.upsert_result(project, repository_snapshot(old["metadata"]), evaluation, 78123)
+        self.service.publish(old_id)
         renamed = self.github.collect("studio/new")
         renamed["metadata"]["id"] = 78123
         result = self.service.store.upsert_result(build_project(renamed, evaluation), repository_snapshot(renamed["metadata"]), evaluation, 78123)
@@ -257,6 +304,7 @@ class ServiceTests(unittest.TestCase):
         self.service.update_settings({"cadence": "monthly", "maxRepos": 3})
         completed, _ = self.service.submit({"repositories": ["studio/puppet"]})
         self.service.execute(completed["id"])
+        self.service.publish(self.service.candidates()["items"][0]["id"])
         pending, _ = self.service.submit({"repositories": ["another/repo"]})
         self.service.close()
         from backend.config import Config

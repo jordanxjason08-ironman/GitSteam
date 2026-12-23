@@ -158,7 +158,7 @@ class ScoringTests(unittest.TestCase):
         media = [{"kind": "video", "type": "video", "url": "https://studio.example/a.mp4"}]
         evaluation = scoring.evaluate(self.rich(), readme, media, [{"url": "https://studio.example"}], now=datetime(2026, 12, 11, tzinfo=timezone.utc))
         self.assertGreaterEqual(evaluation["score"], 70)
-        self.assertEqual(evaluation["decision"], "published")
+        self.assertEqual(evaluation["decision"], "candidate")
         self.assertEqual(evaluation["mode"], "rules")
         self.assertGreaterEqual(len(evaluation["reasons"]), 6)
         repo = self.rich()

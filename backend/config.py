@@ -5,7 +5,7 @@ from pathlib import Path
 
 ENV_KEYS = {"GITHUB_TOKEN", "AI_BASE_URL", "AI_MODEL", "AI_API_KEY", "TRANSLATION_ENABLED"}
 DEFAULT_SETTINGS = {
-    "cadence": "weekly", "threshold": 70, "maxRepos": 8, "autoPublish": True,
+    "cadence": "weekly", "threshold": 70, "maxRepos": 8, "autoPublish": False,
     "queries": [
         "topic:creative-coding stars:>10 archived:false pushed:>{recent}",
         "topic:generative-art stars:>10 archived:false created:>{recent}",
