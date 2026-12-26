@@ -11,6 +11,29 @@ vm.runInNewContext(fs.readFileSync(new URL('../dist/projects.js', import.meta.ur
 const projects = Array.from(scope.window.ATLAS_PROJECTS);
 const ids = query => search.search(projects, query).map(project => project.id);
 
+test('filter groups accept alternatives and require the platform on the same installation route', () => {
+  const selected = {purpose:new Set(['companion','music']),method:new Set(['install']),platform:new Set(['windows'])};
+  const matches = id => search.matchesFilters(search.classify({id}),selected);
+  assert.ok(matches('kurocat'));
+  assert.ok(matches('gh-repo-1422602820'));
+  assert.ok(!matches('gh-repo-1497050842'));
+  selected.method = new Set(['online']);
+  assert.ok(!matches('kurocat'));
+  selected.platform.add('web');
+  assert.ok(matches('kurocat'));
+  selected.purpose.clear();
+  assert.ok(matches('openmaic'));
+  assert.ok(!matches('mirofish'));
+  assert.ok(projects.every(p=>search.classify(p).uses.length>0));
+});
+
+test('fresh listings use topic evidence without inferring downloads from official links', () => {
+  const project = {id:'new',tags:['audio','animation'],liveDemos:[{url:'https://example.org/'}]};
+  assert.deepEqual(search.classify(project), {uses:['animation','music'],routes:[]});
+  assert.deepEqual(search.classify({id:'constructor',category:'creation'}),{uses:['other'],routes:[]});
+  assert.ok(search.matchesFilters(search.classify({id:'new'}),{purpose:new Set(),method:new Set(),platform:new Set()}));
+});
+
 test('names tolerate case, full-width characters, spaces and punctuation', () => {
   for (const query of ['MIROFISH', 'Miro Fish', 'ｍｉｒｏｆｉｓｈ', 'miro-fish']) {
     assert.equal(ids(query)[0], 'mirofish', query);

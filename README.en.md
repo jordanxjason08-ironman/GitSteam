@@ -51,7 +51,9 @@ Switch between featured projects on the [home page](https://gitsteam.51winwin.co
 
 With GitHub Star sync enabled, clicking a star saves the project on GitSteam first, then tries to star the original repository. Look for “synced to GitHub” to confirm. You can sync earlier stars individually from My Stars. There’s no automatic bulk sync. Sync lasts up to 15 days in the current session. GitSteam renews access as needed when you star a project. Enable it again after signing out, turning it off or reaching the deadline. Removing a star only affects GitSteam.
 
-**Do I need an account to download a project?** No. Dismiss the sign-in prompt, open a project, and choose Download to see recognized packages from the latest official GitHub release. Select your operating system. If the author offers no suitable installer, check the release page or download the source ZIP. GitHub serves the files directly.
+**How do I narrow the list?** Open [All projects](https://gitsteam.51winwin.com/en/#all) and combine a use case, access method and platform. Select multiple options within a row to include alternatives. You can also filter search results and topics.
+
+**Do I need an account to download a project?** No. Choose Download for the latest stable release or open All versions to pick an older release or a pre-release. All release files lists the author’s attachments. The source ZIP matches the selected tag and defaults to the main development branch when no release is available. GitHub serves the files directly.
 
 ## How should I cite GitSteam, a guide or a chart?
 

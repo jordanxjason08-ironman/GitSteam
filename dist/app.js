@@ -189,10 +189,14 @@
     panel.setAttribute('aria-labelledby','download-title');
     panel.innerHTML = '<button type="button" class="icon-button download-close" aria-label="' + t('关闭下载窗口','Close download dialog') + '" autofocus>×</button>' +
       '<h2 id="download-title">' + t('下载 ','Download ') + esc(p.name) + '</h2>' +
-      '<p class="release-from">' + t('来自 ','From ') + externalLink(base,repo) + '<span></span> · ' + t('无需登录','No sign-in required') + '</p>' +
-      '<div class="release-options"></div>' +
-      '<div class="source-download"><div>' + externalLink(base+'/archive/HEAD.zip',t('下载源码 ZIP','Source code (ZIP)')) +
-      '<p>' + t('默认分支的源代码，需按项目说明运行。','Source code for the default branch. Follow the project instructions to run it.') + '</p></div>' + externalLink(base+'/releases',t('所有版本 ↗','All releases ↗')) + '</div>';
+      '<p class="release-from">' + t('来自 ','From ') + externalLink(base,repo) + ' · ' + t('无需登录','No sign-in required') + '</p>' +
+      '<button type="button" class="version-switch" aria-expanded="false" aria-controls="version-menu"><strong>' +
+      t('最新正式版','Latest stable') + '</strong><span>' + t('所有版本','All versions') + '</span></button>' +
+      '<section id="version-menu" hidden><div class="version-list"></div><div class="version-status" role="status"></div></section>' +
+      '<div class="release-options"></div><div class="release-assets"></div>' +
+      '<div class="source-download"><div><a href="'+base+'/archive/HEAD.zip" download>' + t('下载源码 ZIP','Source code (ZIP)') + '</a>' +
+      '<p>' + t('默认分支的源代码，需按项目说明运行。','Source code for the default branch. Follow the project instructions to run it.') + '</p></div></div>' +
+      '<div class="release-origin">'+externalLink(base+'/releases',t('在 GitHub 查看发布记录','View releases on GitHub'))+'</div>';
     document.body.append(panel);
     const options = $('.release-options',panel);
     const source = $('.source-download a',panel);
@@ -205,38 +209,125 @@
     panel.addEventListener('close', () => panel.remove(), {once:true});
     panel.showModal();
 
-    function showRelease({tag, packages}) {
+    const picker = $('.version-switch',panel), menu = $('#version-menu',panel);
+    const versions = $('.version-list',panel), status = $('.version-status',panel);
+    const entries = new Map();
+    let selected, latestTag, platform = device.system, nextPage = 1, busy = false, partial = false;
+    const sizeText = size => size >= 1000000 ? (size/1000000).toFixed(1)+'\u00a0MB' : Math.ceil(size/1000)+'\u00a0KB';
+    const fileURL = (tag,name) => base+'/releases/download/'+encodeURIComponent(tag)+'/'+encodeURIComponent(name);
+    const fileLink = (tag,name,label) => '<a class="package-link" download href="'+esc(fileURL(tag,name))+'">'+esc(label)+'</a>';
+    const fileCount = n => t(n+' 个文件', englishCount(n,'file'), 'releaseFileCount',n);
+    const versionLabel = item => item.prerelease ? t('预发布版','Pre-release') :
+      item.tag === latestTag ? t('最新正式版','Latest stable') : t('正式版','Stable');
+    function validRelease(item) {
+      const safeName = name => typeof name === 'string' && name.length <= 255 && name!=='.' && name!=='..' &&
+        /^[\p{L}\p{N}_. @()+,=~-]+$/u.test(name);
+      const file = f => f && safeName(f.name) && Number.isSafeInteger(f.size) && f.size > 0;
+      return item && typeof item.tag==='string' && !item.tag.includes('..') && !item.tag.includes(' ') &&
+        item.tag.length<=255 && item.tag.split('/').every(safeName) &&
+        Array.isArray(item.packages) && item.packages.every(file) &&
+        (item.files === undefined || (Array.isArray(item.files) && item.files.every(file)));
+    }
+    function expand(open) {
+      menu.hidden = !open;
+      picker.setAttribute('aria-expanded',String(open));
+      $('.version-switch span',panel).textContent = open ? t('收起','Collapse') : t('所有版本','All versions');
+    }
+    function renderVersions() {
+      versions.innerHTML = Array.from(entries.values(), item=>{
+        const date = /^\d{4}-\d{2}-\d{2}T/.test(item.publishedAt) ? item.publishedAt.slice(0,10) : '';
+        return '<button type="button" data-version="'+esc(item.tag)+'" aria-pressed="'+(selected?.tag===item.tag)+'">'+
+          '<span><b>'+esc(item.tag)+'</b><small>'+[date,fileCount(item.files.length)].filter(Boolean).join(' · ')+'</small></span>'+
+          '<span>'+versionLabel(item)+'</span></button>';
+      }).join('');
+    }
+    function moreButton(copy) {
+      status.innerHTML += '<button class="version-more" type="button">'+copy+'</button>';
+      $('button',status).onclick = loadVersions;
+    }
+    async function loadVersions() {
+      if (busy || !nextPage) return;
+      busy = true;
+      status.textContent = t('正在读取版本…','Loading versions…');
+      try {
+        const data = await catalog.request('/api/catalog?downloads='+encodeURIComponent(p.id)+'&releasePage='+nextPage);
+        if (!panel.open) return;
+        if (data.repo !== repo.toLowerCase() || !Array.isArray(data.releases) ||
+            !data.releases.every(item=>validRelease(item) && Array.isArray(item.files)) ||
+            !(data.nextPage===null || data.nextPage===nextPage+1)) throw new Error();
+        const start = entries.size;
+        for (const release of data.releases) entries.set(release.tag,release);
+        nextPage = data.nextPage;
+        partial ||= data.incomplete;
+        renderVersions();
+        status.textContent = partial ? t('部分版本未能核对，请查看作者发布记录。','Some versions could not be verified. Check the author’s releases.') :
+          !entries.size && !nextPage ? t('作者尚未公开发布版本。','The author has not published any releases yet.') : '';
+        if (nextPage) moreButton(t('加载更早版本','Load older versions'));
+        if (start && !menu.hidden) versions.children[start]?.focus();
+      } catch (error) {
+        if (!panel.open) return;
+        status.innerHTML = '<p>'+t('版本列表暂时不可用。已保留当前选择，请稍后重试。','Versions are unavailable. Your selection is unchanged. Try again later.')+requestId(error)+'</p>';
+        moreButton(t('重新查询','Try again'));
+      } finally { busy = false; }
+    }
+    picker.onclick = () => {
+      expand(menu.hidden);
+      if (menu.hidden) return;
+      if (nextPage===1) loadVersions();
+      else versions.querySelector('[aria-pressed="true"]')?.scrollIntoView({block:'nearest'});
+    };
+    versions.onclick = event => {
+      const item = entries.get(event.target.closest('[data-version]')?.dataset.version);
+      if (!item) return;
+      showRelease(item);
+      renderVersions();
+      expand(false);
+      picker.focus();
+    };
+    panel.addEventListener('cancel',event=>{
+      if (!menu.hidden) {event.preventDefault(); expand(false); picker.focus();}
+    });
+
+    function showRelease(item) {
+      const {tag,packages,files:assets=[]} = item;
+      source.className = '';
+      $('.version-switch strong',panel).textContent = tag ? tag+' · '+versionLabel(item) : t('选择版本','Choose a version');
       if (tag) {
-        $('.release-from span',panel).textContent = ' · ' + tag;
         source.href = base + '/archive/refs/tags/' + encodeURIComponent(tag) + '.zip';
         $('.source-download p',panel).textContent = t(tag + ' 的源代码，需按项目说明运行。', `Source code for ${tag}. Follow the project instructions to run it.`, "sourceTag", tag);
       }
+      $('.release-assets',panel).innerHTML = (assets.length ? '<details'+(packages.length?'':' open')+'><summary>'+
+        t('全部发布文件','All release files')+' · '+fileCount(assets.length)+'</summary><ul>'+
+        assets.map(f=>'<li>'+fileLink(tag,f.name,f.name)+'<small>'+sizeText(f.size)+'</small></li>').join('')+'</ul></details>' : '') +
+        (item.incomplete ? '<p>'+t('部分附件未能核对，请查看作者发布记录。','Some files could not be verified. Check the author’s releases.')+'</p>' : '');
       if (!packages.length) {
-        const message = tag ? t('这个版本未找到适用的安装包。','No compatible packages found for this release. ') : t('暂未找到正式发布版。','No stable release found. ');
+        const message = tag ? t('这个版本未找到适用的安装包。','No compatible packages found for this release. ') : t('未找到正式版。可在「所有版本」查看是否有预发布版。','No stable release found. Check All versions for pre-releases. ');
         options.innerHTML = '<p role="status">' + message + t('请参考','See the ') + externalLink(p.readme || base,t('项目说明','project instructions')) + t('运行源码。',' to run the source code.') + '</p>';
         source.className = 'button button-primary';
+        selected = item;
         return;
       }
       const systems = [...new Set(packages.map(f=>f.system))].sort();
-      const matched = systems.includes(device.system);
+      const matched = systems.includes(platform);
       options.innerHTML = '<div class="release-systems" role="group" aria-label="' + t('选择系统','Choose a platform') + '">' +
         systems.map(os=>'<button type="button" aria-pressed="false" data-system="'+esc(os)+'">'+esc(os)+'</button>').join('') +
         '</div><div class="release-files" aria-live="polite"></div>';
       const files = $('.release-files',panel);
       function choose(os) {
+        platform = os;
         options.querySelectorAll('[data-system]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.system === os)));
         const arch = os === device.system ? device.arch : '';
         const list = catalog.packagesFor(packages,os,arch);
         const row = (f, primary) => {
-          const url = base + '/releases/download/' + encodeURIComponent(tag) + '/' + encodeURIComponent(f.name);
-          const size = f.size >= 1000000 ? (f.size/1000000).toFixed(1)+'\u00a0MB' : Math.ceil(f.size/1000)+'\u00a0KB';
+          const url = fileURL(tag,f.name);
+          const size = sizeText(f.size);
           const chip = f.arch === '通用' ? t(os === 'macOS' ? '通用版' : '通用','Universal') :
             os === 'macOS' ? ({ARM64:t('Apple 芯片','Apple silicon'), x64:'Intel'}[f.arch] || f.arch) : f.arch;
           const kind = f.format === 'APPIMAGE' ? 'AppImage' : f.format;
           const label = [os,chip,kind,size].filter(Boolean).join(' · ');
-          if (!primary) return '<li>'+externalLink(url,label)+'<small>'+esc(f.name)+'</small></li>';
+          if (!primary) return '<li>'+fileLink(tag,f.name,label)+'<small>'+esc(f.name)+'</small></li>';
           return '<p class="package-info">'+esc(label)+'</p><small>'+esc(f.name)+'</small>' +
-            '<a class="button button-primary package-link" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">' +
+            '<a class="button button-primary package-link" download href="'+esc(url)+'">' +
             icon('download') + esc(t(`下载 ${os} 版`, `Download for ${os}`, "os", os)) + '</a>';
         };
         const first = list[0];
@@ -252,8 +343,9 @@
         }
       }
       options.querySelectorAll('[data-system]').forEach(b=>b.onclick=()=>choose(b.dataset.system));
-      if (matched) choose(device.system);
-      else files.textContent = device.system ? t(`该版本未找到 ${device.system} 安装包。请选择要下载到的系统。`, `No ${device.system} package for this release. Choose another platform.`, "missingPackage", device.system) : t('请选择目标系统，查看对应文件。','Choose a platform to view available files.');
+      if (matched) choose(platform);
+      else files.textContent = platform ? t(`该版本未找到 ${platform} 安装包。请选择要下载到的系统。`, `No ${platform} package for this release. Choose another platform.`, "missingPackage", platform) : t('请选择目标系统，查看对应文件。','Choose a platform to view available files.');
+      selected = item;
     }
 
     async function load() {
@@ -261,14 +353,18 @@
       try {
         const result = await catalog.request('/api/catalog?downloads='+encodeURIComponent(p.id));
         if (!panel.open) return;
-        if (result.repo !== repo.toLowerCase() || !Array.isArray(result.packages) ||
-            (result.tag !== null && !/^[\w][\w.+-]{0,127}$/.test(result.tag)) ||
-            result.packages.some(f=>!result.tag || !/^[a-z0-9][a-z0-9._+-]*$/i.test(f.name))) throw new Error();
-        showRelease(result);
+        if (result.repo !== repo.toLowerCase() || result.prerelease ||
+            !(result.tag===null ? result.packages?.length===0 && !result.files : validRelease(result))) throw new Error();
+        latestTag = result.tag;
+        // A slow latest lookup must not replace a version the reader already chose.
+        if (selected?.tag) {
+          $('.version-switch strong',panel).textContent = selected.tag+' · '+versionLabel(selected);
+        } else showRelease(result);
+        if (entries.size) renderVersions();
       } catch (error) {
-        if (!panel.open) return;
+        if (!panel.open || selected?.tag) return;
         const reason = ['invalid_project','project_not_found'].includes(error.code) ? error.message :
-          t('暂时无法核对 GitHub 发布文件。可以稍后重试，或到「所有版本」查看。','Couldn’t check GitHub release files. Try again later or open All releases.');
+          t('暂时无法核对最新正式版。请稍后重试，或选择「所有版本」。','Couldn’t check the latest stable release. Try again later or choose All versions.');
         options.innerHTML = '<p role="alert">' + esc(reason) + requestId(error) +
           '</p><button class="button" type="button">' + t('重新查询','Try again') + '</button>';
         $('button',options).onclick = load;

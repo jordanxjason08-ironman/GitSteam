@@ -5,6 +5,96 @@
 })(typeof window !== 'undefined' ? window : null, function () {
   'use strict';
 
+  // Each route pairs a way of using the project with its verified platforms.
+  // A web demo does not imply a native build, and a screenshot is not a demo.
+  const online = ['online','web'], desktop = ['install','windows','mac','linux'];
+  const setup = ['setup'], code = ['code'], hardware = ['hardware'], reading = ['reading','web'];
+  const profiles = {
+    kurocat: [['companion'],online,[...desktop,'android']],
+    'g1-racer': [['robotics','games'],online],
+    'aora-bot': [['companion','agents'],online],
+    clawra: [['companion','images'],setup],
+    stackchan: [['robotics','companion'],hardware],
+    mirofish: [['agents','learning'],setup],
+    anatomy: [['learning','animation'],online],
+    aetherviz: [['learning','modeling'],setup],
+    openmaic: [['learning','agents'],online,setup],
+    cowart: [['images','productivity'],online],
+    'image-blaster': [['images','modeling'],setup],
+    'camera-to-blender': [['modeling'],setup],
+    earshot: [['music'],online,code],
+    'geo-sleuth': [['agents','learning'],setup],
+    'joyai-echo': [['animation','music'],setup],
+    ruview: [['robotics'],hardware,setup],
+    'gh-repo-1491146784': [['animation','companion'],setup],
+    'gh-repo-1163370881': [['images','animation'],online,code],
+    'gh-repo-258967860': [['images'],online],
+    'gh-repo-763195774': [['games','coding'],online,code],
+    'gh-repo-1116340113': [['coding','animation'],['code','mac','ios','windows','linux','android','web']],
+    'gh-repo-1325479147': [['music','animation','modeling'],desktop],
+    'gh-repo-86194218': [['images','animation','coding'],online,code],
+    'gh-repo-451809672': [['images','coding','animation'],code],
+    'gh-repo-1188214809': [['music','coding'],online,code],
+    'gh-repo-1226875602': [['agents','productivity'],setup],
+    'gh-repo-887923487': [['coding','productivity'],online,code],
+    'gh-repo-122222767': [['coding','images','animation'],code],
+    'gh-repo-361553015': [['games','modeling'],['code','web']],
+    'gh-repo-1122612880': [['games','coding'],code],
+    'gh-repo-510787453': [['coding','learning'],online,code],
+    'gh-repo-1477426819': [['modeling','animation','agents'],code],
+    'gh-repo-1422602820': [['music','coding'],online,['install','windows','mac']],
+    'gh-repo-1443860362': [['resources','learning'],reading],
+    'gh-repo-13586541': [['music','animation'],desktop],
+    'gh-repo-723118257': [['images','animation'],online],
+    'gh-repo-1382388131': [['games','learning']],
+    'gh-repo-1276131924': [['images','animation','productivity'],online,['install','mac','ios']],
+    'gh-repo-8424040': [['coding','learning','images'],online,['code','web']],
+    'gh-repo-1497050842': [['agents','productivity'],desktop],
+    'gh-repo-868544226': [['music','animation'],online],
+    'gh-repo-1099326996': [['images','coding'],code],
+    'gh-repo-1249530755': [['agents','animation'],setup],
+    'gh-repo-81895167': [['images','coding'],online,['code','web']],
+    'gh-repo-1497162284': [['images','modeling'],online],
+    'gh-repo-1245060445': [['animation','coding','music'],['code','mac','ios']],
+    'gh-repo-1498647252': [['resources','productivity'],online,setup],
+    'gh-repo-1444262544': [['resources','animation','coding'],reading],
+    'gh-repo-16519400': [['music','coding'],code],
+    'gh-repo-1497566839': [['agents','productivity'],setup],
+    'gh-repo-1453991718': [['coding','animation'],online,code],
+    'gh-repo-1415614792': [['animation','music'],desktop],
+    'gh-repo-1502028518': [['modeling','games'],online],
+    'gh-repo-1391835152': [['resources','animation','agents'],reading]
+  };
+  const topics = {
+    companion: ['desktop-pet','virtual-pet','ai-companion'],
+    images: ['2d-graphics','graphic-design','image-generation','image-editing','generative-art'],
+    animation: ['animation','motion-graphics','video-editing','video-generation','visual-effects'],
+    music: ['audio','music','audio-visual','audio-reactive','algorave','sound-design'],
+    modeling: ['3d','3d-modeling','threejs','blender'],
+    games: ['game-engine','game-development','gamedev','2d-game','game'],
+    productivity: ['productivity','automation'], agents: ['ai-agent','ai-agents','agentic-ai','agent-skills','mcp'],
+    learning: ['education','learning','tutorial'], robotics: ['robotics','hardware','robot'],
+    coding: ['creative-coding','live-coding','developer-tools'], resources: ['awesome','awesome-list']
+  };
+  function classify(project) {
+    if (Object.hasOwn(profiles,project.id)) {
+      const [uses,...routes] = profiles[project.id];
+      return {uses, routes};
+    }
+    // New additions use explicit topics until reviewed. Do not infer installability from links.
+    const tags = new Set((project.tags || []).map(tag=>String(tag).toLowerCase()));
+    const uses = Object.keys(topics).filter(key=>topics[key].some(tag=>tags.has(tag)));
+    const fallback = {companions:'companion',learning:'learning',agents:'agents'};
+    if (!uses.length) uses.push(Object.hasOwn(fallback,project.category)?fallback[project.category]:'other');
+    return {uses,routes:[]};
+  }
+  function matchesFilters({uses,routes}, {purpose,method,platform}) {
+    if (purpose.size && !uses.some(key=>purpose.has(key))) return false;
+    if (!method.size && !platform.size) return true;
+    return routes.some(([how,...devices])=>
+      (!method.size || method.has(how)) && (!platform.size || devices.some(device=>platform.has(device))));
+  }
+
   const groups = [
     ['桌宠', 'mascota de escritorio', 'mascota virtual', 'gato de escritorio', 'gatito', 'デスクトップマスコット', 'デスクトップペット', '猫', '데스크톱펫', '데스크탑펫', '고양이', '桌面宠物', '电子宠物', '桌面小猫', 'desktop pet', 'virtual pet', 'kurocat'],
     ['ai陪伴', 'compañero de IA', 'compañera virtual', 'AIパートナー', 'AIキャラクター', 'AI친구', 'AI동반자', 'ai伴侣', '虚拟伴侣', 'ai恋人', 'ai女友', '聊天伴侣', 'girlfriend', 'clawra', 'aora bot'],
@@ -107,5 +197,5 @@
     }).filter(Boolean).sort((a, b) => b.score - a.score || a.index - b.index);
   }
 
-  return {normalize, rank, search: (projects, input) => rank(projects, input).map(hit => hit.project)};
+  return {normalize, classify, matchesFilters, rank, search: (projects, input) => rank(projects, input).map(hit => hit.project)};
 });

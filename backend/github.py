@@ -29,7 +29,7 @@ class GitHubClient:
     def begin_batch(self):
         self.requests = 0
 
-    def _api(self, path, raw=False):
+    def _api(self, path, raw=False, *, paginated=False):
         resource = "search" if path.startswith("/search/") else "core"
         quota = self.rate_limits.get(resource)
         if quota and quota["remaining"] <= (1 if resource == "search" else 6) and quota["reset"] > utcnow().timestamp():
@@ -71,9 +71,16 @@ class GitHubClient:
             result = json.loads(response.body)
         except (ValueError, UnicodeDecodeError):
             raise DiscoveryError("github_invalid_json", "GitHub 返回的资料格式不完整。", "请稍后重新采集；已有结果已保留。", status=502) from None
-        if not isinstance(result, dict):
+        if not isinstance(result, list if paginated else dict):
             raise DiscoveryError("github_invalid_json", "GitHub 返回的资料格式不正确。", "请稍后重新采集。", status=502)
+        if paginated:
+            # Only take the pagination signal. Never follow a URL from Link.
+            return result, 'rel="next"' in response.headers.get("link", "")
         return result
+
+    def release_page(self, full_name, page):
+        return self._api("/repos/%s/releases?per_page=25&page=%d" %
+                         (parse_repository(full_name), page), paginated=True)
 
     def latest_release(self, full_name):
         try:

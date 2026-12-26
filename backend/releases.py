@@ -3,7 +3,7 @@ import re
 import threading
 import time
 from collections import deque
-from urllib.parse import quote
+from urllib.parse import unquote, urlsplit
 
 from .content import parse_repository
 from .errors import DiscoveryError
@@ -12,21 +12,13 @@ from .net import SafeHttpClient
 
 
 def unavailable():
-    return DiscoveryError("release_unavailable", "暂时无法从 GitHub 核对正式版文件。",
+    return DiscoveryError("release_unavailable", "暂时无法从 GitHub 核对版本和文件。",
                           "请稍后重试，或打开作者的发布页查看。", status=503)
 
 
-def package(asset, prefix):
-    """Be conservative about downloads. Ambiguous files stay on the author's release page."""
-    if not isinstance(asset, dict) or asset.get("state") != "uploaded":
-        return None
-    name, size = asset.get("name"), asset.get("size")
+def package(name, size):
+    """Only recommend recognized packages. Other files stay in the full list."""
     if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,199}", name):
-        return None
-    if type(size) is not int or size < 1:
-        return None
-    # Return file names, not upstream-provided arbitrary links.
-    if asset.get("browser_download_url") != prefix + quote(name, safe=""):
         return None
     parts = set(re.split(r"[._+-]", re.sub(r"x86[_-]64", "x64", name.lower())))
     if parts & {"source", "src", "symbols", "debug", "pdb", "test", "tests", "checksums",
@@ -67,22 +59,67 @@ def package(asset, prefix):
     return {"name": name, "size": size, "system": system, "arch": arch, "format": ext.upper()}
 
 
-def release_info(repo, data):
+def _official(url, repo, suffix):
+    # GitHub encodes slashes in some tags. Compare components after one decode
+    # and only pass checked names (never links) to the browser.
+    if not isinstance(url, str) or not url.startswith("https://github.com/"):
+        return False
+    parts = urlsplit(url)
+    prefix = "/%s/releases/" % repo
+    return (not parts.query and not parts.fragment and
+            parts.path[:len(prefix)].lower() == prefix.lower() and
+            unquote(parts.path[len(prefix):]) == suffix)
+
+
+def _safe_name(name):
+    return (isinstance(name, str) and 0 < len(name) <= 255 and name not in (".", "..")
+            and re.fullmatch(r"[\w. @()+,=~-]+", name) is not None)
+
+
+def release_info(repo, data, *, history=False):
     result = {"repo": repo, "tag": None, "packages": []}
     if data is None:
         return result
+    if not isinstance(data, dict) or data.get("draft") or (data.get("prerelease") and not history):
+        raise unavailable()
     tag, assets = data.get("tag_name"), data.get("assets")
-    if (data.get("draft") or data.get("prerelease") or not isinstance(assets, list)
-            or not isinstance(tag, str) or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9._+-]{0,127}", tag)):
+    if (not isinstance(tag, str) or len(tag) > 255 or ".." in tag or " " in tag
+            or not all(_safe_name(part) for part in tag.split("/"))
+            or not isinstance(assets, list) or not _official(data.get("html_url"), repo, "tag/" + tag)):
         raise unavailable()
-    base = "https://github.com/%s/releases/" % repo
-    html = data.get("html_url", "")
-    if (not isinstance(html, str) or not html.lower().startswith(base.lower())
-            or html[len(base):] != "tag/" + quote(tag, safe="")):
-        raise unavailable()
-    prefix = html.rsplit("/tag/", 1)[0] + "/download/" + quote(tag, safe="") + "/"
-    result["tag"] = tag
-    result["packages"] = [entry for asset in assets[:100] if (entry := package(asset, prefix))]
+    published = data.get("published_at")
+    result.update(tag=tag, prerelease=bool(data.get("prerelease")), files=[],
+                  publishedAt=published if isinstance(published, str) else None)
+    for asset in assets:
+        if not isinstance(asset, dict) or asset.get("state") != "uploaded":
+            continue
+        name, size = asset.get("name"), asset.get("size")
+        if (not _safe_name(name) or type(size) is not int or size < 1 or
+                not _official(asset.get("browser_download_url"), repo, "download/" + tag + "/" + name)):
+            result["incomplete"] = True
+            continue
+        result["files"].append({"name": name, "size": size})
+        entry = package(name, size)
+        if entry:
+            result["packages"].append(entry)
+    return result
+
+
+def release_page(repo, rows, page, more):
+    result = {"repo": repo, "releases": [], "nextPage": page + 1 if more else None}
+    for row in rows:
+        if isinstance(row, dict) and row.get("draft"):
+            continue
+        try:
+            if not row:
+                raise unavailable()
+            item = release_info(repo, row, history=True)
+        except DiscoveryError:
+            # One unverifiable tag must not hide the other public versions.
+            result["incomplete"] = True
+            continue
+        del item["repo"]
+        result["releases"].append(item)
     return result
 
 
@@ -95,9 +132,13 @@ class ReleaseLookup:
         self.reads = deque()
         self.retry_after = 0
 
-    def _read(self, repo):
-        github = GitHubClient(SafeHttpClient(timeout=4, max_bytes=1024 * 1024, retries=0), max_requests=1)
+    def _read(self, repo, page=None):
+        http = SafeHttpClient(timeout=8 if page else 4, max_bytes=8 * 1024 * 1024, retries=0)
+        github = GitHubClient(http, max_requests=1)
         try:
+            if page is not None:
+                rows, more = github.release_page(repo, page)
+                return release_page(repo, rows, page, more)
             return release_info(repo, github.latest_release(repo))
         finally:
             limit = github.rate_limits.get("core")
@@ -105,36 +146,37 @@ class ReleaseLookup:
                 with self.lock:
                     self.retry_after = max(self.retry_after, limit["reset"])
 
-    def lookup(self, repo):
-        repo = parse_repository(repo)
+    def lookup(self, repo, page=None):
+        repo = parse_repository(repo).lower()
+        key = (repo, page)
         with self.lock:
             now = time.time()
-            until, cached = self.cache.get(repo, (0, None))
+            until, cached = self.cache.get(key, (0, None))
             if until > now:
                 if cached is None:
                     raise unavailable()
                 return cached
-            wait = self.pending.get(repo)
+            wait = self.pending.get(key)
             if not wait:
                 while self.reads and self.reads[0] <= now - 3600:
                     self.reads.popleft()
                 if now < self.retry_after or len(self.reads) >= 36 or len(self.pending) >= 4:
                     raise unavailable()
                 self.reads.append(now)
-                self.pending[repo] = threading.Event()
+                self.pending[key] = threading.Event()
         if wait:
-            if wait.wait(5):
-                return self.lookup(repo)
+            if wait.wait(9 if page else 5):
+                return self.lookup(repo, page)
             raise unavailable()
         result = None
         try:
-            result = self._read(repo)
+            result = self._read(repo) if page is None else self._read(repo, page)
             return result
         except DiscoveryError:
             raise unavailable() from None
         finally:
             with self.lock:
-                self.cache[repo] = (time.time() + (21600 if result else 60), result)
+                self.cache[key] = (time.time() + (21600 if result else 60), result)
                 if len(self.cache) > 512:
                     del self.cache[next(iter(self.cache))]
-                self.pending.pop(repo).set()
+                self.pending.pop(key).set()

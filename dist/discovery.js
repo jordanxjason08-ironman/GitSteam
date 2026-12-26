@@ -9,6 +9,7 @@
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const safe = value => { if(!value)return ''; try { const u = new URL(value); return ['http:','https:'].includes(u.protocol) ? u.href : ''; } catch { return ''; } };
   const paths = {
+    filters:'<path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/>',
     discover:'<circle cx="12" cy="12" r="9.5"/><path d="M16.4 7.6 13.6 13.6 7.6 16.4 10.4 10.4Z"/>',
     bolt:'<path d="m11 2-10 12h9l-1 8 13-14h-9l1-6Z"/>',
     layers:'<path d="m2.5 7 9.5-5 9.5 5-9.5 5zM2.5 12l9.5 5 9.5-5m-19 5 9.5 5 9.5-5"/>',
@@ -57,7 +58,7 @@
     } catch { return new Set(); }
   }
   let saved = readSaved();
-  let category = 'all', query = '', routeName = 'discover', target;
+  let query = '', routeName = 'discover', target;
   const stars = n => !Number.isFinite(n) ? tr('待更新',"Pending") : n >= 1000 ? (n/1000).toFixed(1).replace(/\.0$/,'')+'k' : String(n);
   const date = value => value && Number.isFinite(Date.parse(value)) ? new Intl.DateTimeFormat(tr('zh-CN','en-US'),{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(value)) : tr('待核对',"Pending");
   const shortDate = value => {
@@ -322,6 +323,9 @@
   const projectLink = id => esc(window.ATLAS_I18N?.projectLink?.(id) || '#' + encodeURIComponent(id));
   function card(p,eager=false) {
     const destination=projectLink(p.id);
+    const uses=window.ATLAS_SEARCH?.classify?.(p).uses || [];
+    const purpose=uses.find(key=>selection.purpose.has(key)) || (p.category && uses[0]);
+    const label=purpose && purpose!=='other' ? filterGroups.purpose[1][purpose] : p.tags[0];
     return `<article class="discovery-card">
       <div class="card-cover">
         <a class="cover-link" href="${destination}" aria-label="${tr(`查看 ${esc(p.name)} 的演示`,`Watch the ${esc(p.name)} demo`, "watchName", esc(p.name))}">${art(p,eager)}
@@ -331,7 +335,7 @@
       </div>
       <div class="card-meta"><a class="card-name" title="${esc(p.name)}" href="${destination}">${esc(p.name)}</a>${starCount(p)}</div>
       <p class="card-description" title="${esc(p.subtitle)}">${esc(p.subtitle)}</p>
-      <div class="card-foot"><span>${esc(p.tags[0])}</span>
+      <div class="card-foot"><span>${esc(label)}</span>
         <a href="${esc(safe(p.repo))}" target="_blank" rel="noopener noreferrer" aria-label="${tr(`在 GitHub 查看 ${esc(p.name)}`,`View ${esc(p.name)} on GitHub`, "repoName", esc(p.name))}">GitHub${icon('external')}</a>
       </div>${syncOption(p)}</article>`;
   }
@@ -353,9 +357,91 @@
   function topicCards() {
     return '<div class="topic-grid">'+topics.map(t=>'<a class="topic-tile topic-'+t.tone+'" href="'+sectionLink('topic/'+t.id)+'"><span class="topic-mosaic">'+topicProjects(t).slice(0,3).map(p=>art(p)).join('')+'</span><strong>'+t.name+'</strong><span class="topic-description">'+t.description+'</span><span class="topic-count">'+count(topicProjects(t).length)+icon('chevron')+'</span></a>').join('')+'</div>';
   }
-  const recommendations = () => category==='all'?curated():topicProjects(topics.find(t=>t.id===category));
-  function categoryButton(id,label) {
-    return '<button type="button" data-category="'+id+'" aria-pressed="'+(category===id)+'">'+label+'<span class="filter-line" aria-hidden="true"></span></button>';
+  const filterGroups = {
+    purpose:[tr('用途','Use case'),{
+      companion:tr('AI 陪伴','AI companions'), images:tr('图像设计','Graphic design'),
+      animation:tr('视频动画','Video & animation'), music:tr('音乐音频','Music & audio'),
+      modeling:tr('3D 创作','3D creation'), games:tr('游戏开发','Game development'),
+      productivity:tr('效率工具','Productivity'), agents:tr('智能体','AI agents'),
+      learning:tr('教育学习','Education'), robotics:tr('硬件机器人','Robotics & hardware'),
+      coding:tr('创意编程','Creative coding'), resources:tr('资源合集','Collections'), other:tr('其他用途','Other uses')
+    }],
+    method:[tr('使用方式','Access'),{
+      online:tr('在线体验','Try online'), install:tr('下载安装','Download & install'), setup:tr('部署配置','Setup required'),
+      code:tr('编程使用','Write code'), hardware:tr('需要硬件','Hardware required'), reading:tr('浏览资料','Browse resources')
+    }],
+    platform:[tr('平台','Platform'),{web:tr('网页','Web'),windows:'Windows',mac:'macOS',linux:'Linux',android:'Android',ios:'iOS'}]
+  };
+  const selection = {purpose:new Set(),method:new Set(),platform:new Set()};
+  // Keep only option IDs on this history entry, so a return from a project or
+  // a language switch restores filters without sending a search term to the server.
+  function rememberFilters() {
+    const choices = Object.fromEntries(Object.entries(selection).map(([key,set])=>[key,[...set]]));
+    try {
+      window.history?.replaceState({...window.history.state,gitsteamFilters:{route:routeName,choices}},'');
+    } catch { /* A disabled history API must not prevent filtering. */ }
+  }
+  function restoreFilters(route) {
+    const previous = window.history?.state?.gitsteamFilters;
+    const retain = route==='search' || (route==='all' && routeName==='search');
+    if (previous?.route!==route && retain) return;
+    for (const [key,set] of Object.entries(selection)) {
+      set.clear();
+      const values = previous?.route===route && previous.choices?.[key];
+      if (Array.isArray(values)) for (const id of values) if (Object.hasOwn(filterGroups[key][1],id)) set.add(id);
+    }
+  }
+  const hasFilters = () => Object.values(selection).some(set=>set.size);
+  const matches = p => !hasFilters() || window.ATLAS_SEARCH.matchesFilters(window.ATLAS_SEARCH.classify(p),selection);
+  let sourceList = [];
+  const clearLabel = tr('清空筛选','Clear filters');
+  function filteredGrid(list) {
+    if (!list.length && hasFilters()) return '<div class="no-filter-match"><strong>'+
+      tr('没有符合这些条件的项目','No projects match these filters')+'</strong><p>'+
+      tr('取消一项限制，或清空筛选查看原列表。','Remove a condition or clear the filters to see the original list.')+
+      '</p><button type="button" class="button" data-clear-filters>'+clearLabel+'</button></div>';
+    return grid(list,true);
+  }
+  function filterSection(list, expanded=false) {
+    sourceList = list;
+    if (hasFilters() && window.history?.state?.gitsteamFilters?.route!==routeName) rememberFilters();
+    const result = list.filter(matches);
+    const rows = Object.entries(filterGroups).map(([group,[label,options]])=>{
+      const buttons = Object.entries({'':tr('不限','Any'),...options}).map(([key,name])=>{
+        if (key==='other' && !selection.purpose.has(key) && !list.some(p=>window.ATLAS_SEARCH?.classify?.(p).uses.includes(key))) return '';
+        const pressed = key ? selection[group].has(key) : !selection[group].size;
+        return '<button type="button" data-facet="'+group+'" data-choice="'+key+'" aria-pressed="'+pressed+'">'+esc(name)+'</button>';
+      }).join('');
+      return '<div class="facet-row" role="group" aria-label="'+esc(label)+'"><strong>'+esc(label)+'</strong><div>'+buttons+'</div></div>';
+    }).join('');
+    return '<section class="filter-library"><details class="project-filters"'+(expanded||hasFilters()?' open':'')+'>'+
+      '<summary>'+icon('filters')+tr('筛选项目','Filter projects')+icon('chevron')+'</summary><div class="facet-options">'+rows+
+      '</div></details><div class="filter-summary"><span role="status">'+count(result.length)+'</span>'+
+      '<button data-clear-filters type="button"'+(hasFilters()?'':' hidden')+'>'+clearLabel+'</button></div>'+
+      '<div class="filter-results">'+filteredGrid(result)+'</div></section>';
+  }
+  function changeFilters(button) {
+    const group = button.dataset.facet, value = button.dataset.choice;
+    const root = button.closest('.filter-library');
+    if (!root) return;
+    if (group) {
+      const set = selection[group];
+      if (!value) set.clear();
+      else if (set.has(value)) set.delete(value);
+      else set.add(value);
+    } else Object.values(selection).forEach(set=>set.clear());
+    rememberFilters();
+    root.querySelectorAll('[data-facet]').forEach(el=>{
+      const set=selection[el.dataset.facet], key=el.dataset.choice;
+      el.setAttribute('aria-pressed',String(key?set.has(key):!set.size));
+    });
+    const result = sourceList.filter(matches);
+    $('.filter-summary span',root).textContent=count(result.length);
+    $('.filter-summary button',root).hidden=!hasFilters();
+    const region=$('.filter-results',root);
+    region.innerHTML=filteredGrid(result);
+    bindCovers(region);
+    if (!group) $('summary',root).focus();
   }
   // Move the indicator between its actual positions, including variable-width labels.
   function selectFilter(button) {
@@ -380,15 +466,6 @@
       {transform:`translateX(${offset}px) scaleX(${start.width/end.width})`},
       {transform:'none'}
     ], {duration:300,easing:'cubic-bezier(.2,.85,.2,1)'});
-  }
-  function changeCategory(button) {
-    if (button.dataset.category===category) return;
-    category=button.dataset.category;
-    selectFilter(button);
-    const list = $('.recommendation-section .recommend-grid');
-    list.innerHTML=cards(recommendations(),true);
-    bindCovers(list);
-    $('#announcer').textContent=button.textContent+tr('，共 ', ', ')+count(list.childElementCount);
   }
   const pad=n=>String(n).padStart(2,'0');
   function featureFor(p) {
@@ -481,7 +558,7 @@
     reelOrder=order;
     const selected=reels.find(f=>f.id===chosenFeature)||reels[0];
     const feature=selected?`<section class="feature" aria-label="${tr('精选演示',"Featured demos")}" data-feature="${esc(selected.key)}">${featureView(reels,selected)}</section>`:pageTitle(tr('发现灵感',"Discover"),tr('看看这些项目能做什么。',"See what these projects can do."));
-    const link=`<a class="section-link" href="#all">${tr('全部项目',"All projects")}${icon('chevron')}</a>`;
+    const link=`<a class="section-link" href="#all">${icon('filters')}${tr('筛选全部项目','Filter all projects')}${icon('chevron')}</a>`;
     const locale = window.ATLAS_I18N?.locale;
     const shortcuts = locale?.messages ? '<nav class="home-topics" aria-label="'+tr('专题','topicsNav')+'">'+
       topics.map(t=>'<a href="'+sectionLink('topic/'+t.id)+'">'+esc(t.name)+'</a>').join('')+
@@ -489,9 +566,8 @@
     return feature+shortcuts+`<section class="more-demos">${heading(tr('更多演示',"More demos"),'',link)}${grid(moreDemos(reels,selected),true)}</section>`;
   }
   function library() {
-    const filters=categoryButton('all',tr('全部推荐',"All"))+topics.map(t=>categoryButton(t.id,t.name)).join('');
-    return pageTitle(tr('全部项目',"All projects"),tr(projects.length+' 个创意项目，持续收录新的演示与玩法。',count(projects.length)+' with demos and tips. More added regularly.', "libraryCount", projects.length))+
-      `<section class="recommendation-section"><div class="category-tabs" role="toolbar" aria-label="${tr('按创意方向筛选','Filter by topic')}">${filters}</div>${grid(recommendations(),true)}</section>`;
+    return pageTitle(tr('全部项目',"All projects"),tr('同一行可多选，不同行的条件同时生效。','Select several options per row. Results must match each selected row.'))+
+      filterSection(curated(),true);
   }
   function ranking(mode) {
     const isNew=mode==='new', list=isNew?latest():hot();
@@ -510,6 +586,7 @@
       $('#global-search').value='';
       $('#global-search-clear').hidden=true;
     }
+    if (route!==routeName) restoreFilters(route);
     target=node;routeName=route;activateNav(route);document.body.classList.remove('is-project');
     if(route==='updates')window.ATLAS_UPDATES.render(node);
     else if(route==='feedback')window.ATLAS_FEEDBACK.render(node);
@@ -517,8 +594,8 @@
     else if(route==='charts')node.innerHTML=pageTitle(tr('灵感排行榜',"Charts"),tr('看热门、新项目和有具体演示的创意。',"Explore popular projects, new releases and selected demos."))+charts()+'<p class="snapshot-note">'+tr('榜单只比较已收录项目。灵感推荐包含原有精选与自动评分通过的项目；各项目详情可查看收录理由。',"Charts cover this collection only. Top picks include curated projects and projects selected by score. Open a project to see why it was included.")+'</p>';
     else if(route.startsWith('charts/'))node.innerHTML=ranking(route.split('/')[1]);
     else if(route==='latest')node.innerHTML=pageTitle(tr('最新项目',"Latest projects"),tr('按 GitHub 仓库创建时间排列，发现这批项目中的新面孔。',"Browse the newest GitHub repositories in this collection."))+grid(latest(),true);
-    else if(route==='topics')node.innerHTML=pageTitle(tr('灵感专题',"Topics"),tr('从一个方向，找到一组可以一起思考的创意。',"Find related projects and explore different takes on the same idea."))+topicCards();
-    else if(route.startsWith('topic/')){const t=topics.find(t=>t.id===route.split('/')[1]);node.innerHTML=t?pageTitle(t.name,t.description+' · '+count(topicProjects(t).length))+grid(topicProjects(t),true):empty(tr('这个专题尚未收录',"Topic unavailable"),tr('可以先从发现页选择其他专题。',"Go to Discover to explore other topics."));}
+    else if(route==='topics')node.innerHTML=pageTitle(tr('灵感专题',"Topics"),tr('从一个方向，找到一组可以一起思考的创意。',"Find related projects and explore different takes on the same idea."),'<a class="section-link" href="#all">'+icon('filters')+tr('筛选全部项目','Filter all projects')+'</a>')+topicCards();
+    else if(route.startsWith('topic/')){const t=topics.find(t=>t.id===route.split('/')[1]);node.innerHTML=t?pageTitle(t.name,t.description)+filterSection(topicProjects(t)):empty(tr('这个专题尚未收录',"Topic unavailable"),tr('可以先从发现页选择其他专题。',"Go to Discover to explore other topics."));}
     else if(route==='saved'){
       const list=curated().filter(p=>saved.has(p.id));
       const gh=account?.github;
@@ -540,7 +617,7 @@
       const copy=account?.user?tr('仅保留在当前标签页，退出登录后清除。',"Kept in this tab until you sign out."):tr('浏览记录只保存在当前浏览器。',"Your history stays in this browser.");
       node.innerHTML=pageTitle(tr('最近浏览',"Recently viewed"),copy)+(list.length?grid(list,true):empty(tr('还没有浏览记录',"No recent projects"),tr('先打开一个项目，之后可以从这里接着看。',"Open a project and you’ll find it here next time.")));
     }
-    else if(route==='search'){const term=query.trim(),list=window.ATLAS_SEARCH.search(curated(),term);node.innerHTML=pageTitle(tr('搜索项目',"Search projects"),term?'“'+term+'”'+tr(' · 找到 ',' · ')+count(list.length):tr('输入项目名、用途或想探索的玩法。',"Enter a project name or an idea you want to try."))+'<p class="snapshot-note">'+tr('支持用途、同义词和相近名称。例如：桌宠、生成声音、kurcat。',"Try a use, synonym or similar name, like desktop pet, sound effects or kurcat.")+'</p>'+(list.length?grid(list,true):empty(tr('没有找到“','No results for “')+term+'”',tr('试试更短的项目名，或桌宠、音效、画布等用途关键词。原有项目仍可从发现页浏览。',"Try a shorter name or a keyword like desktop pet, sound effects or canvas. You can also browse Discover.")));}
+    else if(route==='search'){const term=query.trim(),list=window.ATLAS_SEARCH.search(curated(),term);node.innerHTML=pageTitle(tr('搜索项目',"Search projects"),term?'“'+term+'”':tr('输入项目名、用途或想探索的玩法。',"Enter a project name or an idea you want to try."))+'<p class="snapshot-note">'+tr('支持用途、同义词和相近名称。例如：桌宠、生成声音、kurcat。',"Try a use, synonym or similar name, like desktop pet, sound effects or kurcat.")+'</p>'+(list.length?filterSection(list):empty(tr('没有找到“','No results for “')+term+'”',tr('试试更短的项目名，或桌宠、音效、画布等用途关键词。原有项目仍可从发现页浏览。',"Try a shorter name or a keyword like desktop pet, sound effects or canvas. You can also browse Discover.")));}
     else node.innerHTML=library();
     const title=node.querySelector('h1')?.textContent || (route==='updates'?tr('内容更新',"Catalog updates"):tr('发现灵感',"Discover"));
     document.title=route==='discover'
@@ -663,8 +740,8 @@
       if(event.target.closest('[data-star-account]')){$('#account-entry').click();return;}
       const save=event.target.closest('[data-save],[data-sync]');
       if(save){toggleSaved(save);return;}
-      const filter=event.target.closest('[data-category]');
-      if(filter){changeCategory(filter);return;}
+      const filter=event.target.closest('[data-facet],[data-clear-filters]');
+      if(filter){changeFilters(filter);return;}
       if(event.target.closest('[data-random]')&&projects.length)location.hash=projects[Math.floor(Math.random()*projects.length)].id;
       if(event.target.closest('#global-search-clear'))clearSearch();
     });
@@ -672,14 +749,14 @@
     function clearSearch(){
       field.value=query='';
       clear.hidden=true;
-      if(location.hash==='#search')location.hash='discover';
+      if(location.hash==='#search')location.hash=hasFilters()?'all':'discover';
       field.blur();
     }
     function search(event) {
       if(event.isComposing || query===field.value)return;
       query=field.value.slice(0,160);
       clear.hidden=!query;
-      if(!query.trim()){if(location.hash==='#search')location.hash='discover';return;}
+      if(!query.trim()){if(location.hash==='#search')location.hash=hasFilters()?'all':'discover';return;}
       if(location.hash==='#search')render(target||$('#project-content'),'search');
       else location.hash='search';
     }

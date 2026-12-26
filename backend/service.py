@@ -121,11 +121,11 @@ class DiscoveryService:
         self.previews.decorate(result)
         return result
 
-    def downloads(self, project_id):
+    def downloads(self, project_id, page=None):
         repo = self.store.published_repository(project_id)
         if not repo:
             raise DiscoveryError("project_not_found", "没有找到这个已收录项目。", "请返回项目列表重新选择。", status=404)
-        return self.releases.lookup(repo)
+        return self.releases.lookup(repo) if page is None else self.releases.lookup(repo, page)
 
     def candidates(self):
         result = self.store.candidates()

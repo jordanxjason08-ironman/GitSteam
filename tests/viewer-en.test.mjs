@@ -26,6 +26,7 @@ function viewer(english = true,{hash='#new',mobile=true,connection={},account,se
     remove() { this.isConnected=false; }
     replaceChildren(...children) { this.children=children; }
     showModal() { this.open = true; }
+    focus() {}
     querySelectorAll() { return []; }
     querySelector(selector) { return selector.startsWith('#download-dialog') ? null : get(selector); }
   }
@@ -123,6 +124,47 @@ test('a late catalog localizes a deep link, preserves Chinese media search and k
   assert.match(get('download-dialog').innerHTML,/No sign-in required/);
   assert.match(get('.release-files').innerHTML,/Universal.*studio\/new\/releases\/download\/v1\/Example.dmg.*Download for macOS/);
   assert.equal(window.payload.packages[0].arch,'通用');
+});
+
+test('version selection updates the package, full assets and source together, preserving choices after a failed page', async()=>{
+  const {window,get,main,requests}=viewer(true,{hash:'#seed'});
+  const repo='studio/seed';
+  const release=tag=>({tag,packages:[{name:tag+'.dmg',system:'macOS',arch:'通用',format:'DMG',size:5000}],
+    files:[{name:tag+'.dmg',size:5000},{name:'checksums.txt',size:40}]});
+  const settle=()=>new Promise(resolve=>setImmediate(resolve));
+  get('#version-menu').hidden=true;
+  window.payload={repo,...release('v2')};
+  main.closest=selector=>selector==='[data-download]';
+  main.dispatchEvent(new Event('click'));
+  await settle();
+  assert.match(get('.release-files').innerHTML,/releases\/download\/v2\/v2.dmg/);
+  assert.equal(requests.length,1);
+  window.payload={repo,releases:[release('v2'),{...release('v1'),prerelease:true}],nextPage:2};
+  get('.version-switch').onclick();
+  await settle();
+  assert.equal(requests[1].path,'/api/catalog?downloads=seed&releasePage=1');
+  assert.match(get('.version-list').innerHTML,/Pre-release/);
+  const select=tag=>get('.version-list').onclick({target:{closest:()=>({dataset:{version:tag}})}});
+  select('v1');
+  assert.equal(get('#version-menu').hidden,true);
+  assert.match(get('.version-switch strong').textContent,/v1.*Pre-release/);
+  assert.match(get('.release-files').innerHTML,/releases\/download\/v1\/v1.dmg/);
+  assert.doesNotMatch(get('.release-assets').innerHTML,/v2|target="_blank"/);
+  assert.match(get('.release-assets').innerHTML,/releases\/download\/v1\/checksums.txt/);
+  assert.equal(get('.source-download a').href,'https://github.com/studio/seed/archive/refs/tags/v1.zip');
+  window.payload={error:{code:'release_unavailable',requestId:'query-2'}};
+  await get('button').onclick();
+  assert.match(get('.version-status').innerHTML,/selection is unchanged.*query-2/);
+  assert.match(get('.version-list').innerHTML,/v1/);
+  assert.match(get('.release-files').innerHTML,/v1.dmg/);
+  assert.equal(requests[2].path,'/api/catalog?downloads=seed&releasePage=2');
+  window.payload={repo,releases:[{tag:'pkg/v0',files:[],packages:[]}],nextPage:null};
+  await get('button').onclick();
+  assert.equal(requests[3].path,requests[2].path);
+  select('pkg/v0');
+  assert.match(get('.release-options').innerHTML,/No compatible packages/);
+  assert.equal(get('.release-assets').innerHTML,'');
+  assert.equal(get('.source-download a').href,'https://github.com/studio/seed/archive/refs/tags/pkg%2Fv0.zip');
 });
 
 test('catalog failures keep the previous projects and render actionable errors in the selected language',async()=>{
@@ -276,5 +318,32 @@ test('a late cache entry replaces only a pending seed image with the exact same 
     await refresh();
     assert.equal(get('#stage-image').src,changed?original:cached.preview);
     assert.equal(get('#media-grid').innerHTML.includes(cached.thumbnail),!changed);
+  }
+});
+
+test('a late latest response cannot overwrite a historical selection or unsafe metadata create a download', async()=>{
+  const {window,get,main}=viewer(true,{hash:'#seed'});
+  const repo='studio/seed', item={tag:'v1',packages:[],files:[{name:'manual.txt',size:8}]};
+  let resolveLatest;
+  const latest=new Promise(resolve=>{resolveLatest=resolve;});
+  const history={repo,releases:[item],nextPage:2};
+  window.ATLAS_CATALOG.request=path=>path.includes('releasePage') ? history : latest;
+  get('#version-menu').hidden=true;
+  main.closest=selector=>selector==='[data-download]';
+  main.dispatchEvent(new Event('click'));
+  get('.version-switch').onclick();
+  await new Promise(resolve=>setImmediate(resolve));
+  get('.version-list').onclick({target:{closest:()=>({dataset:{version:'v1'}})}});
+  resolveLatest({...item,repo,tag:'v2'});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(get('.source-download a').href,'https://github.com/studio/seed/archive/refs/tags/v1.zip');
+  assert.match(get('.release-assets').innerHTML,/v1\/manual.txt/);
+  for (const changes of [{repo:'other/repo'},{releases:[{...item,tag:'../other'}]},
+    {releases:[{...item,files:[{name:'https://outside.invalid/file.zip',size:88}]}]}]) {
+    window.ATLAS_CATALOG.request=async()=>({...history,...changes});
+    await get('button').onclick();
+    assert.match(get('.version-status').innerHTML,/selection is unchanged/);
+    assert.doesNotMatch(get('.release-assets').innerHTML,/outside.invalid|other\/repo/);
+    assert.match(get('.version-switch strong').textContent,/v1/);
   }
 });

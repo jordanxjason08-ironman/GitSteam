@@ -89,6 +89,18 @@ class HttpTests(unittest.TestCase):
         code, body = self.request("GET", "/api/catalog?downloads=published")
         self.assertEqual((code, body["repo"]), (200, "owner/published"))
         self.assertEqual(calls, ["owner/published"])
+        self.service.releases.lookup = Mock(return_value={"releases": [], "nextPage": None})
+        for page in ("", "0", "01", "-1", "1&releasePage=2", "100000", "invalid"):
+            code, body = self.request("GET", "/api/catalog?downloads=published&releasePage="+page)
+            self.assertEqual((code, body["error"]["field"]), (400, "releasePage"))
+            self.assertIn("页码", body["error"]["message"])
+            self.assertIn("第一页", body["error"]["action"])
+        for project in ("candidate", "dismissed", "unknown"):
+            code, body = self.request("GET", "/api/catalog?downloads="+project+"&releasePage=1")
+            self.assertEqual((code, body["error"]["code"]), (404, "project_not_found"))
+        self.service.releases.lookup.assert_not_called()
+        self.assertEqual(self.request("GET", "/api/catalog?downloads=published&releasePage=2")[0], 200)
+        self.service.releases.lookup.assert_called_once_with("owner/published",2)
 
     def test_catalog_static_and_status_contracts(self):
         status, data = self.request("GET", "/api/catalog")

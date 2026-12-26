@@ -8,9 +8,9 @@
 
 ## Cómo usar el catálogo
 
-1. Pulsa ⌘K o Ctrl+K y busca por uso. Prueba «mascota de escritorio», «efectos de sonido» o «lienzo infinito». Puedes omitir las tildes.
+1. Pulsa ⌘K o Ctrl+K y busca por uso. Prueba «mascota de escritorio», «efectos de sonido» o «lienzo infinito». Puedes omitir las tildes. En [Todos los proyectos](https://gitsteam.51winwin.com/es/#all), combina filtros de uso, acceso y plataforma.
 2. Abre una ficha para ver las demos y los primeros pasos disponibles. Los videos, las imágenes y los archivos pertenecen a sus autores. Si el material no se puede reproducir aquí, sigue el enlace original.
-3. Pulsa **Descargar** para consultar las versiones oficiales en GitHub. No necesitas iniciar sesión. Comprueba la licencia y las instrucciones del repositorio antes de usar el código.
+3. Pulsa **Descargar** para ver la última versión estable. En **Todas las versiones** puedes elegir una versión anterior o preliminar, consultar los archivos y descargar el código fuente de esa versión. GitHub sirve los archivos directamente. No necesitas iniciar sesión.
 4. Guarda tus favoritos en **Mis estrellas**. Como visitante se guardan en este navegador. Con una cuenta de GitSteam puedes consultarlos en otros dispositivos.
 
 Las listas solo comparan proyectos del catálogo. El ranking usa el total de estrellas en GitHub y las novedades se ordenan por fecha de creación del repositorio.

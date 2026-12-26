@@ -333,11 +333,15 @@ class AtlasHandler(SimpleHTTPRequestHandler):
                 return self._account(path, head)
             if path == "/api/catalog":
                 query = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
-                if "downloads" in query:
-                    ids = query["downloads"]
+                if "downloads" in query or "releasePage" in query:
+                    ids = query.get("downloads", [])
                     if len(ids) != 1 or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", ids[0]):
                         raise DiscoveryError("invalid_project", "下载请求缺少有效的项目编号。", "请从项目详情重新打开下载窗口。", field="downloads")
-                    return self._json(200, self.service.downloads(ids[0]), head=head)
+                    pages = query.get("releasePage")
+                    if pages is not None and (len(pages) != 1 or not re.fullmatch(r"[1-9][0-9]{0,4}", pages[0])):
+                        raise DiscoveryError("invalid_release_page", "版本列表页码必须是 1 到 99999 的整数。",
+                                             "请重新打开「所有版本」，从第一页开始查看。", field="releasePage")
+                    return self._json(200, self.service.downloads(ids[0], int(pages[0]) if pages else None), head=head)
                 return self._json(200, self.service.catalog(), head=head)
             if path == "/api/discovery/status":
                 return self._json(200, {"catalogVersion": self.service.store.get_meta("catalogVersion", 1)}, head=head)

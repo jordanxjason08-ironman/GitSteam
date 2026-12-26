@@ -1,11 +1,11 @@
 import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from backend.errors import DiscoveryError
 from backend.github import GitHubClient
-from backend.releases import ReleaseLookup, release_info
+from backend.releases import ReleaseLookup, release_info, release_page
 
 
 BASE = "https://github.com/Author/Tool/releases/"
@@ -21,6 +21,55 @@ def release(*files, **overrides):
 
 
 class ReleaseTests(unittest.TestCase):
+    def test_history_keeps_other_files_and_prereleases_without_recommending_them_as_installers(self):
+        preview = release(asset("Tool-x64-setup.exe"), asset("checksums.txt"),
+                          asset("tool.update.zip"), asset("bad.exe", browser_download_url="https://elsewhere.test/"),
+                          asset("fake.dmg", state="new"), prerelease=True, published_at="2026-12-15T10:00:00Z")
+        rows = [release(draft=True), preview, release(html_url=BASE+"tag/v2"),
+                release(tag_name="v0", html_url=BASE+"tag/v0")]
+        page = release_page("author/tool", rows, 2, True)
+        self.assertEqual(page["nextPage"], 3)
+        self.assertTrue(page["incomplete"])
+        self.assertEqual([r["tag"] for r in page["releases"]], ["v1", "v0"])
+        item, source_only = page["releases"]
+        self.assertTrue(item["prerelease"])
+        self.assertTrue(item["incomplete"])
+        self.assertEqual(item["publishedAt"], preview["published_at"])
+        self.assertEqual([f["name"] for f in item["files"]], ["Tool-x64-setup.exe","checksums.txt","tool.update.zip"])
+        self.assertEqual([f["name"] for f in item["packages"]], ["Tool-x64-setup.exe"])
+        self.assertEqual(source_only["files"], [])
+        self.assertNotIn("https://", str(page))
+
+    def test_scoped_tags_are_verified_and_large_file_lists_are_not_truncated(self):
+        files = [asset(f"file-{i}.txt", browser_download_url=BASE+f"download/pkg%2Fv1%2B2/file-{i}.txt")
+                 for i in range(102)]
+        data = release(*files, tag_name="pkg/v1+2", html_url=BASE+"tag/pkg/v1%2B2")
+        self.assertEqual(len(release_info("author/tool",data)["files"]), 102)
+        for tag in ("pkg/../v1", "pkg//v1", ".", "pkg/%2f", "a?download", "a#b"):
+            with self.assertRaises(DiscoveryError):
+                release_info("author/tool", release(tag_name=tag, html_url=BASE+"tag/"+tag))
+
+    def test_pagination_rebuilds_the_github_path_and_pages_are_cached_independently(self):
+        http = Mock()
+        reply = http.request.return_value
+        reply.status, reply.body = 200, b"[]"
+        reply.headers = {"link":'<https://other.invalid/example>; rel="next"'}
+        client = GitHubClient(http)
+        self.assertEqual(client.release_page("owner/tool", 2), ([], True))
+        self.assertEqual(http.request.call_args[0][0], "https://api.github.com/repos/owner/tool/releases?per_page=25&page=2")
+        self.assertNotIn("Authorization", http.request.call_args[1]["headers"])
+        reply.body = b"{}"
+        with self.assertRaises(DiscoveryError):
+            client.release_page("owner/tool", 1)
+        lookup = ReleaseLookup()
+        with patch.object(GitHubClient, "release_page", side_effect=[([release()],True),([],False)]) as fetch:
+            for _ in range(2):
+                self.assertEqual(lookup.lookup("author/tool",1)["nextPage"],2)
+                self.assertIsNone(lookup.lookup("author/tool",2)["nextPage"])
+            self.assertEqual(fetch.call_count,2)
+        with patch.object(GitHubClient, "latest_release", return_value=None):
+            self.assertIsNone(lookup.lookup("author/tool")["tag"])
+
     def test_recognizes_platform_and_chip_but_not_ambiguous_archives(self):
         names = ["Cat-universal.dmg", "Cat-x64-setup.exe", "Cat-linux-x86_64.AppImage",
                  "Cat-win-ARM64.zip", "app-release.apk", "Tool-mac-arm64.zip", "site.zip",
