@@ -192,7 +192,8 @@
       dialog.close();
     }
     $('management-entry').hidden = !(value.user && value.showManagement === true);
-    const admin = !$('management-entry').hidden || window.location?.pathname === '/manage';
+    const admin = !$('management-entry').hidden || (window.location?.pathname === '/manage' &&
+      window.location?.protocol !== 'https:' && !value.githubEnabled);
     $('feedback-entry').hidden = !admin;
     $('feedback-rail').hidden = admin;
     if (previous && previous.accountKey !== value.accountKey) {

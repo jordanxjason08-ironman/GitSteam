@@ -166,6 +166,68 @@ class GitHubTests(unittest.TestCase):
         self.assertFalse(profile.kwargs["allow_redirects"])
         self.assertFalse(exchange.kwargs["allow_redirects"])
 
+    def test_manage_page_and_all_admin_routes_require_bound_live_owner_session(self):
+        self.a.owner_github_id = "456"
+        member, other = self.auth(uid=123, login="owner")
+        owner, token = self.auth(uid=456, login="different")
+        self.assertNotIn("showManagement", member)
+        self.assertTrue(owner["showManagement"])
+        key = secrets.token_hex(32)
+        server = make_server(self.catalog, port=0, owner_key=key.encode())
+        server.accounts = self.a
+        server.template = "<html>Owner dashboard</html>"
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        host = "127.0.0.1:%s" % server.server_port
+
+        def call(path, cookie="", method="GET", extra=None):
+            client = http.client.HTTPConnection(host, timeout=4)
+            headers = {"X-Atlas-Management-Session": key, "X-Forwarded-Proto":"https",
+                       "X-Atlas-Client":"web", "Origin":"http://" + host, "Content-Type":"application/json"}
+            if cookie:
+                headers["Cookie"] = "__Host-atlas=" + cookie
+            headers.update(extra or {})
+            try:
+                client.request(method, path, '{"threshold":81}' if method=="POST" else None, headers)
+                response = client.getresponse()
+                self.assertIsNone(response.getheader("WWW-Authenticate"))
+                self.assertEqual(response.getheader("Cache-Control"), "no-store")
+                return response.status, response.read()
+            finally:
+                client.close()
+
+        self.assertEqual(call("/manage", token), (200, server.template.encode()))
+        self.assertEqual(call("/manage", token, "HEAD"), (200, b""))
+        self.assertEqual(call("/api/discovery/management", token)[0], 200)
+        self.assertEqual(call("/api/discovery/reviews", token)[0], 200)
+        self.assertEqual(call("/api/discovery/status")[0], 200)
+        for invalid in ("", other, token+"; __Host-atlas="+token, secrets.token_urlsafe(32)):
+            for path in ("/manage", "/api/discovery/management", "/api/discovery/candidates", "/api/discovery/reviews",
+                         "/api/discovery/feedback", "/api/discovery/traffic", "/api/discovery/registrations"):
+                status, body = call(path, invalid)
+                self.assertEqual(status, 403)
+                self.assertNotIn(b"Owner dashboard", body)
+            for route in ("settings", "featured", "reviews", "run", "feedback/reply", "candidates/cat/publish"):
+                self.assertEqual(call("/api/discovery/"+route, invalid, "POST")[0], 403)
+        self.assertEqual(self.catalog.status()["settings"]["threshold"], 70)
+        self.assertEqual(call("/api/discovery/settings", token, "POST")[0], 200)
+        self.assertEqual(call("/manage", token, extra={"X-Atlas-Management-Session":""})[0], 403)
+        # A legacy proxy paired with the new server cannot authorize even the owner.
+        self.assertEqual(call("/manage", token, extra={"X-Atlas-Management-Session":"", "X-Atlas-Management":key})[0], 403)
+        self.assertEqual(call("/manage", token, extra={"X-Forwarded-Proto":"http"})[0], 403)
+        self.a.owner_github_id = ""
+        self.assertEqual(call("/manage", token)[0], 403)
+        self.a.owner_github_id = "456"
+        self.a.post("logout", {}, token, owner["context"], "local")
+        self.assertEqual(call("/manage", token)[0], 403)
+        self.assertEqual(call("/api/discovery/management", token)[0], 403)
+        _, new_token = self.auth(uid=456, login="renamed")
+        self.assertEqual(call("/manage", new_token)[0], 200)
+        self.now += 400 * DAY
+        self.assertEqual(call("/manage", new_token)[0], 403)
+        self.assertEqual(call("/api/discovery/settings", new_token, "POST")[0], 403)
+
     def test_management_hint_only_for_configured_numeric_identity(self):
         import os
         with patch.dict(os.environ, {"GITANIDEA_OWNER_GITHUB_ID": "456"}):

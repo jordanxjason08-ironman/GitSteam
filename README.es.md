@@ -1,6 +1,6 @@
 # GitSteam · Descubre proyectos de GitHub a través de sus demos
 
-[Explorar en español](https://gitsteam.51winwin.com/es/?utm_source=github) · [Novedades](https://gitsteam.51winwin.com/es/latest) · [Ranking](https://gitsteam.51winwin.com/es/charts) · [Temas](https://gitsteam.51winwin.com/es/topics) · [English](README.en.md) · [简体中文](README.md)
+[Explorar en español](https://gitsteam.51winwin.com/es/?utm_source=github) · [Novedades](https://gitsteam.51winwin.com/es/latest) · [Ranking](https://gitsteam.51winwin.com/es/charts) · [Temas](https://gitsteam.51winwin.com/es/topics) · [English](README.en.md) · [简体中文](README.md) · [Historial de cambios](CHANGELOG.md)
 
 ¿Buscas una idea para tu próximo proyecto? En GitSteam puedes empezar por el resultado. Mira cómo [KuroCat](https://gitsteam.51winwin.com/es/projects/kurocat) responde a cada tecla o escucha cómo [Toaster](https://gitsteam.51winwin.com/es/projects/gh-repo-1422602820) convierte una canción en código editable. Cada ficha enlaza al repositorio del autor.
 
@@ -10,14 +10,14 @@
 
 1. Pulsa ⌘K o Ctrl+K y busca por uso. Prueba «mascota de escritorio», «efectos de sonido» o «lienzo infinito». Puedes omitir las tildes. En [Todos los proyectos](https://gitsteam.51winwin.com/es/#all), combina filtros de uso, acceso y plataforma.
 2. Abre una ficha para ver las demos y los primeros pasos disponibles. Los videos, las imágenes y los archivos pertenecen a sus autores. Si el material no se puede reproducir aquí, sigue el enlace original.
-3. Pulsa **Descargar** para ver la última versión estable. En **Todas las versiones** puedes elegir una versión anterior o preliminar, consultar los archivos y descargar el código fuente de esa versión. GitHub sirve los archivos directamente. No necesitas iniciar sesión.
+3. Pulsa **Descargar** para ver la última versión estable. En **Todas las versiones** puedes elegir una versión anterior o preliminar, consultar los archivos y descargar el código fuente de esa versión. Los archivos se descargan desde GitHub y requieren acceso a su servicio de descargas. No necesitas iniciar sesión.
 4. Guarda tus favoritos en **Mis estrellas**. Como visitante se guardan en este navegador. Con una cuenta de GitSteam puedes consultarlos en otros dispositivos.
 
-Las listas solo comparan proyectos del catálogo. El ranking usa el total de estrellas en GitHub y las novedades se ordenan por fecha de creación del repositorio.
+Las listas solo comparan proyectos del catálogo. El ranking usa el total de estrellas en GitHub y las novedades se ordenan por fecha de creación del repositorio. Cada ficha indica cuándo se verificó el número de estrellas. Si GitHub no responde, se conserva la última cifra confirmada.
 
 ## Idioma y cuenta
 
-España y América Latina comparten [una edición en español](https://gitsteam.51winwin.com/es/). La [portada](https://gitsteam.51winwin.com/) tiene en cuenta tu elección, la región estimada por la IP y el idioma del navegador. Puedes cambiar de idioma en la cabecera o al iniciar sesión. Si una guía ha cambiado desde su traducción, verás el texto disponible en inglés o un enlace a la fuente. La administración está en chino e inglés.
+España y América Latina comparten [una edición en español](https://gitsteam.51winwin.com/es/). La [portada](https://gitsteam.51winwin.com/) tiene en cuenta tu elección, la región estimada por la IP y el idioma del navegador. Puedes cambiar de idioma en la cabecera o al iniciar sesión. Si una guía ha cambiado desde su traducción, verás el texto disponible en inglés o un enlace a la fuente. La administración está en chino e inglés. Solo la cuenta vinculada al identificador numérico de GitHub del propietario puede acceder al panel con su sesión habitual.
 
 Al registrarte se guardan una vez la IP y el país y la ciudad estimados. En cuentas anteriores sin esos datos se usa el primer inicio de sesión posterior. La ubicación es aproximada.
 

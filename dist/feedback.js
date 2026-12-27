@@ -30,7 +30,8 @@
       box.append(node('p',t('正在确认账号…','Checking account…')));
       return;
     }
-    if (account.offline || (admin && account.user && !account.showManagement)) {
+    if (account.offline || (admin && (location.protocol === 'https:' || account.githubEnabled) &&
+        (!account.user || !account.showManagement))) {
       box.append(node('p',account.offline ? t('请检查网络，刷新后再试。','Check your connection and reload.') :
         t('当前账号没有访问权限','Admin access required')));
       return;

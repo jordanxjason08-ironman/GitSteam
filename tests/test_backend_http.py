@@ -51,6 +51,13 @@ class HttpTests(unittest.TestCase):
             data = raw.decode()
         return response.status, data
 
+    def owner_headers(self):
+        # The owner-login integration suite exercises real session and binding checks.
+        token = secrets.token_urlsafe(32)
+        self.server.accounts.is_owner = lambda candidate: candidate == token
+        return {"X-Atlas-Management-Session": self.server.owner_key.decode(),
+                "X-Forwarded-Proto": "https", "Cookie": "__Host-atlas=" + token}
+
     def test_public_previews_only_serve_known_local_webp_pairs(self):
         cache = self.service.previews
         name = "a" * 64
@@ -114,7 +121,7 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(data, {"catalogVersion": self.service.status()["catalogVersion"]})
         status, data = self.request("GET", "/api/discovery/management")
         self.assertEqual(status, 200)
-        self.assertEqual(set(data), {"settings", "nextRunAt", "lastRunAt", "activeJob", "lastJob", "catalogVersion", "githubTokenConfigured", "modelConfigured", "scoringMode", "translations", "featured", "recentPublications"})
+        self.assertEqual(set(data), {"settings", "nextRunAt", "lastRunAt", "activeJob", "lastJob", "catalogVersion", "githubTokenConfigured", "modelConfigured", "scoringMode", "translations", "featured", "recentPublications", "reviewDue"})
         self.assertEqual(data["translations"], {"enabled": False})
         self.assertIsNone(data["lastJob"])
         self.assertGreaterEqual(data["catalogVersion"], 1)
@@ -123,7 +130,7 @@ class HttpTests(unittest.TestCase):
         write, read = "/api/account/feedback", "/api/discovery/feedback"
         headers = {"X-Atlas-Client": "web", "X-Forwarded-Proto": "https", "X-Real-IP": "192.0.2.8"}
         self.server.owner_key = secrets.token_hex(32).encode()
-        admin = {"X-Atlas-Management": self.server.owner_key.decode()}
+        admin = self.owner_headers()
         data = {"requestKey": secrets.token_hex(16), "message": "<b>Suggest</b>"}
         self.assertEqual(self.request("POST", write, data, dict(headers, Origin="https://other.invalid"))[0], 403)
         for text, reason, hint in [("   ", "不能为空", "写下建议"), ("a"*501, "超过了", "精简"),
@@ -169,7 +176,7 @@ class HttpTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "管理通道"):
             self.http.make_server(self.service, port=0, owner_key=b"")
         self.server.owner_key = secrets.token_hex(32).encode()
-        owner = {"X-Atlas-Management": self.server.owner_key.decode()}
+        owner = self.owner_headers()
         headers = {**owner, "X-Atlas-Client": "web"}
         self.assertEqual(self.request("GET", "/")[0], 404)
         for method, route in [("GET", "management"), ("GET", "jobs/sample"), ("GET", "candidates"),
@@ -192,7 +199,7 @@ class HttpTests(unittest.TestCase):
 
     def test_featured_pins_reject_nonpublic_ids_and_stale_edits(self):
         self.server.owner_key = secrets.token_hex(32).encode()
-        owner = {"X-Atlas-Management": self.server.owner_key.decode(), "X-Atlas-Client": "web"}
+        owner = {**self.owner_headers(), "X-Atlas-Client": "web"}
         path = "/api/discovery/featured"
         self.service.update_settings({"autoPublish": False})
         job, _ = self.service.submit({"repositories": ["studio/puppet"]})
@@ -230,7 +237,7 @@ class HttpTests(unittest.TestCase):
         from backend.github_account import GitHubAccess
 
         self.server.owner_key = secrets.token_hex(32).encode()
-        owner = {"X-Atlas-Management": self.server.owner_key.decode()}
+        owner = self.owner_headers()
         client = {"X-Atlas-Client": "web"}
         path = "/api/discovery/traffic"
         payload = dict(visitorId=secrets.token_hex(16), eventId=secrets.token_hex(16), kind="project", source="ai")
@@ -265,6 +272,7 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(summary["accounts"], {"members": 0, "stars": 0, "starredMembers": 0, "githubLinked": 0,
                                                "registrations": 0, "undated": 0})
         self.server.accounts = Accounts(self.service, github=GitHubAccess("example", secrets.token_hex(16), http=Mock()))
+        owner = self.owner_headers()
         private = {"username": "private_member", "contact": "private@example.org", "password": secrets.token_urlsafe(20)}
         _, cookie = self.server.accounts.post("register", private, "", "", "local")
         with self.server.accounts._db(write=True) as db:
@@ -347,7 +355,7 @@ class HttpTests(unittest.TestCase):
         lookup.assert_called_once_with(address)
         path = "/api/discovery/traffic"
         self.assertEqual(self.request("GET", path, headers=headers)[0], 403)
-        owner = {"X-Atlas-Management": self.server.owner_key.decode()}
+        owner = self.owner_headers()
         code, summary = self.request("GET", path, headers=owner)
         self.assertEqual(code, 200)
         self.assertEqual(summary["audience"], {
@@ -369,7 +377,7 @@ class HttpTests(unittest.TestCase):
             self.assertNotIn("X-Robots-Tag", self.last_response_headers)
             self.assertEqual(self.request("HEAD", path, headers=visitor), (200, ""))
         self.assertEqual(self.request("GET", "/en/projects/unknown")[0], 404)
-        self.assertEqual(self.request("GET", "/manage")[0], 404)
+        self.assertEqual(self.request("GET", "/manage")[0], 403)
         self.assertEqual(self.request("GET", "/api/discovery/traffic", headers=visitor)[0], 403)
         self.assertEqual(self.request("GET", "/api/account/session", headers=visitor)[0], 403)
 
@@ -385,9 +393,9 @@ class HttpTests(unittest.TestCase):
         status, data = self.request("POST", "/api/discovery/settings", {"maxRepos": 0})
         self.assertEqual(status, 400)
         self.assertEqual(data["error"]["field"], "maxRepos")
-        self.assertIn("1 至 12", data["error"]["message"])
-        self.assertIn("缩小批量", data["error"]["action"])
-        self.assertEqual(self.service.status()["settings"]["maxRepos"], 8)
+        self.assertIn("1 至 16", data["error"]["message"])
+        self.assertIn("原设置已保留", data["error"]["action"])
+        self.assertEqual(self.service.status()["settings"]["maxRepos"], 16)
         status, data = self.request("POST", "/api/discovery/run", {"repositories": ["https://github.com/o/r/tree/main"]})
         self.assertEqual(status, 400)
         self.assertEqual(data["error"]["field"], "repositories")

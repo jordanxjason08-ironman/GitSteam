@@ -33,6 +33,30 @@ function discovery(projects, en = false, env = {}) {
 
 const cached = (m,id) => ({...m,preview:'/previews/'+id.repeat(64)+'.webp',thumbnail:'/previews/'+id.repeat(64)+'-sm.webp'});
 
+test('a new Star count refreshes the open detail without replacing the player and changes the hot ranking', () => {
+  const handlers = {}, stats = {dataset:{project:cat.id}};
+  const repositories = {
+    [cat.id]:{stars:3,checkedAt:'2026-12-17T12:00:00Z'},
+    [puppet.id]:{stars:30,checkedAt:'2026-12-17T12:00:00Z'}
+  };
+  const {document,init,render} = discovery([cat,puppet],false,{
+    ATLAS_REPOSITORY_SNAPSHOT:{repositories},
+    addEventListener:(name,fn)=>{handlers[name]=fn;}
+  });
+  const controls = {'#search-key':{}, '#saved-count':{}, '#announcer':{},
+    '#global-search':{addEventListener(){}}, '.detail-stats[data-project]':stats};
+  document.querySelector = key=>controls[key]||null;
+  document.addEventListener = ()=>{};
+  init();
+  handlers['atlas:catalog-updated']();
+  assert.match(stats.innerHTML,/3 GitHub Star.*2026\/12\/17/);
+  assert.match(render('charts/hot'),/vibe-puppet.*KuroCat/s);
+  repositories[cat.id] = {...repositories[cat.id],stars:1092,starsCheckedAt:'2026-12-27T02:35:00Z'};
+  handlers['atlas:catalog-updated']();
+  assert.match(stats.innerHTML,/1,092 GitHub Star.*Star 核对 2026\/12\/27/);
+  assert.match(render('charts/hot'),/KuroCat.*vibe-puppet/s);
+});
+
 test('the first film uses the large local still on phones, cards use thumbnails, and original links stay intact', () => {
   const featured = {...puppet,media:puppet.media.map((m,i)=>cached(m,String(i)))};
   const next = {...motion,media:[motion.media[0],cached(motion.media[1],'a')]};
@@ -181,6 +205,24 @@ test('larger originals are scoped to verified sources and explicit author varian
   assert.equal(originals({url:image}).image,image.replace('_thumb',''));
   assert.equal(originals({url:image,fullUrl:'javascript:fake()'}).image,image.replace('_thumb',''));
   assert.equal(originals({url:'https://example.org/small.png',fullUrl:'https://example.org/large.png'}).image,'https://example.org/large.png');
+});
+
+test('default recommendations demote missing covers at 200, keep 201 and omit archived projects', () => {
+  const low = {...project('low','AtBoundary'), media:[]};
+  const high = {...project('high','AboveBoundary'), media:[]};
+  const poster = project('poster','WithPoster');
+  poster.media = [{id:'cover',kind:'video',url:'https://example.org/v.mp4',poster:'https://example.org/p.png'}];
+  const archived = {...cat,archived:true};
+  const repositories = {low:{stars:200},high:{stars:201},poster:{stars:7},kurocat:{stars:901}};
+  const {render,state} = discovery([low,high,poster,archived],false,{ATLAS_REPOSITORY_SNAPSHOT:{repositories}});
+  state.catalogVersion = 5;
+  state.featuredIds = [archived.id,poster.id];
+  assert.match(render(), /<h1>WithPoster.*AboveBoundary.*AtBoundary/s);
+  assert.doesNotMatch(render(), /KuroCat/);
+  assert.match(render('all'), /AboveBoundary.*WithPoster.*AtBoundary.*KuroCat/s);
+  assert.match(render('charts/hot'), /KuroCat.*AboveBoundary.*AtBoundary.*WithPoster/s);
+  repositories.low.stars = 202;
+  assert.match(render('all'), /AtBoundary.*AboveBoundary/s);
 });
 
 test('first visit waits for the live order without flashing the previous first film', () => {

@@ -1,6 +1,5 @@
 """Check the deployed boundary; credentials stay in a local 0600 config file."""
 import argparse
-import base64
 import json
 import re
 import time
@@ -33,18 +32,23 @@ def main():
     if args.credentials_file and (args.credentials_file.stat().st_mode & 0o077):
         raise ValueError("Owner credential file needs private permissions (0600)")
     credentials = json.loads(args.credentials_file.read_text()) if args.credentials_file else None
-    if credentials:
+    if args.credentials_file:
+        if not isinstance(credentials, dict) or not isinstance(credentials.get("url"), str):
+            parser.error("The private file must specify the owner's HTTPS origin in url.")
         owner = urlsplit(credentials["url"])
         if (base.scheme, base.hostname, base.port) != (owner.scheme, owner.hostname, owner.port):
             parser.error("Credentials belong to another origin. Check --url and --credentials-file.")
+
+        if (not isinstance(credentials.get("session"), str)
+                or not re.fullmatch(r"[A-Za-z0-9_-]{43}", credentials["session"])):
+            parser.error("Owner checks require a current owner session, not a Basic password.")
 
     def request(path, data=None, authenticated=False, origin=None, key=None):
         headers = {"Accept": "application/json"}
         if authenticated:
             if not credentials:
                 raise ValueError("A private credential file is required")
-            raw = (credentials["username"] + ":" + credentials["password"]).encode()
-            headers["Authorization"] = "Basic " + base64.b64encode(raw).decode()
+            headers["Cookie"] = "__Host-atlas=" + credentials["session"]
         if data is not None:
             headers["Content-Type"] = "application/json"
             headers["X-Atlas-Client"] = "web"
@@ -70,7 +74,8 @@ def main():
     assert status == 200 and len(catalog["projects"]) >= 16, "Public catalog unavailable"
     project_count = len(catalog["projects"])
     featured = catalog["featuredIds"]
-    assert len(set(featured)) == len(featured) == 5 and set(featured) <= {p["id"] for p in catalog["projects"]}
+    eligible = {p["id"] for p in catalog["projects"] if not p.get("archived")}
+    assert len(set(featured)) == len(featured) == min(5, len(eligible)) and set(featured) <= eligible
     media_count = sum(len(p["media"]) for p in catalog["projects"])
     ready = next((m for p in catalog["projects"] for m in p["media"] if m.get("preview")), None)
     if ready:
@@ -85,10 +90,11 @@ def main():
     assert code == 200 and set(public) == {"catalogVersion"}, "Public polling must only expose catalogVersion"
     for path, data in [("/manage", None), ("/api/discovery/traffic", None), ("/api/discovery/feedback", None),
                        ("/api/discovery/registrations", None), ("/api/discovery/registrations?page=1", None), ("/api/discovery/management", None), ("/api/discovery/candidates", None),
+                       ("/api/discovery/reviews", None), ("/api/discovery/reviews", {}),
                        ("/api/discovery/run", {"repositories": ["flowith-ai/vibe-puppet"]}),
                        ("/api/discovery/featured", {"pins": []}), ("/api/discovery/settings", {"threshold": 0})]:
         code, _, headers = request(path, data)
-        assert code == 401 and headers.get("WWW-Authenticate"), path + " must require login"
+        assert code == 403 and not headers.get("WWW-Authenticate"), path + " must deny access without a password challenge"
     time.sleep(2)  # Allow the management request burst to drain before authenticated checks.
     code, account, headers = request("/api/account/session")
     # Accept legacy and combined sign-in versions. A guest must not receive
@@ -127,6 +133,8 @@ def main():
         assert code == 200 and "settings" in status and "activeJob" in status, "Owner status unavailable"
         if status["catalogVersion"] == catalog["catalogVersion"]:
             assert status["featured"]["ids"] == featured, "Public and managed rotations differ"
+        code, reviews, _ = request("/api/discovery/reviews", authenticated=True)
+        assert code == 200 and isinstance(reviews["items"], list), "Owner review list unavailable"
         code, error, _ = request("/api/discovery/featured", {"pins": [], "revision": 0}, True, args.url)
         assert code == 400 and error["error"]["code"] == "invalid_featured"
         code, metrics, _ = request("/api/discovery/traffic?days=7", authenticated=True)

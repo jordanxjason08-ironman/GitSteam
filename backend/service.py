@@ -5,7 +5,7 @@ import re
 import shutil
 import threading
 import uuid
-from datetime import timedelta
+from datetime import timedelta, timezone
 
 from .config import DEFAULT_SETTINGS
 from .content import parse_repository
@@ -18,6 +18,7 @@ from .net import SafeHttpClient
 from .previews import PreviewCache
 from .releases import ReleaseLookup
 from .scoring import build_project, evaluate
+from .stars import StarRefresher
 from .store import Store
 from .timeutil import iso, parse_iso, utcnow
 
@@ -34,8 +35,8 @@ def validate_settings(changes, current):
         raise DiscoveryError("invalid_cadence", "更新周期只能选择每周、每30天或仅手动。", "请选择一个页面提供的周期后重试。", field="cadence")
     if type(result["threshold"]) is not int or not 0 <= result["threshold"] <= 100:
         raise DiscoveryError("invalid_threshold", "优先查看分数必须是 0 至 100 的整数。", "请填写例如 70 的整数后重试，当前输入尚未保存。", field="threshold")
-    if type(result["maxRepos"]) is not int or not 1 <= result["maxRepos"] <= 12:
-        raise DiscoveryError("invalid_max_repos", "每批仓库数量必须是 1 至 12 的整数。", "请缩小批量后重试，避免耗尽 GitHub 请求额度。", field="maxRepos")
+    if type(result["maxRepos"]) is not int or not 1 <= result["maxRepos"] <= 16:
+        raise DiscoveryError("invalid_max_repos", "每批仓库数量必须是 1 至 16 的整数。", "请填写 1 至 16 之间的整数后重试，原设置已保留。", field="maxRepos")
     if result["autoPublish"] is not False:
         raise DiscoveryError("invalid_auto_publish", "新项目必须由管理员手动收录。", "请移除 autoPublish 字段或设为 false 后重试。", field="autoPublish")
     queries = result["queries"]
@@ -56,7 +57,9 @@ class DiscoveryService:
         self.store.initialize_featured()
         self.store.recover_jobs()
         self.guides = load_guides(config.root / "src/project-guides.json")
-        self.github = github or GitHubClient(SafeHttpClient(timeout=config.timeout, max_bytes=config.max_bytes), token=config.github_token)
+        # A manual batch can use metadata, README and an optional homepage per repository.
+        self.github = github or GitHubClient(SafeHttpClient(timeout=config.timeout, max_bytes=config.max_bytes),
+                                              token=config.github_token, max_requests=48)
         self.model = model if model is not None else (ModelEvaluator(config) if config.model_configured else None)
         self.localizer = localizer
         if self.localizer is None and config.translation_enabled:
@@ -68,15 +71,36 @@ class DiscoveryService:
         self.worker = None
         self.previews = PreviewCache(config.database_path.parent / "previews")
         self.preview_worker = None
+        self.star_worker = None
         self.closed = False
-        if self.store.get_meta("nextRunAt", "missing") == "missing":
-            self.store.set_meta({"nextRunAt": self._next_run(utcnow()), "lastRunAt": None})
+        if not self.store.get_meta("thursdaySchedule"):
+            settings = self.store.get_meta("settings")
+            old = self.store.get_meta("nextRunAt", "missing")
+            if old != "missing":
+                self.store.backup("before-thursday")
+            if settings["cadence"] == "weekly" and settings["maxRepos"] == 8:
+                settings["maxRepos"] = 16
+            if old == "missing" or settings["cadence"] == "weekly":
+                old = self._next_run(utcnow(), settings)
+            self.store.set_meta({"settings": settings, "nextRunAt": old, "thursdaySchedule": True})
+        self.store.initialize_reviews()
 
     def _next_run(self, now, settings=None):
         cadence = (settings or self.store.get_meta("settings"))["cadence"]
-        return None if cadence == "manual" else iso(now + timedelta(days=7 if cadence == "weekly" else 30))
+        if cadence == "manual":
+            return None
+        if cadence == "monthly":
+            return iso(now + timedelta(days=30))
+        local = now.astimezone(timezone(timedelta(hours=8)))
+        thursday = local.replace(hour=9, minute=0, second=0, microsecond=0) + timedelta(days=(3 - local.weekday()) % 7)
+        return iso(thursday if thursday > local else thursday + timedelta(days=7))
 
-    def start(self, *, previews=False):
+    def start(self, *, previews=False, refresh_stars=False):
+        if refresh_stars and self.star_worker is None:
+            refresher = StarRefresher(self.store, self.config)
+            self.star_worker = threading.Thread(target=refresher.run, args=(self.stopped,),
+                                                name="atlas-star-counts", daemon=True)
+            self.star_worker.start()
         if previews and self.preview_worker is None and shutil.which("ffmpeg"):
             self.preview_worker = self.previews.start(self.store, self.stopped, self.catalog)
         if self.worker is None:
@@ -90,11 +114,13 @@ class DiscoveryService:
         self.wake.set()
         if self.preview_worker:
             self.preview_worker.join(timeout=2)
+        if self.star_worker:
+            self.star_worker.join(timeout=self.config.timeout + 2)
         if self.worker and self.worker is not threading.current_thread():
             self.worker.join(timeout=self.config.timeout + 2)
         # An in-flight daemon must not use a closed connection. The process will
         # close it on exit; restart recovery marks remaining work interrupted.
-        if not any(thread and thread.is_alive() for thread in (self.worker, self.preview_worker)):
+        if not any(thread and thread.is_alive() for thread in (self.worker, self.preview_worker, self.star_worker)):
             if self.localizer:
                 self.localizer.close()
             self.store.close()
@@ -105,7 +131,8 @@ class DiscoveryService:
             snapshot = {"settings": self.store.get_meta("settings"), "nextRunAt": self.store.get_meta("nextRunAt"),
                         "lastRunAt": self.store.get_meta("lastRunAt"), "activeJob": self.store.active_job(),
                         "lastJob": self.store.last_job(), "catalogVersion": self.store.get_meta("catalogVersion", 1),
-                        "featured": self.store.featured(), "recentPublications": self.store.get_meta("recentPublications", [])}
+                        "featured": self.store.featured(), "recentPublications": self.store.get_meta("recentPublications", []),
+                        "reviewDue": sum(item["due"] for item in self.store.reviews()["items"])}
         return {**snapshot,
                 "githubTokenConfigured": bool(self.config.github_token), "modelConfigured": self.config.model_configured,
                 "scoringMode": "model" if self.config.model_configured else "rules",
@@ -180,7 +207,8 @@ class DiscoveryService:
                    "publishedProjects": [], "updatedProjects": [],
                    "errors": [], "startedAt": None, "finishedAt": None, "createdAt": iso(now),
                    "trigger": trigger, "repositories": repositories, "settings": settings}
-            result = self.store.create_or_reuse_job(job, idempotency_key, signature)
+            result = self.store.create_or_reuse_job(job, idempotency_key, signature,
+                                                    next_run=self._next_run(now) if trigger == "schedule" else None)
             if result[1]:
                 self.wake.set()
             return result
@@ -192,8 +220,6 @@ class DiscoveryService:
             if not next_run or now < next_run or self.store.active_job():
                 return False
             job, created = self.submit({}, "schedule-" + iso(next_run), trigger="schedule", now=now)
-            if created:
-                self.store.set_meta({"nextRunAt": self._next_run(now)})
             return created
 
     def _loop(self):
@@ -233,15 +259,21 @@ class DiscoveryService:
         self.github.begin_batch()
         try:
             self.store.backup(label="before-run")
+            reserve = []
             if job["repositories"] is None:
-                items = self.github.search(settings["queries"], settings["maxRepos"], known=self.store.known_repositories())
-                targets = [(item["full_name"], item) for item in items]
+                # Spare results come from the same queries. Never collect more than the
+                # configured number of successful projects or substitute a pasted URL.
+                limit = settings["maxRepos"]
+                items = self.github.search(settings["queries"], limit + 4, known=self.store.known_repositories())
+                targets = [(item["full_name"], item) for item in items[:limit]]
+                reserve = items[limit:limit + 4]
             else:
                 targets = [(name, None) for name in job["repositories"]]
             job["total"] = len(targets)
             job["counts"]["discovered"] = len(targets)
             self.store.save_job(job)
-            for full_name, metadata in targets:
+            while job["done"] < len(targets):
+                full_name, metadata = targets[job["done"]]
                 if self.stopped.is_set():
                     job.update(state="interrupted", phase="interrupted")
                     break
@@ -270,6 +302,10 @@ class DiscoveryService:
                         job["done"] += 1
                         self.store.save_job(job)
                         break
+                    if reserve:
+                        extra = reserve.pop(0)
+                        targets.append((extra["full_name"], extra))
+                        job["total"] = job["counts"]["discovered"] = len(targets)
                     job["done"] += 1
                     self.store.save_job(job)
                     continue
@@ -287,5 +323,6 @@ class DiscoveryService:
         job.update(phase=job["state"], finishedAt=iso())
         job.pop("currentRepository", None)
         self.store.save_job(job)
-        self.store.set_meta({"lastRunAt": job["finishedAt"], "nextRunAt": self._next_run(utcnow())})
+        # A manual submission or a slow full run must never postpone Thursday's collection.
+        self.store.set_meta({"lastRunAt": job["finishedAt"]})
         return job

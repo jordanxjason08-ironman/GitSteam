@@ -15,6 +15,22 @@ DEPLOY = Path(__file__).resolve().parents[1] / "deploy"
 
 
 class ReleaseCheckTests(unittest.TestCase):
+    def test_old_or_malformed_credentials_rejected_before_network(self):
+        origin = "https://owner.example"
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory) / "owner.json"
+            for fields in ({"username":"owner"}, {"session":None}, {"session":"a"*43+"; other=value"}):
+                config.write_text(json.dumps(dict(fields, url=origin)))
+                config.chmod(0o600)
+                with self.subTest(fields=fields), patch("urllib.request.build_opener") as client:
+                    check = runpy.run_path(str(DEPLOY / "check-public.py"))["main"]
+                    args = ["check-public.py", "--url", origin, "--credentials-file", str(config)]
+                    with patch.object(sys, "argv", args), contextlib.redirect_stderr(io.StringIO()) as stderr:
+                        with self.assertRaises(SystemExit):
+                            check()
+                    self.assertIn("require a current owner session", stderr.getvalue())
+                    client.return_value.open.assert_not_called()
+
     def test_optimized_python_cannot_silently_skip_checks(self):
         for name in ("check-public.py", "check-region.py"):
             with self.subTest(name=name):

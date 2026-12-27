@@ -593,11 +593,15 @@ class AccountTests(AccountFixture):
         self.addCleanup(server.shutdown)
         self.accounts.post("register", self.registration("sample"), "", "", "192.0.2.3")
 
+        token = secrets.token_urlsafe(32)
+        server.accounts.is_owner = lambda candidate: candidate == token
+
         def get(query, auth=True):
             conn = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5)
             try:
                 conn.request("GET", "/api/discovery/registrations"+query,
-                             headers={"X-Atlas-Management": key} if auth else {})
+                             headers={"X-Atlas-Management-Session": key, "X-Forwarded-Proto": "https",
+                                      "Cookie": "__Host-atlas="+token} if auth else {})
                 response = conn.getresponse()
                 self.assertEqual(response.getheader("Cache-Control"), "no-store")
                 return response.status, json.loads(response.read())

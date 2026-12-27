@@ -25,8 +25,8 @@ def main():
     key = ensure_private(directory / "owner.key", lambda: secrets.token_hex(32).encode("ascii"))
     if len(key) != 64 or any(c not in b"0123456789abcdef" for c in key):
         raise RuntimeError("Invalid management key format")
-    directive = b'proxy_set_header X-Atlas-Management "' + key + b'";\n'
-    snippet = Path("/etc/nginx/snippets/gitsteam-owner.conf")
+    directive = b'proxy_set_header X-Atlas-Management-Session "' + key + b'";\n'
+    snippet = Path("/etc/nginx/snippets/gitsteam-owner-session.conf")
     if not hmac.compare_digest(ensure_private(snippet, lambda: directive), directive):
         raise RuntimeError("Existing management header does not match. No existing file was replaced.")
 

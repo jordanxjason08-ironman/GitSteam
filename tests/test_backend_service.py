@@ -55,12 +55,121 @@ class ServiceTests(unittest.TestCase):
         self.service.close()
         self.folder.cleanup()
 
+    def test_weekly_upgrade_and_manual_submission_do_not_move_thursday(self):
+        from backend.config import Config
+        from backend.timeutil import parse_iso
+        store = self.service.store
+        self.service.update_settings({"maxRepos": 8, "threshold": 61})
+        store.set_meta({"thursdaySchedule": False})
+        self.service.close()
+        self.service = service = self.module.DiscoveryService(Config(self.root), github=self.github)
+        self.assertEqual(service.status()["settings"]["maxRepos"], 16)
+        self.assertEqual(service.status()["settings"]["threshold"], 61)
+        due = parse_iso(service.status()["nextRunAt"])
+        self.assertEqual((due.weekday(), due.hour, due.minute), (3, 1, 0))
+        self.assertFalse(service.check_schedule(due - timedelta(seconds=1)))
+        job, _ = service.submit({"repositories": ["https://github.com/owner/demo"]})
+        self.assertFalse(service.check_schedule(due))
+        manual = service.execute(job["id"])
+        self.assertEqual(manual["submission"]["id"], service.candidates()["items"][0]["id"])
+        self.assertEqual(manual["submission"]["status"], "candidate")
+        self.assertEqual(parse_iso(service.status()["nextRunAt"]), due)
+        self.assertTrue(service.check_schedule(due))
+        self.assertFalse(service.check_schedule(due))
+        self.github.search = lambda queries, limit, known: [{"full_name":"studio/project-"+chr(65+i)} for i in range(limit)]
+        result = service.execute(service.status()["activeJob"]["id"])
+        self.assertEqual(result["counts"]["candidates"], 16)
+        self.assertEqual(len(service.candidates()["items"]), 17)
+        self.assertEqual(len(service.catalog()["projects"]), 1)
+        self.assertEqual(parse_iso(service.status()["nextRunAt"]), due + timedelta(days=7))
+        self.assertTrue(service.check_schedule(due + timedelta(days=17)))
+        self.assertEqual(parse_iso(service.status()["nextRunAt"]), due + timedelta(days=21))
+
+    def test_discovery_uses_reserve_for_individual_failures_but_not_rate_limits(self):
+        self.github.search = lambda queries, limit, known: [{"full_name":"studio/"+chr(65+i)} for i in range(limit)]
+        self.github.failures["studio/A"] = "network_timeout"
+        job, _ = self.service.submit()
+        result = self.service.execute(job["id"])
+        self.assertEqual((result["state"], result["counts"]["candidates"], result["done"]), ("partial", 16, 17))
+        self.assertEqual(len(self.github.calls), 17)
+        self.assertEqual(len(self.service.candidates()["items"]), 16)
+        self.github.calls.clear()
+        self.github.failures["studio/A"] = "github_rate_limit"
+        job, _ = self.service.submit()
+        result = self.service.execute(job["id"])
+        self.assertEqual(self.github.calls, ["studio/A"])
+        self.assertEqual(result["counts"]["failed"], 16)
+        self.assertEqual(len(self.service.candidates()["items"]), 16)
+
+    def test_review_archive_protect_restore_and_30_day_cycle(self):
+        from backend.errors import DiscoveryError
+        from backend.timeutil import parse_iso
+        store = self.service.store
+        old = store.reviews()["items"][0]
+        self.assertIn("observedAt", old)
+        self.assertNotIn("publishedAt", old)
+        job, _ = self.service.submit({"repositories": ["owner/visual"]})
+        self.service.execute(job["id"])
+        key = self.service.candidates()["items"][0]["id"]
+        self.assertEqual(len(store.reviews()["items"]), 1)
+        self.service.publish(key)
+        def read(now=None):
+            return next(r for r in store.reviews(now)["items"] if r["id"] == key)
+        due = parse_iso(read()["publishedAt"]) + timedelta(days=30)
+        self.assertFalse(read(due - timedelta(seconds=1))["due"])
+        self.assertTrue(read(due)["due"])
+        keep = dict(id=key, action="keep", revision=0)
+        self.assertEqual(store.review(keep, due), store.review(keep, due + timedelta(days=1)))
+        self.assertEqual(parse_iso(read()["dueAt"]), due + timedelta(days=30))
+        pins = {"pins": [key]+[None]*4, "revision": 0}
+        store.update_featured(pins)
+        archive = dict(id=key, action="archive", revision=1)
+        with self.assertRaises(DiscoveryError) as conflict:
+            store.review(archive)
+        self.assertEqual(conflict.exception.code, "review_pinned")
+        store.update_featured({"pins": [None]*5, "revision": 1})
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            replies = list(pool.map(lambda _: store.review(archive, due), range(2)))
+        self.assertEqual(replies[0], replies[1])
+        self.assertNotIn(key, self.service.catalog()["featuredIds"])
+        self.assertTrue(next(p for p in self.service.catalog()["projects"] if p["id"]==key)["archived"])
+        self.assertTrue(store.published_repository(key))
+        self.assertFalse(read(due + timedelta(days=60))["due"])
+        self.assertRaises(DiscoveryError, store.update_featured, dict(pins, revision=2))
+        self.assertRaises(DiscoveryError, store.review, keep)
+        store.review(dict(id=key, action="restore", revision=2), due)
+        self.assertIn(key, self.service.catalog()["featuredIds"])
+        self.assertEqual(read()["revision"], 3)
+
+    def test_cover_tier_respects_200_boundary_and_explicit_pins(self):
+        original = self.github.collect
+        def collect(name, metadata=None):
+            result = original(name)
+            result["metadata"]["stargazers_count"] = {"studio/a":201,"studio/b":200,"studio/c":8}[name]
+            if name != "studio/a":
+                result["media"][0].update(poster="https://studio.example/demo.png", unavailable=name=="studio/b")
+            return result
+        self.github.collect = collect
+        job, _ = self.service.submit({"repositories": ["studio/" + n for n in "abc"]})
+        self.service.execute(job["id"])
+        projects = self.service.candidates()["items"]
+        keys = {p["project"]["name"]: p["id"] for p in projects}
+        self.assertEqual(projects[-1]["id"], keys["b"])
+        for n in "acb":
+            self.service.publish(keys[n])
+        order = self.service.catalog()["featuredIds"]
+        self.assertLess(order.index(keys["a"]), order.index(keys["b"]))
+        self.assertLess(order.index(keys["c"]), order.index(keys["b"]))
+        pinned = self.service.store.update_featured({"pins":[keys["b"]]+[None]*4, "revision":0})
+        self.assertEqual(pinned["featured"]["ids"][0], keys["b"])
+
     def test_rotation_uses_successful_batch_stars_then_previous_slots_and_preserves_pins(self):
         original = self.github.collect
         values = {"a": 400, "b": 120, "c": 920, "d": 300, "e": 210, "f": 920, "g": 80}
 
         def collect(full_name, metadata=None):
             snapshot = original(full_name, metadata)
+            snapshot["media"][0]["poster"] = "https://studio.example/poster.jpg"
             snapshot["metadata"]["stargazers_count"] = values[full_name.split("/")[1]]
             return snapshot
 
@@ -186,7 +295,7 @@ class ServiceTests(unittest.TestCase):
         status = self.service.status()
         self.assertEqual(status["settings"]["cadence"], "weekly")
         self.assertEqual(status["settings"]["threshold"], 70)
-        self.assertEqual(status["settings"]["maxRepos"], 8)
+        self.assertEqual(status["settings"]["maxRepos"], 16)
         self.assertEqual(status["scoringMode"], "rules")
         self.assertFalse(status["modelConfigured"])
         self.assertGreater(status["nextRunAt"], status["lastRunAt"] or "")

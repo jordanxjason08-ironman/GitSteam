@@ -60,6 +60,18 @@ class CollectionTests(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertIn("2026-09-12", calls[0])
 
+    def test_topics_share_batch_and_skip_known_renamed_or_archived_repositories(self):
+        net = backend_module(self, "net")
+        github = backend_module(self, "github")
+        def transport(url, **kwargs):
+            rows = ([{"full_name":"studio/archive","archived":True},{"full_name":"studio/renamed","id":1},
+                     {"full_name":"studio/a","id":2},{"full_name":"studio/b","id":3}] if "first" in url else
+                    [{"full_name":"studio/moved","id":2},{"full_name":"studio/c","id":4}])
+            return net.Response(200, {}, json.dumps({"items":rows}).encode(), url)
+        client = github.GitHubClient(net.SafeHttpClient(transport=transport, resolver=lambda host:["93.184.216.34"]))
+        found = client.search(["first","second"], 3, known={"old/name":"1"})
+        self.assertEqual([item["full_name"] for item in found], ["studio/a","studio/c","studio/b"])
+
     def test_private_official_homepage_is_skipped_with_warning_and_no_request(self):
         net = backend_module(self, "net")
         github = backend_module(self, "github")

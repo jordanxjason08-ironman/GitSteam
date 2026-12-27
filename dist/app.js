@@ -189,7 +189,8 @@
     panel.setAttribute('aria-labelledby','download-title');
     panel.innerHTML = '<button type="button" class="icon-button download-close" aria-label="' + t('关闭下载窗口','Close download dialog') + '" autofocus>×</button>' +
       '<h2 id="download-title">' + t('下载 ','Download ') + esc(p.name) + '</h2>' +
-      '<p class="release-from">' + t('来自 ','From ') + externalLink(base,repo) + ' · ' + t('无需登录','No sign-in required') + '</p>' +
+      '<p class="release-from">' + t('来自 ','From ') + externalLink(base,repo) + ' · ' + t('无需登录','No sign-in required') +
+      '<br>' + t('文件由 GitHub 提供，需能访问其下载服务。','Files are served by GitHub. Its download service must be reachable.') + '</p>' +
       '<button type="button" class="version-switch" aria-expanded="false" aria-controls="version-menu"><strong>' +
       t('最新正式版','Latest stable') + '</strong><span>' + t('所有版本','All versions') + '</span></button>' +
       '<section id="version-menu" hidden><div class="version-list"></div><div class="version-status" role="status"></div></section>' +

@@ -100,31 +100,68 @@ class GitHubClient:
         metadata["full_name"] = canonical
         return metadata
 
+    def star_count(self, full_name, github_id, created_at):
+        """Read only the count. Prefer an immutable ID, including after repository transfers."""
+        name = parse_repository(full_name)
+        if type(github_id) is int:
+            github_id = str(github_id)
+        if github_id is not None and (not isinstance(github_id, str) or not github_id.isascii()
+                                       or not github_id.isdigit() or github_id.startswith("0")):
+            raise DiscoveryError("invalid_repository_id", "仓库编号无效。", "请核对仓库编号后重新采集。")
+        metadata = self._api("/repositories/" + github_id if github_id else "/repos/" + name)
+        ensure_public_repository(metadata)
+        if metadata.get("private") is not False or metadata.get("visibility", "public") != "public":
+            raise DiscoveryError("repository_private", "未能确认仓库公开状态。", "已保留原来的 Star 数。")
+        # Older handpicked entries have only a name and the creation timestamp.
+        if github_id:
+            matches = type(metadata.get("id")) is int and str(metadata["id"]) == github_id
+        else:
+            matches = (parse_repository(metadata.get("full_name")).lower() == name.lower()
+                       and bool(created_at) and metadata.get("created_at") == created_at)
+        if not matches:
+            raise DiscoveryError("repository_replaced", "仓库身份已变化。", "请核实原项目地址，已保留原来的 Star 数。")
+        count = metadata.get("stargazers_count")
+        if type(count) is not int or count < 0:
+            raise DiscoveryError("github_invalid_repository", "GitHub 未返回有效的 Star 数。", "已保留原值，稍后重试。")
+        return count
+
     def search(self, queries, max_repos, known=None, now=None):
         recent = ((now or utcnow()) - timedelta(days=90)).date().isoformat()
         seen = {name.lower() for name in (known or [])}
-        found = []
-        for query in queries:
+        seen_ids = {str(value) for value in known.values() if value} if isinstance(known, dict) else set()
+        pools = []
+        for query in dict.fromkeys(queries):
             query = query.replace("{recent}", recent)
             result = self._api("/search/repositories?" + urlencode({"q": query, "sort": "updated", "order": "desc", "per_page": min(30, max_repos * 3)}))
             items = result.get("items")
             if not isinstance(items, list):
                 raise DiscoveryError("github_invalid_search", "GitHub 搜索结果格式不正确。", "请稍后重新运行发现任务。", status=502)
+            pool = []
             for item in items:
                 if not isinstance(item, dict):
                     continue
-                if item.get("private") or item.get("visibility") in ("private", "internal"):
+                if item.get("private") or item.get("archived") or item.get("visibility") in ("private", "internal"):
                     continue
                 try:
                     name = parse_repository(item.get("full_name"))
                 except DiscoveryError:
                     continue
-                if name.lower() in seen:
+                ident = item.get("id")
+                if name.lower() in seen or (ident and str(ident) in seen_ids):
                     continue
                 seen.add(name.lower())
-                found.append(item)
-                if len(found) >= max_repos:
-                    return found
+                if ident:
+                    seen_ids.add(str(ident))
+                pool.append(item)
+            pools.append(pool)
+        # Round-robin across topics, releasing unused slots to larger pools.
+        found = []
+        for index in range(max_repos):
+            for pool in pools:
+                if index < len(pool):
+                    found.append(pool[index])
+                    if len(found) == max_repos:
+                        return found
         return found
 
     def collect(self, full_name, metadata=None):

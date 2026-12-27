@@ -5,12 +5,13 @@ import re
 import sqlite3
 import threading
 import uuid
+from datetime import timedelta
 from pathlib import Path
 
 from .config import DEFAULT_SETTINGS
 from .content import parse_repository
 from .errors import DiscoveryError
-from .timeutil import iso, utcnow
+from .timeutil import iso, parse_iso, utcnow
 
 
 SCHEMA_VERSION = 1
@@ -24,6 +25,20 @@ def publication(project, repository, evaluation):
 
 def ranked(items):
     return sorted(items, key=lambda item: (-(item["stars"] or 0), item["fullName"].lower()))
+
+
+def has_cover(project):
+    for media in project.get("media", []):
+        if media.get("unavailable"):
+            continue
+        url = media.get("poster") or (media.get("url") if media.get("kind") in ("image", "gif") else "")
+        if isinstance(url, str) and url.startswith(("https://", "http://")):
+            return True
+    return False
+
+
+def lower_priority(project, repository):
+    return not has_cover(project) and (repository.get("stars") or 0) <= 200
 
 
 def read_js_json(text, name):
@@ -123,6 +138,31 @@ class Store:
         with self.lock, self.connection:
             self._bump_version()
 
+    def star_targets(self):
+        with self.lock:
+            pins = set(self._get_meta("featuredPins", []))
+            rows = self.connection.execute("""SELECT id,repo_key,github_id,repository_json
+                FROM projects WHERE status='published' ORDER BY rowid""")
+            return [dict(row, pinned=row["id"] in pins) for row in rows]
+
+    def save_star_batch(self, updates, progress):
+        """Skip a stale response if a simultaneous full collection replaced the snapshot."""
+        with self.lock, self.connection:
+            saved = 0
+            for target, stars, checked_at in updates:
+                if type(stars) is not int or stars < 0:
+                    raise ValueError("Invalid Star count")
+                repository = json.loads(target["repository_json"])
+                repository.update(stars=stars, starsCheckedAt=checked_at)
+                saved += self.connection.execute("""UPDATE projects SET repository_json=?
+                    WHERE id=? AND status='published' AND repo_key=? AND github_id IS ?
+                      AND repository_json=?""", (_json(repository), target["id"], target["repo_key"],
+                                                 target["github_id"], target["repository_json"])).rowcount
+            if saved:
+                self._bump_version()
+            self.connection.execute("INSERT OR REPLACE INTO meta VALUES ('starRefresh',?)", (_json(progress),))
+            return saved
+
     def import_seeds(self, dist):
         # Import once. A later rebuild of dist must not erase discovered projects.
         with self.lock:
@@ -147,10 +187,66 @@ class Store:
                         (project["id"], full_name.lower(), _json(project), _json(metadata), _json(project.get("evaluation", {})), checked_at, checked_at))
                 self.connection.execute("INSERT OR REPLACE INTO meta VALUES ('seedsImported','true')")
 
+    def initialize_reviews(self):
+        """Do not infer publication dates from creation, discovery or metadata refreshes."""
+        with self.lock, self.connection:
+            observed = iso()
+            self.connection.execute("""INSERT OR IGNORE INTO meta(key,value)
+                SELECT 'review:' || id, ? FROM projects WHERE status='published'""",
+                (_json({"observedAt": observed, "revision": 0}),))
+
+    def _reviews(self):
+        return {key[7:]: json.loads(value) for key, value in self.connection.execute(
+            "SELECT key,value FROM meta WHERE key LIKE 'review:%'")}
+
+    def reviews(self, now=None):
+        with self.lock:
+            now = now or utcnow()
+            items = []
+            for key, record in self._reviews().items():
+                since = record.get("reviewedAt") or record.get("publishedAt") or record["observedAt"]
+                due = parse_iso(since) + timedelta(days=30)
+                items.append(dict(record, id=key, dueAt=iso(due), due=not record.get("archivedAt") and due <= now))
+            return {"items": items}
+
+    def review(self, data, now=None):
+        if (not isinstance(data, dict) or set(data) != {"id", "action", "revision"}
+                or not isinstance(data["id"], str) or type(data["revision"]) is not int
+                or data["action"] not in ("keep", "archive", "restore")):
+            raise DiscoveryError("invalid_review", "复查缺少有效的项目、操作或版本。",
+                                 "请刷新复查列表，选择继续推荐、归档或恢复。", field="review")
+        key, action = data["id"], data["action"]
+        with self.lock, self.connection:
+            item = self._get_meta("review:" + key)
+            if not item or not self.is_published(key):
+                raise DiscoveryError("review_missing", "项目尚未收录。", "请刷新已收录项目。", status=404)
+            if item["revision"] != data["revision"]:
+                if item["revision"] == data["revision"] + 1 and item.get("action") == action:
+                    return item
+                raise DiscoveryError("review_conflict", "该项目已在其他窗口复查。", "请刷新后再操作。", status=409)
+            if action == "archive" and key in self._get_meta("featuredPins", []):
+                raise DiscoveryError("review_pinned", "这个项目固定在首页大屏。", "请先取消固定并保存大屏，再归档。", status=409)
+            if bool(item.get("archivedAt")) != (action == "restore"):
+                raise DiscoveryError("review_conflict", "项目当前状态不支持这个操作。", "请刷新复查列表。", status=409)
+            stamp = iso(now or utcnow())
+            item.update(action=action, revision=item["revision"]+1, reviewedAt=stamp,
+                        archivedAt=stamp if action == "archive" else None)
+            self.connection.execute("UPDATE meta SET value=? WHERE key=?", (_json(item), "review:" + key))
+            self.connection.execute("INSERT INTO meta VALUES (?,?)",
+                                    ("reviewLog:" + key + ":" + str(item["revision"]), _json(item)))
+            if action != "keep":
+                self._bump_version()
+            return item
+
     def catalog(self):
         with self.lock:
             rows = self.connection.execute("SELECT * FROM projects WHERE status='published' ORDER BY is_seed DESC,rowid").fetchall()
-            return {"projects": [json.loads(row["project_json"]) for row in rows],
+            reviews = self._reviews()
+            projects = [json.loads(row["project_json"]) for row in rows]
+            for project in projects:
+                if reviews.get(project["id"], {}).get("archivedAt"):
+                    project["archived"] = True
+            return {"projects": projects,
                     "featuredIds": self.featured()["ids"],
                     "repositories": {row["id"]: json.loads(row["repository_json"]) for row in rows},
                     "checkedAt": max((json.loads(row["repository_json"]).get("checkedAt") or "" for row in rows), default="") or None,
@@ -207,9 +303,15 @@ class Store:
     def featured(self):
         with self.lock:
             queue = self._get_meta("featuredQueue", [])
-            published = {row[0] for row in self.connection.execute("SELECT id FROM projects WHERE status='published'")}
+            reviews = self._reviews()
+            rows = self.connection.execute("""SELECT id,project_json,repository_json FROM projects
+                WHERE status='published' ORDER BY is_seed, rowid DESC""")
+            published = {row["id"]: row for row in rows if not reviews.get(row["id"], {}).get("archivedAt")}
             pins = [key if key in published else None for key in self._get_meta("featuredPins", [None] * FEATURED_SIZE)]
-            automatic = [key for key in queue if key in published]
+            automatic = [key for key in dict.fromkeys(queue + list(published)) if key in published]
+            automatic.sort(key=lambda key: lower_priority(json.loads(published[key]["project_json"]),
+                                                          json.loads(published[key]["repository_json"])))
+            automatic = automatic[:2 * FEATURED_SIZE]
             available = iter(key for key in automatic if key not in pins)
             ids = [key or next(available, None) for key in pins]
             return {"ids": [key for key in ids if key], "pins": pins, "automaticIds": automatic,
@@ -228,6 +330,9 @@ class Store:
                 if not isinstance(key, str) or not self.is_published(key):
                     raise DiscoveryError("featured_unavailable", "第 %d 位没有可用的已收录项目。" % (i + 1),
                                          "请选择已收录的项目或改为自动。", field="pins.%d" % i)
+                if self._get_meta("review:" + key, {}).get("archivedAt"):
+                    raise DiscoveryError("featured_archived", "第 %d 位的项目已归档。" % (i + 1),
+                                         "请先恢复推荐，或选择其他项目。", field="pins.%d" % i, status=409)
                 if key in pins[:i]:
                     raise DiscoveryError("duplicate_featured", "第 %d 位和第 %d 位选了同一项目。" % (pins.index(key) + 1, i + 1),
                                          "请更换其中一个项目或改为自动。", field="pins.%d" % i)
@@ -254,16 +359,21 @@ class Store:
 
     def known_repositories(self):
         with self.lock:
-            return [row[0] for row in self.connection.execute("SELECT repo_key FROM projects")]
+            return dict(self.connection.execute("SELECT repo_key,github_id FROM projects"))
 
     def candidates(self):
         with self.lock:
             rows = self.connection.execute("""SELECT * FROM projects WHERE status!='published'
                 ORDER BY CAST(json_extract(evaluation_json,'$.score') AS REAL) DESC,
                          repo_key COLLATE NOCASE""").fetchall()
-            return {"items": [{"id": row["id"], "project": json.loads(row["project_json"]),
-                               "repository": json.loads(row["repository_json"]), "evaluation": json.loads(row["evaluation_json"]),
-                               "status": row["status"]} for row in rows]}
+            items = [{"id": row["id"], "project": json.loads(row["project_json"]),
+                      "repository": json.loads(row["repository_json"]), "evaluation": json.loads(row["evaluation_json"]),
+                      "status": row["status"]} for row in rows]
+            # Keep the existing score order within each tier, then prefer more stars on ties.
+            items.sort(key=lambda item: (lower_priority(item["project"], item["repository"]),
+                                         -(item["evaluation"].get("score") or 0),
+                                         -(item["repository"].get("stars") or 0)))
+            return {"items": items}
 
     def upsert_result(self, project, repository, evaluation, github_id=None, job=None):
         repo_key = repository["fullName"].lower()
@@ -306,6 +416,8 @@ class Store:
                     progress["counts"]["skipped"] += 1
                 else:
                     progress["counts"]["candidates"] += 1
+                if status != "published" and len(job.get("repositories") or []) == 1:
+                    progress["submission"] = {"id": project["id"], "name": project["name"], "status": status}
                 progress["counts"]["processed"] += 1
                 progress["done"] += 1
                 self._write_job(progress)
@@ -323,7 +435,10 @@ class Store:
                 evaluation = json.loads(row["evaluation_json"])
                 evaluation["decision"] = "published"
                 project["evaluation"] = evaluation
-                self.connection.execute("UPDATE projects SET status='published',project_json=?,evaluation_json=?,updated_at=? WHERE id=?", (_json(project), _json(evaluation), iso(), candidate_id))
+                stamp = iso()
+                self.connection.execute("UPDATE projects SET status='published',project_json=?,evaluation_json=?,updated_at=? WHERE id=?", (_json(project), _json(evaluation), stamp, candidate_id))
+                self.connection.execute("INSERT OR IGNORE INTO meta VALUES (?,?)",
+                                        ("review:" + candidate_id, _json({"publishedAt": stamp, "revision": 0})))
                 self._set_featured_queue([candidate_id])
                 self._bump_version()
             return project
@@ -356,7 +471,7 @@ class Store:
                         job["publishedProjects"] = entry["publishedProjects"]
             return job
 
-    def create_or_reuse_job(self, job, key, signature):
+    def create_or_reuse_job(self, job, key, signature, *, next_run=None):
         with self.lock, self.connection:
             if key:
                 row = self.connection.execute("SELECT signature,payload FROM jobs WHERE idempotency_key=?", (key,)).fetchone()
@@ -368,6 +483,8 @@ class Store:
             if active:
                 return active, False
             self.connection.execute("INSERT INTO jobs VALUES (?,?,?,?,?,?)", (job["id"], job["state"], key, signature, _json(job), job["createdAt"]))
+            if next_run is not None:
+                self.connection.execute("INSERT OR REPLACE INTO meta VALUES ('nextRunAt',?)", (_json(next_run),))
             return job, True
 
     def get_job(self, job_id):

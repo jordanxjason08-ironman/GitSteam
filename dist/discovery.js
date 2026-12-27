@@ -35,8 +35,11 @@
   const icon = name => '<svg viewBox="0 0 24 24" aria-hidden="true">' + (paths[name] || paths.grid) + '</svg>';
   const find = id => projects.find(p => p.id === id);
   const seedOrder = ["kurocat","anatomy","mirofish","clawra","stackchan","cowart","earshot","geo-sleuth","g1-racer","joyai-echo","aora-bot","aetherviz","openmaic","image-blaster","camera-to-blender","ruview"];
+  const hasCover = p => p.media?.some(m => safe(coverURL(m)));
+  const coverTier = p => p.archived ? 2 : !hasCover(p) && (repositories[p.id]?.stars ?? 0) <= 200 ? 1 : 0;
+  const byCover = (a,b) => coverTier(a)-coverTier(b);
   const curated = () => [...projects.filter(p=>!seedOrder.includes(p.id)).sort((a,b)=>
-    (Date.parse(b.discoveredAt)||0)-(Date.parse(a.discoveredAt)||0)),...seedOrder.map(find).filter(Boolean)];
+    (Date.parse(b.discoveredAt)||0)-(Date.parse(a.discoveredAt)||0)),...seedOrder.map(find).filter(Boolean)].sort(byCover);
   const topicData = [
     {"id":"companions","name":["AI 陪伴","AI companions"],"description":["让软件多一点性格","Software with a personality"],"ids":["kurocat","clawra","aora-bot","stackchan"],"tone":"iris"},
     {"id":"creation","name":["创作工具","Creative tools"],"description":["给创作换一种方式","New ways to make things"],"ids":["cowart","earshot","joyai-echo","image-blaster","camera-to-blender"],"tone":"peach"},
@@ -44,10 +47,10 @@
     {"id":"agents","name":["Agent 世界","AI agents"],"description":["观察智能如何协作","See how agents work together"],"ids":["mirofish","geo-sleuth","ruview","g1-racer"],"tone":"rose"}
   ];
   const topics = topicData.map(t=>({...t, name:tr(...t.name), description:tr(...t.description)}));
-  const topicProjects = t => curated().filter(p=>t.ids.includes(p.id)||p.category===t.id);
+  const topicProjects = t => curated().filter(p=>!p.archived && (t.ids.includes(p.id)||p.category===t.id));
   const editorPicks = () => [...curated().filter(p=>p.evaluation&&p.evaluation.score>=70)
     .sort((a,b)=>b.evaluation.score-a.evaluation.score),...['anatomy','kurocat','cowart'].map(find).filter(Boolean)]
-    .filter((p,i,list)=>list.findIndex(item=>item.id===p.id)===i).slice(0,3);
+    .filter((p,i,list)=>!p.archived && list.findIndex(item=>item.id===p.id)===i).sort(byCover).slice(0,3);
   const account = window.ATLAS_ACCOUNT;
   function readSaved() {
     if (account && !account.ready) return new Set();
@@ -260,7 +263,7 @@
       }));
     }
   }
-  function bindCovers(root=document) {
+  function bindCovers(root=document, still=false) {
     const pending=[];
     root.querySelectorAll('img[data-cover]').forEach(img=>{
       if(img.dataset.bound)return; img.dataset.bound='1';
@@ -282,7 +285,7 @@
             feature.querySelector('.film p').textContent=project.subtitle;
           }
         }
-        if(img.isConnected && filmMedia)previewFilm();
+        if(!still && img.isConnected && filmMedia)previewFilm();
       };
       const retry=()=>{
         delete img.dataset.ready;
@@ -292,7 +295,7 @@
         }
         else {
           img.hidden=true;
-          if(img.isConnected && filmMedia)previewFilm();
+          if(!still && img.isConnected && filmMedia)previewFilm();
         }
       };
       if(img.complete && img.naturalWidth){ready();return;}
@@ -300,7 +303,7 @@
       img.addEventListener('error',retry);
     });
     void warmThumbnails(pending);
-    if(!$('.cinema img'))previewFilm();
+    if(!still && !$('.cinema img'))previewFilm();
   }
   function starLabel(p, liked) {
     if(liked)return tr('取消本站 Star · ',"Unstar on GitSteam · ")+p.name;
@@ -487,14 +490,20 @@
     const url=covers(p,featureFor(p).media,true)[0]?.url || '';
     return url.startsWith('/previews/') && safe(window.location?.origin) ? new URL(url,window.location.origin).href : url;
   }
+  function featuredStill(node, p) {
+    const f=featureFor(p);
+    node.dataset.feature=f.key;
+    node.innerHTML='<div class="cinema">'+art(p,true,f.media)+'</div><div class="film"><strong>'+esc(p.name)+'</strong><p>'+esc(f.copy)+'</p></div>';
+    bindCovers(node,true);
+  }
   function availableFeatures() {
     const ids=window.ATLAS_CATALOG?.state.featuredIds;
     if(Array.isArray(ids)){
-      const live=[...new Set(ids)].map(find).filter(Boolean).slice(0,5);
+      const live=[...new Set(ids)].map(find).filter(p=>p && !p.archived).slice(0,5);
       if(live.length)return live.map(featureFor);
     }
     // Static sites, offline seeds, and older catalogs only have the original picks.
-    return features.filter(f=>find(f.id)?.media.some(m=>m.id===f.media && !m.unavailable));
+    return features.filter(f=>!find(f.id)?.archived && find(f.id)?.media.some(m=>m.id===f.media && !m.unavailable));
   }
   function featureView(reels, selected) {
     const p=find(selected.id);
@@ -524,7 +533,7 @@
   }
   function moreDemos(reels,selected) {
     const ids=reels.map(f=>f.id);
-    return [...ids.filter(id=>id!==selected?.id).map(find), ...curated().filter(p=>!ids.includes(p.id))];
+    return [...ids.filter(id=>id!==selected?.id).map(find), ...curated().filter(p=>!p.archived && !ids.includes(p.id))].sort(byCover);
   }
   function changeReel(button) {
     const reels=availableFeatures();
@@ -571,8 +580,13 @@
   }
   function ranking(mode) {
     const isNew=mode==='new', list=isNew?latest():hot();
+    const lastCheck=list.reduce((last,p)=>{
+      const repo=repositories[p.id];
+      const stamp=repo?.starsCheckedAt||repo?.checkedAt;
+      return Date.parse(stamp)>(Date.parse(last)||0)?stamp:last;
+    },snapshot.checkedAt);
     return pageTitle(isNew?tr('新作榜',"Newest"):tr('热度榜',"Most starred"),tr('在当前 '+projects.length+' 个项目中，'+(isNew?'按 GitHub 仓库创建时间排列。':'按 GitHub 累计 Star 排列。'),
-      count(projects.length)+(isNew?' sorted by repository creation date.':' sorted by total GitHub stars.'), isNew?'rankNew':'rankHot', projects.length))+'<div class="ranking-tabs"><a href="#charts/hot" '+(!isNew?'aria-current="page"':'')+'>'+tr('热度榜',"Most starred")+'</a><a href="#charts/new" '+(isNew?'aria-current="page"':'')+'>'+tr('新作榜',"Newest")+'</a></div><p class="snapshot-note">'+tr('最近有资料更新于 ',"Last catalog update on ")+esc(date(snapshot.checkedAt))+tr(' · 各项目核对日期见详情，不代表 GitHub 全站排行或本周涨幅。'," · See each project for its last check. Rankings cover this catalog only and show totals, not weekly growth.")+'</p><div class="ranking-table"><div class="ranking-table-head"><span>'+tr('排名 / 项目',"Rank / Project")+'</span><span>'+tr('创意方向',"Topic")+'</span><span>'+(isNew?tr('仓库创建时间','Created'):'GitHub Star')+'</span><span>Star</span></div>'+list.map((p,i)=>'<div class="ranking-table-row"><span class="table-project"><span class="rank-number">'+String(i+1).padStart(2,'0')+'</span><a href="'+projectLink(p.id)+'">'+art(p)+'<span><strong>'+esc(p.name)+'</strong><small>'+esc(p.subtitle)+'</small></span></a></span><span class="table-topic">'+esc(p.tags[0])+'</span><span class="table-value">'+(isNew?esc(date(repositories[p.id]?.createdAt)):icon('star')+esc((repositories[p.id]?.stars??tr('待更新',"Pending")).toLocaleString(tr('zh-CN','en-US'))))+'</span>'+saveButton(p)+'</div>').join('')+'</div>';
+      count(projects.length)+(isNew?' sorted by repository creation date.':' sorted by total GitHub stars.'), isNew?'rankNew':'rankHot', projects.length))+'<div class="ranking-tabs"><a href="#charts/hot" '+(!isNew?'aria-current="page"':'')+'>'+tr('热度榜',"Most starred")+'</a><a href="#charts/new" '+(isNew?'aria-current="page"':'')+'>'+tr('新作榜',"Newest")+'</a></div><p class="snapshot-note">'+tr('最近有资料更新于 ',"Last catalog update on ")+esc(date(lastCheck))+tr(' · 各项目核对日期见详情，不代表 GitHub 全站排行或本周涨幅。'," · See each project for its last check. Rankings cover this catalog only and show totals, not weekly growth.")+'</p><div class="ranking-table"><div class="ranking-table-head"><span>'+tr('排名 / 项目',"Rank / Project")+'</span><span>'+tr('创意方向',"Topic")+'</span><span>'+(isNew?tr('仓库创建时间','Created'):'GitHub Star')+'</span><span>Star</span></div>'+list.map((p,i)=>'<div class="ranking-table-row"><span class="table-project"><span class="rank-number">'+String(i+1).padStart(2,'0')+'</span><a href="'+projectLink(p.id)+'">'+art(p)+'<span><strong>'+esc(p.name)+'</strong><small>'+esc(p.subtitle)+'</small></span></a></span><span class="table-topic">'+esc(p.tags[0])+'</span><span class="table-value">'+(isNew?esc(date(repositories[p.id]?.createdAt)):icon('star')+esc((repositories[p.id]?.stars??tr('待更新',"Pending")).toLocaleString(tr('zh-CN','en-US'))))+'</span>'+saveButton(p)+'</div>').join('')+'</div>';
   }
   const empty=(title,description)=>'<div class="discovery-empty">'+icon('folder')+'<h2>'+esc(title)+'</h2><p>'+esc(description)+'</p><a class="button button-primary" href="#discover">'+tr('返回发现页',"Back to Discover")+'</a></div>';
   function activateNav(route) {
@@ -647,17 +661,30 @@
       if(label)label.textContent=liked?tr('已 Star',"Starred"):'Star';
     });
   }
+  function detailStats(stats,p) {
+    const repo=repositories[p.id]||{};
+    const checked=repo.starsCheckedAt||repo.checkedAt||snapshot.checkedAt;
+    const value=Number.isFinite(repo.stars)?repo.stars.toLocaleString(tr('zh-CN','en-US')):tr('待更新',"Pending");
+    stats.innerHTML='<span>'+icon('star')+esc(value)+tr(' GitHub Star',' GitHub stars')+
+      '</span><span>'+esc(repo.language||p.tags[0])+'</span><span>'+tr('Star 核对 ',"Stars checked ")+esc(date(checked))+'</span>';
+  }
   function onProject(p) {
     document.body.classList.add('is-project');activateNav('project');
     const head=$('.project-head'),b=document.createElement('div');b.className='detail-breadcrumb';b.innerHTML='<a href="'+sectionLink('discover')+'">'+tr('发现灵感',"Discover")+'</a>'+icon('chevron')+'<span>'+esc(p.name)+'</span>';head.before(b);
-    const stats=document.createElement('div');stats.className='detail-stats';stats.innerHTML='<span>'+icon('star')+esc(stars(repositories[p.id]?.stars)) + tr(' GitHub Star',' GitHub stars') + '</span><span>'+esc(repositories[p.id]?.language||p.tags[0])+'</span><span>'+tr('数据核对 ',"Checked ")+esc(date(repositories[p.id]?.checkedAt||snapshot.checkedAt))+'</span>';$('.project-subtitle').after(stats);
+    const stats=document.createElement('div');
+    stats.className='detail-stats';
+    stats.dataset.project=p.id;
+    detailStats(stats,p);
+    $('.project-subtitle').after(stats);
     if (p.evaluation) {
       const note=document.createElement('details');
       note.className='evaluation-note';
       const reasons=Array.isArray(p.evaluation.reasons)?p.evaluation.reasons:[];
+      const reviewed=repositories[p.id]?.checkedAt;
+      const reviewDate=reviewed?' · '+tr('评分日期 ',"Review date ")+esc(date(reviewed)):'';
       note.innerHTML='<summary>'+tr('收录理由 · ',"Why this project · ")+esc(p.evaluation.score)+tr(' 分'," points")+'</summary><strong>'+
-        (p.evaluation.mode==='model'?tr('模型辅助筛选',"AI-assisted selection"):tr('规则筛选',"Rule-based selection"))+'</strong><ul>'+
-        reasons.map(reason=>'<li>'+esc(reason)+'</li>').join('')+'</ul>';
+        (p.evaluation.mode==='model'?tr('模型辅助筛选',"AI-assisted selection"):tr('规则筛选',"Rule-based selection"))+reviewDate+'</strong><ul>'+
+        reasons.map(reason=>'<li>'+esc(String(reason).replace(/^(社区使用 [0-9]+\/7：)累计 /,'$1评分时累计 '))+'</li>').join('')+'</ul>';
       const evidence=$('.guide-evidence');
       if (evidence) evidence.append(note);
       else head.after(note);
@@ -731,6 +758,12 @@
       // Failed or offline requests do not emit catalog-updated. Only replace our own pending view.
       if(target?.querySelector('.feature[aria-busy]'))render(target,'discover');
     });
+    window.addEventListener('atlas:catalog-updated',()=>{
+      // Refresh only the metadata, keeping the currently playing demo in place.
+      const stats=$('.detail-stats[data-project]');
+      const project=stats&&find(stats.dataset.project);
+      if(project)detailStats(stats,project);
+    });
     window.addEventListener('atlas:account',syncSaved);
     window.addEventListener('storage',event=>{if(!account?.user&&event.key==='atlas-favorites-v2')syncSaved();});
     document.querySelectorAll('[data-icon]').forEach(n=>{n.innerHTML=icon(n.dataset.icon);});refreshSaved();
@@ -742,7 +775,10 @@
       if(save){toggleSaved(save);return;}
       const filter=event.target.closest('[data-facet],[data-clear-filters]');
       if(filter){changeFilters(filter);return;}
-      if(event.target.closest('[data-random]')&&projects.length)location.hash=projects[Math.floor(Math.random()*projects.length)].id;
+      if(event.target.closest('[data-random]')){
+        const active=projects.filter(p=>!p.archived);
+        if(active.length)location.hash=active[Math.floor(Math.random()*active.length)].id;
+      }
       if(event.target.closest('#global-search-clear'))clearSearch();
     });
     const field=$('#global-search'), clear=$('#global-search-clear');
@@ -766,5 +802,5 @@
       if(event.key==='Escape'&&!event.isComposing){event.preventDefault();clearSearch();}
     });
   }
-  window.ATLAS_DISCOVERY={init,render,onProject,notify,starFeedback,selectFilter,openingMedia,originals,previews,featuredPoster,stopFilm:()=>stopPreview?.()};
+  window.ATLAS_DISCOVERY={init,render,onProject,notify,starFeedback,selectFilter,openingMedia,originals,previews,featuredPoster,featuredStill,hasCover,coverTier,stopFilm:()=>stopPreview?.()};
 })();

@@ -236,6 +236,16 @@ class PublicDocumentTests(unittest.TestCase):
             self.assertIn(f'href="/{lang}/latest"', html(f"/{lang}/", catalog))
             self.assertNotEqual(schema(latest)["description"], schema(html(f"/{lang}/charts", catalog))["description"])
 
+    def test_archived_stays_addressable_and_unillustrated_low_star_projects_follow_others(self):
+        catalog = {"projects": [
+            {"id": "old", "name": "Older", "category": "creation", "archived": True},
+            {"id": "low", "name": "Low", "category": "creation"},
+            {"id": "high", "name": "High", "category": "creation"}],
+            "repositories": {"low": {"stars": 200}, "high": {"stars": 201}}}
+        items = schema(html("/zh/topic/creation", catalog))["mainEntity"][0]["itemListElement"]
+        self.assertEqual([entry["name"] for entry in items], ["High", "Low"])
+        self.assertIn("/zh/projects/old", seo.render("/sitemap.xml", TEMPLATE, catalog)[1])
+
     def test_topic_links_match_curated_order_and_current_categories(self):
         catalog = {"projects": [
             dict(self.catalog["projects"][0], category="companions"),
@@ -243,6 +253,8 @@ class PublicDocumentTests(unittest.TestCase):
             {"id": "second", "name": "Second", "category": "companions", "discoveredAt": "2026-08-02T00:00:00Z"},
             {"id": "third", "name": "Third", "category": "other"},
         ]}
+        # Keep the two image-less fixtures in the regular tier for this ordering check.
+        catalog["repositories"] = {"first": {"stars": 221}, "second": {"stars": 201}}
         for lang, name in (("zh", "AI 陪伴"), ("en", "AI companions")):
             root = "/" + lang + "/"
             index = html(root + "topics", catalog)

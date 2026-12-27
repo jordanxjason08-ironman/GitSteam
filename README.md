@@ -2,7 +2,7 @@
 
 GitSteam 是一个支持中、英、日、韩、西五种语言的 GitHub 创意项目发现网站。独立开发者和创作者可以先看作者演示、读上手指南，再到原仓库查看代码或下载发行版。
 
-[打开中文站](https://gitsteam.51winwin.com/zh/?utm_source=github) · [逛项目榜单](https://gitsteam.51winwin.com/zh/charts?utm_source=github) · [English README](README.en.md) · [日本語版](https://gitsteam.51winwin.com/ja/) · [한국어판](https://gitsteam.51winwin.com/ko/) · [Español](https://gitsteam.51winwin.com/es/?utm_source=github) · [Guía en español](README.es.md)
+[打开中文站](https://gitsteam.51winwin.com/zh/?utm_source=github) · [逛项目榜单](https://gitsteam.51winwin.com/zh/charts?utm_source=github) · [English README](README.en.md) · [日本語版](https://gitsteam.51winwin.com/ja/) · [한국어판](https://gitsteam.51winwin.com/ko/) · [Español](https://gitsteam.51winwin.com/es/?utm_source=github) · [Guía en español](README.es.md) · [更新日志](CHANGELOG.md)
 
 **像逛 Steam 一样逛 GitHub。** 打开游戏商店时，你可能还不知道想玩什么。看完几段预告片，愿望单里却多了好几款游戏。
 
@@ -47,7 +47,7 @@ https://github.com/user-attachments/assets/c5698c1d-3443-4ebe-b436-f0c2a2a74aaa
 
 首页可以切换推荐，点击「观看演示」打开当前画面对应的视频、图片、动图或音频。按 ⌘K 或 Ctrl+K 快速搜索，支持中、英、日、韩、西五种语言、同义词和拼写容错。桌面从左栏切换栏目，手机从底栏切换。右上角的「…」可打开快速查找、最近浏览和管理入口。
 
-**榜单怎么排？** [热榜和新作榜](https://gitsteam.51winwin.com/zh/charts) 只比较 GitSteam 已收录的项目。热榜按各仓库最近一次采集时的累计 GitHub Star 数排序，新作榜按仓库创建时间排序。各仓库的采集时间可能不同。
+**榜单怎么排？** [热榜和新作榜](https://gitsteam.51winwin.com/zh/charts) 只比较 GitSteam 已收录的项目。热榜按各仓库最近一次核对的累计 GitHub Star 数排序，新作榜按仓库创建时间排序。每个项目详情页都标有 Star 核对日期。
 
 **在 GitSteam 点 Star 会同步到 GitHub 吗？** 游客的 Star 只留在当前浏览器。如果你已登录但未开启 GitHub 同步，Star 只存入本站账号，可跨设备查看。最近浏览记录只保存在本机。
 
@@ -71,9 +71,9 @@ GitSteam 的名称由 Git 和 Steam 连写而成。引用网站时，请附上�
 
 - 使用 [中文](https://gitsteam.51winwin.com/zh/)、[English](https://gitsteam.51winwin.com/en/)、[日本語](https://gitsteam.51winwin.com/ja/)、[한국어](https://gitsteam.51winwin.com/ko/) 或 [Español](https://gitsteam.51winwin.com/es/) 链接直接进入对应版本。[首页](https://gitsteam.51winwin.com/) 可根据地区和浏览器语言自动选择，页头和登录窗口都能切换，浏览器会记住选择。五个版本共用同一目录和账号。
 - 日文可搜「デスクトップマスコット」，韩文可搜「데스크톱 펫」，西语可搜「mascota de escritorio」。项目资料变更且本地稿尚未更新时，显示可用英文或提供原始来源。管理后台保留中英文。
-- [管理后台](https://gitsteam.51winwin.com/manage#updates) 的流量看板、采集设置与候选区需要独立的管理账号。只有站主指定的 GitHub 数字 ID 所关联的账号能看到菜单入口。个人注册不会获得管理权限。
+- [管理后台](https://gitsteam.51winwin.com/manage#updates) 和反馈收件箱仅对绑定了指定 GitHub 数字 ID 的站主账号开放。站主登录后从菜单直接进入。普通账号和游客无法通过链接访问。
 
-公网后台由独立的 systemd 服务持续运行，开发机关闭后仍按每周计划采集。管理入口使用独立的 HTTPS 登录，服务端再次校验管理请求。公开状态接口仅返回目录版本。浏览、搜索和演示均可匿名访问。
+公网后台由独立的 systemd 服务持续运行，开发机关闭后仍按每周计划采集。服务端会逐次核对管理请求的登录状态和当前绑定。公开状态接口仅返回目录版本。浏览、搜索和演示均可匿名访问。
 
 ## 流量看板如何估算使用人数？
 
@@ -131,9 +131,15 @@ python3 -m backend --host 127.0.0.1 --port 4183
 
 ## 自动发现
 
-默认每周更新，每批最多处理 8 个新仓库。来源主题覆盖创意编程、生成艺术、动画、AI Agent 和桌宠。页面可立即更新，也可以提交一个公开 GitHub 仓库地址。设置支持每周、每 30 天或仅手动，以及优先查看分数和批量数量。
+已收录仓库的累计 Star 单独分批核对。手动固定到首页的项目满 1 小时进入刷新队列，其余项目满 6 小时进入。遇到限流、超时或无法确认原仓库时保留旧值。此任务只读取公开数据，不会替用户点星，也不占用每周新项目名额。
 
-规则依据受众相关度、实际演示、使用说明、维护、许可证及社区使用情况评分。新项目全部进入候选区，按评分从高到低排列。默认 70 分仅用于提示优先查看。管理员可查看评分依据、选择暂不收录，或点「收录到网站」公开项目。规则评分不调用模型。
+默认每周四北京时间 09:00 采集，目标是 16 个新候选。来源不足或限流时按实际结果保留。来源主题覆盖创意编程、生成艺术、动画、AI Agent 和桌宠。页面可立即更新，也可以提交一个公开 GitHub 仓库地址。设置支持每周、每 30 天或仅手动，以及优先查看分数和批量数量。
+
+规则依据受众相关度、实际演示、使用说明、维护、许可证及社区使用情况评分。新项目全部进入候选区。无图项目在超过 200 Star 时保留正常顺序，其余无图项目后排。组内优先看评分，同分优先看 Star。默认 70 分仅用于提示优先查看。管理员可查看评分依据、选择暂不收录，或点「收录到网站」公开项目。规则评分不调用模型。
+
+粘贴 GitHub 仓库地址后点「采集这个项目」，再点「查看这个候选」跳到审核卡片。重复提交已收录仓库会更新资料，不影响周四计划。「首页大屏」可看图、搜索和预览，点「保存大屏」才会更新推荐。
+
+在「30 天复查」中可以继续推荐、归档或恢复。归档会退出推荐，仍可搜索、收藏和下载。下载由 GitHub 直接提供，需能访问相应文件地址。
 
 程序提取 README 和仓库官方首页里的媒体地址，解析相对路径、去重、排除徽章并保留来源。媒体仍直接引用官方地址，不下载、转码或镜像。无法内嵌时提供原页入口。
 
@@ -200,6 +206,6 @@ node scripts/assemble.mjs
 
 ## 部署和数据边界
 
-[部署目录](deploy/) 提供 Nginx、systemd、地区判断和发布检查示例。对外部署前，请替换域名、证书路径、服务配置及 [公开网址](backend/seo.py) 中的 `SITE` 和 `SOURCE`，为管理入口单独设置认证。开发预览只供本机使用。账号和采集服务的生产模式由 `python3 -m backend --production` 启动，依赖服务管理器提供的凭据。
+[部署目录](deploy/) 提供 Nginx、systemd、地区判断和发布检查示例。对外部署前，请替换域名、证书路径、服务配置及 [公开网址](backend/seo.py) 中的 `SITE` 和 `SOURCE`，配置 GitHub 登录与站主的 `GITANIDEA_OWNER_GITHUB_ID`。缺少绑定或 ID 时生产管理页面拒绝访问。用新版 `deploy/prepare-management.py` 准备私有代理配置，先启用新后端，再加载对应的 Nginx 配置。开发预览只供本机使用。账号和采集服务的生产模式由 `python3 -m backend --production` 启动，依赖服务管理器提供的凭据。
 
 GitHub 登录和 Star 同步在生产配置中默认关闭，目前仅在 GitSteam 官网启用。自行部署时请检查 [GitHub 回调地址](backend/github_account.py) 和旧域名入口。项目和媒体归原作者所有，下载链接指向作者的 GitHub 发布页或文件。字体许可见 [dist/fonts/LICENSE.txt](dist/fonts/LICENSE.txt)。

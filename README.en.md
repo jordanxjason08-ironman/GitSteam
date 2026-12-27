@@ -2,7 +2,7 @@
 
 GitSteam is a directory of creative GitHub projects in English, Chinese, Japanese, Korean and Spanish. Independent developers and creators can watch demos, read practical guides, and follow links to the original code and releases.
 
-[Explore in English](https://gitsteam.51winwin.com/en/?utm_source=github) · [Browse the charts](https://gitsteam.51winwin.com/en/charts?utm_source=github) · [简体中文 README](README.md) · [日本語版](https://gitsteam.51winwin.com/ja/) · [한국어판](https://gitsteam.51winwin.com/ko/) · [Español](https://gitsteam.51winwin.com/es/?utm_source=github) · [Guía en español](README.es.md)
+[Explore in English](https://gitsteam.51winwin.com/en/?utm_source=github) · [Browse the charts](https://gitsteam.51winwin.com/en/charts?utm_source=github) · [简体中文 README](README.md) · [日本語版](https://gitsteam.51winwin.com/ja/) · [한국어판](https://gitsteam.51winwin.com/ko/) · [Español](https://gitsteam.51winwin.com/es/?utm_source=github) · [Guía en español](README.es.md) · [Changelog](CHANGELOG.md)
 
 **Browse GitHub like you browse Steam.** Half the fun is opening the store with no idea what to play and leaving with three new games on your wishlist.
 
@@ -45,7 +45,7 @@ https://github.com/user-attachments/assets/c5698c1d-3443-4ebe-b436-f0c2a2a74aaa
 
 Switch between featured projects on the [home page](https://gitsteam.51winwin.com/en/). Open a demo to browse videos, images, GIFs, and audio. If a source blocks embedding, follow the link to the creator's page. Press ⌘K or Ctrl+K to search in English, Chinese, Japanese, Korean or Spanish. Search handles synonyms and common spelling differences.
 
-**How are projects ranked?** The [charts](https://gitsteam.51winwin.com/en/charts) cover projects listed on GitSteam. Popularity uses total GitHub stars at each repository's last check. Newest sorts by repository creation date. Repositories may have different refresh times.
+**How are projects ranked?** The [charts](https://gitsteam.51winwin.com/en/charts) cover projects listed on GitSteam. Popularity uses total GitHub stars at each repository's last check. Newest sorts by repository creation date. The project page shows when the star count was checked. Pinned projects become eligible for a refresh after an hour and other published projects after six hours. Batches can take longer under rate limits. Failed checks preserve the previous count.
 
 **Does saving a star also star the GitHub repository?** Guest stars stay in this browser. If you sign in without enabling sync, stars stay in your GitSteam account and are available across devices. Recent views stay on this device.
 
@@ -67,7 +67,7 @@ Browse [topics](https://gitsteam.51winwin.com/en/topics) by use case, or see the
 
 ## Language and navigation
 
-Use the sidebar on desktop or the bottom navigation on mobile. The menu in the top right includes quick search, recent views, and the management link.
+Use the sidebar on desktop or the bottom navigation on mobile. The top-right menu includes quick search and recent views. The owner also sees a management link.
 
 Choose [English](https://gitsteam.51winwin.com/en/), [简体中文](https://gitsteam.51winwin.com/zh/), [日本語](https://gitsteam.51winwin.com/ja/), [한국어](https://gitsteam.51winwin.com/ko/) or [Español](https://gitsteam.51winwin.com/es/) for a fixed language. The [home page](https://gitsteam.51winwin.com/) uses your saved choice or selects a language using region and browser hints. Switch in the header or sign-in window. All editions share one catalog and account system.
 
@@ -95,7 +95,7 @@ For self-hosting, place the verified `ip2region_v4.xdb` and `ip2region_v6.xdb` f
 
 On the official site, sign in with GitHub or link your account and authorize GitSteam Star Sync to start syncing in one step. Signing in with a GitSteam password alone keeps sync off. Open your account to check the expiry or enable sync again. GitHub’s [public_repo scope](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps#available-scopes) includes write access to public code. GitSteam uses it only to verify your identity and check or add stars. Turn sync off for this session in your account or revoke the app in [GitHub settings](https://github.com/settings/applications).
 
-The sign-in prompt appears once per tab for guests. Browser-only stars stay separate from your account. Personal accounts have no administrative privileges.
+The sign-in prompt appears once per tab for guests. Browser-only stars stay separate from your account. Signing up does not grant administrative privileges.
 
 **Already have a GitSteam account?** Sign in with your password first. Use the invitation to link GitHub and keep your account and stars. If you choose “Not now,” you can still select “Link GitHub” from your account. Signing in directly with an unlinked GitHub account for the first time creates a separate GitSteam account. The two accounts won’t merge.
 
@@ -105,7 +105,7 @@ If you used a username before, verify your original username and password and li
 
 After enabling sync or returning to the site, you may see a one-time invitation to star GitSteam. It tells you whether the Star will sync to GitHub. You can decline or close it without saving anything. My Stars lists projects saved on GitSteam. A separate link opens your Stars on GitHub. GitSteam does not fetch or import your GitHub Star history.
 
-Only the site owner’s linked GitHub ID reveals the management link. The dashboard always requires separate administrator credentials.
+The owner signs in once with the account linked to the configured numeric GitHub ID. The server checks that session and the current link for every dashboard, inbox and management API request.
 
 **Moving from the old domain.** Project links redirect to GitSteam. Sign in again on the new domain to access your account stars. Open the [read-only list on the old domain](https://gitanidea.51winwin.com/local-stars) in your original browser to revisit and save browser-only stars on the new site. The list is never uploaded or merged automatically.
 
@@ -124,16 +124,20 @@ Alternatively, run `sh scripts/start-preview.sh`. Open the [local home page](htt
 | | Local preview | Hosted site |
 | --- | --- | --- |
 | Catalog | Starts with 16 curated projects and 1,340 media references. Additions stay in local SQLite. | Includes projects added to the live database. Cloning this repository does not copy live data. |
-| Management | Use `/#updates` on the loopback server. | [Management](https://gitsteam.51winwin.com/manage#updates) requires separate administrator credentials. The public status endpoint exposes only the catalog version. |
+| Management | Use `/#updates` on the loopback server. | [Management](https://gitsteam.51winwin.com/manage#updates) requires an active session for the linked site owner. The public status endpoint exposes only the catalog version. |
 | Scheduler | Runs while the local process is running. | A dedicated systemd service starts at boot and runs independently of your computer. |
 
 Media, release information, and discovery use external sources. GitSteam keeps links to the original media and its source pages. It does not mirror or transcode files.
 
 ## How discovery works
 
-By default, the scheduler checks weekly for up to eight new repositories across creative coding, generative art, animation, AI agents, and desktop companions. You can run a check immediately, submit a public GitHub repository URL, change the batch size or priority score, and choose weekly, every 30 days, or manual updates. After a restart, the service checks for missed runs. The management page shows progress, partial results, and failure reasons.
+By default, the scheduler checks every Thursday at 09:00 Beijing time (UTC+8) for up to 16 new repositories across creative coding, generative art, animation, AI agents, and desktop companions. You can run a check immediately, submit a public GitHub repository URL, change the batch size or priority score, and choose weekly, every 30 days, or manual updates. After a restart, the service checks for missed runs. The management page shows progress, partial results, and failure reasons.
 
-The rule-based score considers audience fit, demos, instructions, maintenance, licensing, and community adoption. Every new project enters the review queue, highest score first. The default priority score of 70 only highlights projects for review. Only an administrator can publish them.
+The rule-based score considers audience fit, demos, instructions, maintenance, licensing, and community adoption. Every new project enters the review queue. Projects without a cover appear lower unless they have more than 200 stars. Within each group, higher scores appear first and stars break ties. The default priority score of 70 only highlights projects for review. Only an administrator can publish them.
+
+Paste a public repository URL, click **Collect project**, then **Review this project**. Refreshing a published project keeps the same record and weekly schedule. Use **Browse covers** to preview a homepage slot before saving.
+
+After 30 days the owner can renew, archive or restore a recommendation. Archived projects remain searchable, downloadable and available in favorites. Files come directly from GitHub, so visitors need access to its download service.
 
 The service resolves relative media links from the repository README and official website, removes duplicates, and skips badges. Project guides use the available README content. If instructions are missing, GitSteam leaves those steps out. New projects use the original English description or README where available and otherwise link to the source.
 
@@ -186,6 +190,6 @@ node scripts/assemble.mjs
 
 ## Deployment and attribution
 
-The [deployment examples](deploy/) cover Nginx, systemd, regional language selection, and release checks. Set your own domains, certificates, service paths, and separate administrator credentials before hosting a site. Update `SITE` and `SOURCE` in [the public page renderer](backend/seo.py). Keep the development server on loopback. Production mode uses `python3 -m backend --production` with credentials provided by the service manager.
+The [deployment examples](deploy/) cover Nginx, systemd, regional language selection, and release checks. Set your own domains, certificates, service paths, GitHub sign-in settings and the owner’s numeric `GITANIDEA_OWNER_GITHUB_ID` before hosting a site. Run `deploy/prepare-management.py` to provision the private proxy configuration. Activate the new backend before reloading Nginx. Update `SITE` and `SOURCE` in [the public page renderer](backend/seo.py). Keep the development server on loopback. Production mode uses `python3 -m backend --production` with credentials provided by the service manager.
 
 GitHub sign-in and star syncing are off by default in production and currently enabled only on the official GitSteam site. Review the [OAuth callback origin](backend/github_account.py) and legacy links for your own deployment. Projects and media belong to their respective creators. Download links lead to the original GitHub releases or files. See the [font license](dist/fonts/LICENSE.txt) for the bundled typeface.

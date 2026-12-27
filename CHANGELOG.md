@@ -1,0 +1,27 @@
+# GitSteam 更新日志 · Changelog
+
+## 2026-12-27
+
+### 浏览与下载
+
+- **Star 数定期更新。** 已收录项目会分批核对 GitHub 累计 Star。详情页显示最近核对日期。遇到限流或超时，保留上次核实的数字。
+- **优先展示有图的项目。** 默认推荐中，缺少封面且 Star 未超过 200 的项目往后排。热度榜仍按累计 Star 排列，新作榜仍按仓库创建时间排列。
+- **归档后仍可访问。** 项目退出推荐后，仍可通过搜索、收藏和原链接打开，也可以继续下载。
+- **标明文件来源。** 在站内选好版本和系统后，浏览器直接从 GitHub 获取文件。下载需要能访问 GitHub 的文件服务。
+
+### 站主管理
+
+- 使用绑定的站主账号登录后，可以直接进入管理后台和反馈收件箱，无需再输入独立密码。其他账号和游客没有管理权限。
+- 自动采集默认安排在每周四北京时间 09:00，目标是 16 个新候选。不同主题轮流提供项目，个别采集失败时从同批结果中补缺。结果不足或限流时保留已完成的部分。
+- 粘贴仓库地址后，点「查看这个候选」就能定位到对应项目。新项目只在站主点击「收录到网站」后公开。手动采集不改变周四计划。
+- 首页大屏可以按封面选项目、搜索、只看有图或按 Star 排序。先预览构图，保存后再更新首页。
+- 「30 天复查」支持继续推荐、归档和恢复。没有准确收录日期的老项目从启用复查时开始计时，也可以提前处理。
+
+### English
+
+- GitSteam periodically checks GitHub star counts and shows the last check date. If a request fails, the last verified count stays visible.
+- Projects without a cover appear lower in recommendations unless they have more than 200 stars. The charts keep their original sorting rules.
+- Archived projects remain available through search, favorites and direct links. Release files and source archives download directly from GitHub.
+- The linked owner account can open the dashboard and feedback inbox without a second password. Other accounts and visitors have no management access.
+- Discovery now targets 16 new candidates every Thursday at 09:00 Beijing time (UTC+8). A pasted repository URL leads straight to its review card. Publishing still requires the owner's approval.
+- The owner can browse covers, preview homepage slots before saving, and review projects after 30 days to keep, archive or restore them.

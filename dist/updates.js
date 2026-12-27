@@ -34,7 +34,12 @@
 
   // Management requests and saved background jobs use the same server error codes.
   const errorMessages = {
-    management_required: 'Sign in to the admin panel to manage projects.',
+    invalid_review: 'Refresh the list and select a project and review action.',
+    review_missing: 'This project is not published. Refresh the list.',
+    review_pinned: 'Unpin this project and save the homepage before archiving.',
+    review_conflict: 'This project changed in another window. Refresh the list before reviewing it.',
+    featured_archived: 'This project is archived. Restore it or choose another project.',
+    management_required: 'Sign in with the linked site owner account to manage projects.',
     management_origin: 'GitSteam could not verify this request. Refresh the admin page and try again.',
     external_origin: 'This request came from another site. Try again from the local preview page.',
     external_host: 'Open the local preview at 127.0.0.1 or localhost and try again.',
@@ -42,7 +47,7 @@
     unknown_setting: 'Unsupported setting. Use only the fields on this page.',
     invalid_cadence: 'Choose Weekly, Every 30 days or Manual only as the update frequency.',
     invalid_threshold: 'Enter a whole number from 0 to 100 for the priority score. Your settings haven’t been saved.',
-    invalid_max_repos: 'Enter a whole number from 1 to 12 for projects per batch. Your settings haven’t been saved.',
+    invalid_max_repos: 'Enter a whole number from 1 to 16 for projects per batch. Your settings haven’t been saved.',
     invalid_auto_publish: 'New projects require manual review. Omit autoPublish or set it to false.',
     invalid_queries: 'Enter 1 to 5 GitHub queries with 3 to 250 characters each.',
     invalid_repository: 'Enter owner/repo or https://github.com/owner/repo without a branch or file path.',
@@ -150,6 +155,13 @@
         (Number.isFinite(p.score) ? ' · ' + p.score + t(' 分', ' pts') : ''));
     } else if (job.errors?.length) {
       feedback(esc(jobError(job.errors[0])));
+    } else if (job.submission) {
+      const submitted = job.submission;
+      feedback(esc(submitted.name) + (submitted.status === 'dismissed'
+        ? t(' 的资料已更新，仍在「暂不收录」。',' refreshed. It remains in Dismissed.')
+        : t(' 已采集到候选项目，等你决定是否收录。',' added to Candidates for your review.')) +
+        '<button class="button" type="button" data-locate="' + esc(submitted.id) + '">' +
+        t('查看这个候选','Review this project') + '</button>');
     } else if (job.counts?.candidates) {
       feedback(t('已采集，请在下方「候选项目」中查看评分和收录选项。', 'Collected. See Candidates below for the score and publishing options.'));
     } else {
@@ -157,13 +169,19 @@
     }
   }
 
+  function showReviewCount(status) {
+    const due = $('#review-due');
+    if (due) due.textContent = status.reviewDue > 0 ? t(' · ' + status.reviewDue + ' 项到期',' · ' + status.reviewDue + ' due') : '';
+  }
+
   function renderProgress(status) {
+    showReviewCount(status);
     const node = $('#discovery-progress');
     if (!node) return;
     const job = status.activeJob || status.lastJob || lastJob;
     const settings = status.settings || {};
     const counts = job && job.counts || {};
-    const cadence = settings.cadence === 'monthly' ? t('每 30 天', 'Every 30 days') : settings.cadence === 'manual' ? t('仅手动', 'Manual only') : t('每周', 'Weekly');
+    const cadence = settings.cadence === 'monthly' ? t('每 30 天', 'Every 30 days') : settings.cadence === 'manual' ? t('仅手动', 'Manual only') : t('每周四 09:00（北京时间）', 'Thursdays at 09:00 (UTC+8)');
     const next = settings.cadence === 'manual' ? t('由你点击开始', 'Start manually') : status.nextRunAt ? date(status.nextRunAt) + t('（北京时间）', ' (Beijing time)') : t('首次更新后安排', 'Scheduled after the first update');
     const model = status.modelConfigured ? t('规则评分 + 模型辅助', 'Rules with AI assistance') : t('规则评分', 'Rules');
     const errors = job && Array.isArray(job.errors) ? job.errors : [];
@@ -175,7 +193,7 @@
       (job?.finishedAt ? ' · ' + date(job.finishedAt) + t('（北京时间）', ' · Beijing time') : '') + '</p></div>' +
       '<button class="button button-primary" type="button" data-run ' + (runPending || running(job) ? 'disabled' : '') + '>' +
       (runPending || running(job) ? t('正在更新…', 'Updating…') : t('立即更新', 'Update now')) + '</button></div>' +
-      (job ? '<div class="update-counts"><span>' + t('已处理 ', 'Processed ') + '<strong>' + esc(counts.processed || job.done || 0) +
+      (job ? '<div class="update-counts"><span>' + t('已处理 ', 'Processed ') + '<strong>' + esc(job.done ?? counts.processed ?? 0) +
       '</strong> / ' + esc(job.total || counts.discovered || 0) + '</span>' + (counts.updated ? '<span>' + t('已更新 ', 'Refreshed ') + '<strong>' + esc(counts.updated) + '</strong></span>' : '') +
       '<span>' + t('进入候选 ', 'Candidates ') + '<strong>' + esc(counts.candidates || 0) + '</strong></span>' +
       (counts.failed ? '<span>' + t('待重试 ', 'To retry ') + '<strong>' + esc(counts.failed) + '</strong></span>' : '') + '</div>' : '') +
@@ -207,16 +225,145 @@
     mountedSettings = true;
   }
 
+  const starsOf = p => window.ATLAS_REPOSITORY_SNAPSHOT.repositories[p.id]?.stars;
+  const byPriority = (a,b) => (window.ATLAS_DISCOVERY?.coverTier?.(a) || 0) - (window.ATLAS_DISCOVERY?.coverTier?.(b) || 0)
+    || (starsOf(b) ?? -1) - (starsOf(a) ?? -1) || a.name.localeCompare(b.name);
+  const published = () => window.ATLAS_PROJECTS.filter(p => !p.archived);
+  const poster = p => safe(window.ATLAS_DISCOVERY?.featuredPoster?.(p));
+  const thumbnail = p => {
+    const url = poster(p);
+    return `<span class="featured-poster" aria-hidden="true"><span>${t('暂无封面','No cover')}</span>${url ?
+      '<img src="' + esc(url) + '" alt="" loading="lazy" decoding="async">' : ''}</span>`;
+  };
+  function loadThumbnails(root) {
+    root.querySelectorAll('img').forEach(image => {
+      const ready = () => { image.dataset.ready = 'true'; };
+      image.addEventListener('load', ready, {once:true});
+      if (image.complete && image.naturalWidth) ready();
+    });
+  }
+
+  let picker;
+  function chooseFeature(index) {
+    if (picker || !featured || savingPins) return;
+    const pins = pinDraft || featured.pins;
+    const automatic = featured.automaticIds.filter(id => !pins.includes(id));
+    const slots = pinDraft ? pins.map(id => id || automatic.shift()) : featured.ids;
+    const projects = published().sort(byPriority);
+    const occupied = id => pins.includes(id) && pins[index] !== id;
+    let selected = projects.find(p => p.id === slots[index]);
+    const number = index + 1;
+    const dialog = picker = document.createElement('dialog');
+    dialog.className = 'feature-picker';
+    dialog.setAttribute('aria-labelledby', 'picker-title');
+    dialog.innerHTML = `<div class="picker-heading">
+      <h2 id="picker-title">${t('为第 ' + number + ' 位选项目','Choose a project for slot ' + number)}</h2>
+      <button type="button" class="icon-button" aria-label="${t('关闭选图','Close picker')}" data-picker-close autofocus>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+      <div class="picker-workspace">
+        <div class="picker-tools">
+          <input type="search" aria-label="${t('搜索已收录项目','Search published projects')}" placeholder="${t('搜索名称、作者或用途','Name, owner or use')}" autocomplete="off">
+          <select aria-label="${t('项目排序','Sort projects')}">
+            <option value="default">${t('综合排序','Recommended')}</option>
+            <option value="stars">${t('Star 最多','Most stars')}</option>
+            <option value="new">${t('最近发现','Recently found')}</option>
+            <option value="name">${t('项目名称','Name')}</option>
+          </select>
+          <label><input type="checkbox"> ${t('只看有图','Covers only')}</label>
+        </div>
+        <div class="picker-grid" aria-label="${t('项目封面','Project covers')}"></div>
+        <div class="picker-stage">
+          <div class="picker-meta"><strong>${t('首页预览','Homepage preview')}</strong><span></span></div>
+          <div class="picker-still feature" aria-hidden="true"></div>
+          <div class="picker-details" aria-live="polite"></div>
+          <button class="button button-primary" type="button" data-picker-apply>${t('选到第 ' + number + ' 位','Use in slot ' + number)}</button>
+          <small>${t('选好后，点「保存大屏」才会生效。','Save features after selecting to apply changes.')}</small>
+        </div>
+      </div>`;
+    const field = dialog.querySelector('input'), sort = dialog.querySelector('select');
+    const coversOnly = dialog.querySelector('input[type="checkbox"]');
+    const grid = dialog.querySelector('.picker-grid'), apply = dialog.querySelector('[data-picker-apply]');
+    const still = dialog.querySelector('.picker-still'), details = dialog.querySelector('.picker-details');
+    const meta = dialog.querySelector('.picker-meta span');
+    function show(project) {
+      selected = project;
+      grid.querySelectorAll('[data-choice]').forEach(button =>
+        button.setAttribute('aria-pressed', String(button.dataset.choice === project?.id)));
+      apply.disabled = !project || occupied(project.id);
+      still.hidden = !project;
+      meta.textContent = project ? starCount(starsOf(project)) : '';
+      if (!project) {
+        still.replaceChildren();
+        details.textContent = t('请从列表中选择项目。','Choose a project from the list.');
+        return;
+      }
+      window.ATLAS_DISCOVERY.featuredStill(still, project);
+      details.innerHTML = projectAnchor(project) +
+        '<p>' + esc(project.subtitle || project.repo) + '</p>' +
+        (occupied(project.id) ? '<span>' + t('已固定到第 ' + (pins.indexOf(project.id)+1) + ' 位，请先取消原来的固定。',
+          'Already pinned to slot ' + (pins.indexOf(project.id)+1) + '. Unpin it there first.') + '</span>' : '');
+    }
+    function filter() {
+      const key = field.value.trim().toLowerCase();
+      const results = projects.filter(p => (!coversOnly.checked || poster(p))
+        && [p.name, p.repo, p.subtitle, ...p.tags].join(' ').toLowerCase().includes(key));
+      if (sort.value === 'stars') results.sort((a,b) => (starsOf(b) ?? -1) - (starsOf(a) ?? -1));
+      if (sort.value === 'new') results.sort((a,b) => (Date.parse(b.discoveredAt)||0) - (Date.parse(a.discoveredAt)||0));
+      if (sort.value === 'name') results.sort((a,b) => a.name.localeCompare(b.name));
+      grid.innerHTML = results.map(p => {
+        const position = pins.indexOf(p.id) + 1;
+        return `<button type="button" data-choice="${esc(p.id)}" title="${esc(p.name)}">${thumbnail(p)}
+          ${position ? '<b>' + t('第 ' + position + ' 位','Slot ' + position) + '</b>' : ''}
+          <strong>${esc(p.name)}</strong><small>${starCount(starsOf(p))}</small></button>`;
+      }).join('') || '<p>' + t('没有符合条件的项目，试试其他名称或取消「只看有图」。','No matches. Try a different name or turn off Covers only.') + '</p>';
+      grid.scrollTop = 0;
+      loadThumbnails(grid);
+      show(results.includes(selected) ? selected : results.find(p => !occupied(p.id)) || results[0]);
+    }
+    field.addEventListener('input', filter);
+    sort.addEventListener('change', filter);
+    coversOnly.addEventListener('change', filter);
+    grid.addEventListener('click', event => {
+      const choice = event.target.closest('[data-choice]');
+      if (choice) show(projects.find(p => p.id === choice.dataset.choice));
+    });
+    apply.addEventListener('click', () => {
+      if (!active() || !selected || apply.disabled) return;
+      const draft = [...(pinDraft || featured.pins)];
+      const id = selected.id;
+      if (!published().some(p => p.id === id) || draft.some((p,i) => i !== index && p === id)) {
+        details.textContent = t('项目状态已变化，请关闭选图后重新选择。','This project changed. Close the picker and choose again.');
+        apply.disabled = true;
+        return;
+      }
+      draft[index] = id;
+      editPins(draft);
+      dialog.close();
+    });
+    dialog.querySelector('[data-picker-close]').addEventListener('click', () => dialog.close());
+    const onRoute = () => dialog.close();
+    window.addEventListener('hashchange', onRoute);
+    dialog.addEventListener('close', () => {
+      window.removeEventListener('hashchange', onRoute);
+      dialog.remove();
+      picker = null;
+    }, {once:true});
+    document.body.append(dialog);
+    dialog.showModal();
+    filter();
+  }
+
   function featuredPanel() {
     return '<section id="featured-panel" class="update-panel" aria-labelledby="featured-title" tabindex="-1" hidden>' +
       '<div class="featured-heading"><h2 id="featured-title">' + t('首页大屏', 'Homepage features') + '</h2>' +
       '<a target="_blank" rel="noopener" href="/' + t('zh', 'en') + '/">' + t('查看首页', 'View homepage') + '</a></div>' +
-      '<p>' + t('首页只展示已收录项目。选择项目可固定位置，改回「自动推荐」即可取消固定。',
-        'Only published projects appear here. Pick a project to pin it in place, or choose Automatic to unpin it.') + '</p>' +
+      '<p>' + t('点「看图选项目」预览首页效果。改回「自动推荐」即可取消固定。',
+        'Browse covers to preview each slot. Choose Automatic to unpin a project.') + '</p>' +
       '<form id="featured-form"><div class="featured-slots">' + Array.from({length: 5}, (_, i) =>
         '<div class="featured-slot"><label for="featured-' + i + '">' + t('第 ' + (i + 1) + ' 位', 'Slot ' + (i + 1)) +
         ' · <span data-pin-mode></span></label><div class="featured-preview"></div>' +
-        '<select id="featured-' + i + '" data-slot="' + i + '"></select></div>').join('') +
+        '<div class="slot-tools"><button type="button" class="button" data-pick="' + i + '" aria-haspopup="dialog">' + t('看图选项目', 'Browse covers') + '</button>' +
+        '<select id="featured-' + i + '" data-slot="' + i + '"></select></div></div>').join('') +
       '</div><div class="featured-actions"><button type="submit" class="button button-primary" id="featured-save">' + t('保存大屏', 'Save features') +
       '</button><button type="button" class="button" id="featured-auto">' + t('全部改为自动', 'Set all to automatic') +
       '</button><button type="button" class="button" id="featured-undo">' + t('撤销更改', 'Undo changes') +
@@ -242,15 +389,18 @@
       featured = next;
     }
     if (!featured || !api.state.ready) return;
+    if (panel.hidden && location.search && new URLSearchParams(location.search).get('panel') === 'featured') {
+      requestAnimationFrame(() => { if (active()) panel.scrollIntoView({block:'start'}); });
+    }
     panel.hidden = false;
     $('#jump-featured').disabled = false;
-    const projects = new Map(window.ATLAS_PROJECTS.map(p => [p.id, p]));
+    const projects = new Map(published().map(p => [p.id, p]));
     const repositories = window.ATLAS_REPOSITORY_SNAPSHOT.repositories;
     const pins = pinDraft || featured.pins;
     const automatic = featured.automaticIds.filter(id => !pins.includes(id));
     const ids = pinDraft ? pins.map(id => id || automatic.shift()) : featured.ids;
     const options = '<option value="">' + t('自动推荐', 'Automatic') + '</option><optgroup label="' + t('固定项目', 'Pin a project') + '">' +
-      [...projects.values()].sort((a, b) => a.name.localeCompare(b.name)).map(p =>
+      [...projects.values()].sort(byPriority).map(p =>
         '<option value="' + esc(p.id) + '">' + esc(p.name) + (repositories[p.id]?.fullName ? ' · ' + esc(repositories[p.id].fullName.split('/')[0]) : '') +
         '</option>').join('') + '</optgroup>';
     panel.querySelectorAll('.featured-slot').forEach((slot, index) => {
@@ -266,6 +416,7 @@
         const taken = !!option.value && pins.includes(option.value) && option.value !== pins[index];
         if (option.disabled !== taken) option.disabled = taken;
       });
+      slot.querySelector('.slot-tools').querySelector('[data-pick]').disabled = savingPins;
       select.disabled = savingPins;
       if (select.value !== (pins[index] || '')) select.value = pins[index] || '';
       const key = JSON.stringify([api.state.catalogVersion, ids[index]]);
@@ -275,16 +426,10 @@
         preview.textContent = ids[index] ? t('正在读取项目…', 'Loading project…') : t('等待收录', 'No project yet');
         return;
       }
-      const url = safe(window.ATLAS_DISCOVERY?.featuredPoster?.(p));
-      preview.innerHTML = '<span class="featured-poster" aria-hidden="true"><span>' + esc(p.name) + '</span>' +
-        (url ? '<img src="' + esc(url) + '" alt="" loading="lazy" decoding="async">' : '') + '</span>' +
+      preview.innerHTML = '<button class="slot-picture" data-pick="' + index + '" type="button" aria-haspopup="dialog" aria-label="' +
+        t('预览第 ' + (index+1) + ' 位','Preview slot ' + (index+1)) + '">' + thumbnail(p) + '</button>' +
         projectAnchor(p) + '<span class="featured-stars">' + starCount(repositories[p.id]?.stars) + '</span>';
-      const image = preview.querySelector('img');
-      if (image) {
-        const ready = () => { image.dataset.ready = 'true'; };
-        image.addEventListener('load', ready, {once: true});
-        if (image.complete && image.naturalWidth) ready();
-      }
+      loadThumbnails(preview);
     });
     $('#featured-save').disabled = savingPins || !pinDraft;
     $('#featured-auto').disabled = savingPins || !pins.some(Boolean);
@@ -328,6 +473,7 @@
       featuredNotice(t('首页大屏已更新。', 'Homepage updated.'));
       try {
         await api.refresh(true);
+        if ($('#review-panel')?.open) $('#review-panel').dispatchEvent(new Event('review-refresh'));
       } catch {
         featuredNotice(t('已保存大屏设置，当前目录未刷新。请检查网络后刷新页面。', 'Saved. Check your connection and reload to refresh this catalog.'));
       }
@@ -348,6 +494,129 @@
     }
   }
 
+  function reviewPanel() {
+    return `<details class="update-panel" id="review-panel" tabindex="-1">
+      <summary>${t('30 天复查','30-day review')}<span id="review-due"></span></summary>
+      <p>${t('收录或继续推荐满 30 天后进入复查。没有收录日期的老项目从启用复查当天算起，可随时在「推荐中」提前查看。',
+        'Review projects 30 days after publication or renewal. For older projects without a publication date, the first check starts the clock. Review active projects anytime.')}</p>
+      <div class="review-tools">
+        <div class="traffic-controls" role="group" aria-label="${t('复查状态','Review status')}">
+          <button type="button" data-list="due" aria-pressed="true">${t('到期','Due')}</button>
+          <button type="button" data-list="active" aria-pressed="false">${t('推荐中','Active')}</button>
+          <button type="button" data-list="archived" aria-pressed="false">${t('已归档','Archived')}</button>
+        </div>
+        <input aria-label="${t('查找复查项目','Find project to review')}" type="search" placeholder="${t('名称或仓库','Name or repo')}">
+        <button type="button" class="button" data-reload>${t('刷新','Refresh')}</button>
+      </div>
+      <div class="review-message" role="status"></div><div class="review-rows"></div></details>`;
+  }
+
+  function mountReviews(panel) {
+    if (!panel) return;
+    let filter = 'due', records = [], confirmId = null, busy = false;
+    const rows = panel.querySelector('.review-rows'), notice = panel.querySelector('.review-message');
+    const field = panel.querySelector('input');
+    const labels = {
+      keep:t('继续推荐','Keep for 30 days'), archive:t('归档','Archive'), restore:t('恢复推荐','Restore'),
+      confirm:t('确认归档','Confirm archive'), cancel:t('取消','Cancel')
+    };
+    const button = action => `<button class="button" type="button" data-review="${action}">${labels[action]}</button>`;
+    function draw() {
+      const query = field.value.trim().toLowerCase();
+      const byId = new Map(window.ATLAS_PROJECTS.map(p => [p.id,p]));
+      const matches = records.filter(record => {
+        const p = byId.get(record.id);
+        return p && (filter === 'due' ? record.due : (filter === 'archived') === !!record.archivedAt)
+          && (p.name + ' ' + p.repo).toLowerCase().includes(query);
+      }).sort((a,b) => Number(b.due)-Number(a.due) || byPriority(byId.get(a.id),byId.get(b.id)));
+      rows.innerHTML = matches.map(record => {
+        const p = byId.get(record.id), stars = starsOf(p), score = p.evaluation?.score;
+        const pinned = featured?.pins.includes(p.id);
+        const high = stars > 200 || (poster(p) && score >= (api.state.status?.settings?.threshold ?? 70));
+        const hint = record.archivedAt ? t('已归档','Archived') : pinned ? t('大屏已固定','Pinned') :
+          high ? t('建议继续推荐','Consider keeping') : t('请人工判断','Check project');
+        const when = record.archivedAt ? date(record.archivedAt) :
+          (record.due ? t('已到期 · ','Due · ') : t('下次复查 · ','Next review · ')) + date(record.dueAt);
+        const confirm = record.id === confirmId;
+        const actions = confirm ? button('cancel') + button('confirm') : record.archivedAt ? button('restore') :
+          button('keep') + (pinned ? '' : button('archive'));
+        return `<div class="review-row" data-id="${esc(p.id)}">${thumbnail(p)}
+          <div>${projectAnchor(p)}<small>${starCount(stars)} · ${hint}${!poster(p) ? t(' · 无图',' · No cover') : ''}</small>
+          <small>${when}</small></div><div class="review-action">${confirm ?
+          '<span>' + t('退出推荐，仍可搜索、收藏和下载。','Remove from recommendations? Search, stars and downloads remain available.') + '</span>' : ''}${actions}</div></div>`;
+      }).join('') || '<p>' + (query ? t('没有匹配项目，请更换名称。','No match. Try another name.') :
+        filter === 'due' ? t('暂无到期项目。可在「推荐中」提前复查。','Nothing is due. Choose Active to review early.') :
+        t('当前列表没有项目。','This list is empty.')) + '</p>';
+      loadThumbnails(rows);
+    }
+    async function refresh(change) {
+      if (busy || !active()) return;
+      busy = true;
+      let saved = false;
+      panel.setAttribute('aria-busy','true');
+      const lock = value => panel.querySelectorAll('button,input').forEach(input => { input.disabled = value; });
+      lock(true);
+      notice.textContent = change ? t('正在保存复查结果…','Saving review…') : t('正在读取复查列表…','Loading reviews…');
+      try {
+        if (change) {
+          await api.request('/api/discovery/reviews',{method:'POST',body:JSON.stringify(change)});
+          saved = true;
+        }
+        const result = await api.request('/api/discovery/reviews');
+        if (!Array.isArray(result.items)) throw new Error(t('复查列表不完整，请刷新。','Incomplete review list. Refresh to retry.'));
+        const status = await api.status(true);
+        if (status.catalogVersion !== api.state.catalogVersion || !api.state.ready) await api.refresh(true);
+        if (!active() || !panel.isConnected) return;
+        renderFeatured(status.featured);
+        showReviewCount(status);
+        records = result.items;
+        confirmId = null;
+        draw();
+        notice.textContent = saved ? t('已保存。','Saved. ') + ({
+          keep:t('30 天后再次复查。','Review again in 30 days.'),
+          archive:t('项目已退出推荐，可在「已归档」中恢复。','Removed from recommendations. Restore from Archived.'),
+          restore:t('项目已恢复推荐。','Project restored.')
+        })[change.action] : '';
+      } catch (error) {
+        notice.textContent = (saved ? t('复查已保存，请刷新列表。','Saved. Refresh the list. ') : '') + errorText(error);
+        if (error.code === 'management_required' && active()) render(mounted,true);
+      } finally {
+        busy = false;
+        lock(false);
+        panel.removeAttribute('aria-busy');
+      }
+    }
+    panel.addEventListener('toggle', () => { if (panel.open) refresh(); });
+    field.addEventListener('input', () => { confirmId = null; draw(); });
+    panel.addEventListener('click', event => {
+      if (busy) return;
+      const target = event.target.closest('button');
+      if (!target) return;
+      if (target.hasAttribute('data-reload')) { refresh(); return; }
+      if (target.dataset.list) {
+        filter = target.dataset.list;
+        panel.querySelectorAll('[data-list]').forEach(btn => btn.setAttribute('aria-pressed', String(btn===target)));
+        confirmId = null;
+        draw();
+        return;
+      }
+      const action = target.dataset.review;
+      if (!action) return;
+      const id = target.closest('[data-id]').dataset.id;
+      if (action === 'archive' || action === 'cancel') {
+        confirmId = action === 'archive' ? id : null;
+        draw();
+        rows.querySelector('[data-review="cancel"]')?.focus({preventScroll:true});
+        return;
+      }
+      const record = records.find(item => item.id === id);
+      if (record && (action !== 'confirm' || confirmId === id)) {
+        refresh({id,action:action === 'confirm' ? 'archive' : action,revision:record.revision});
+      }
+    });
+    panel.addEventListener('review-refresh', () => { if (panel.open) refresh(); });
+  }
+
   function renderCandidates() {
     const node = $('#candidate-list');
     if (!node) return;
@@ -358,25 +627,26 @@
     if (!visible.length) {
       node.innerHTML = '<div class="candidate-empty"><h3>' + (candidateLoading ? t('正在读取候选项目', 'Loading candidates') :
         candidateFilter === 'dismissed' ? t('还没有暂不收录的项目', 'No dismissed projects') : t('当前没有待判断项目', 'No projects to review')) + '</h3><p>' +
-        (candidateLoading ? t('已收录的项目仍可正常浏览。', 'You can still browse published projects.') : t('采集到的新项目会在这里按评分从高到低排列。', 'New projects appear here in descending score order.')) + '</p></div>';
+        (candidateLoading ? t('已收录的项目仍可正常浏览。', 'You can still browse published projects.') : t('可以粘贴仓库地址，也可以等待下一次自动采集。', 'Paste a repository URL or wait for the next collection.')) + '</p></div>';
       return;
     }
     const priority = api.state.status?.settings?.threshold ?? 70;
     node.innerHTML = visible.map(item => {
       const project = item.project || {}, evaluation = item.evaluation || project.evaluation || {};
       const repository = item.repository || {};
-      const media = (project.media || []).find(value => ['image', 'gif'].includes(value.kind)) || (project.media || []).find(value => value.poster);
-      const image = media && (['image', 'gif'].includes(media.kind) ? media.url : media.poster);
+      const media = (project.media || []).find(m => !m.unavailable && (safe(m.poster) || ['image','gif'].includes(m.kind) && safe(m.url)));
+      const image = media && (safe(media.poster) || safe(media.url));
       const pending = mutations.has(item.id);
       const weaknesses = Array.isArray(evaluation.weaknesses) ? evaluation.weaknesses : [];
       const reasons = Array.isArray(evaluation.reasons) ? evaluation.reasons : [];
       const advice = !Number.isFinite(evaluation.score) ? '' :
         evaluation.score < priority ? t('建议暂缓', 'Lower priority') :
         weaknesses.length ? t('优先核实', 'Check details') : t('优先查看', 'High priority');
-      return '<article class="candidate-card"><div class="candidate-visual"><span>' + esc(project.name || repository.fullName) + '</span>' +
+      return '<article class="candidate-card" tabindex="-1" id="candidate-' + esc(item.id) + '"><div class="candidate-visual"><span>' + esc(project.name || repository.fullName) + '</span>' +
         (safe(image) ? '<img src="' + esc(safe(image)) + '" alt="' + esc(project.name) + t(' 官方展示', ' official preview') + '" loading="lazy">' : '') +
         '</div><div class="candidate-content"><div class="candidate-title"><h3>' + esc(project.name || repository.fullName) +
         '</h3><span class="candidate-score">' + (advice ? advice + ' · ' : '') + esc(evaluation.score == null ? t('待核对', 'Review pending') : evaluation.score + t(' 分', ' pts')) + '</span></div>' +
+        '<div class="candidate-stars">' + starCount(repository.stars) + (image ? '' : t(' · 暂无封面', ' · No cover')) + '</div>' +
         '<p>' + esc(project.subtitle || repository.description || t('官方简介尚未提供，请先查看仓库说明。', 'No official summary yet. Check the repository for details.')) + '</p>' +
         (reasons.length ? '<details class="score-breakdown"><summary>' + t('评分依据', 'Score breakdown') + '</summary><ul class="candidate-reasons">' +
           reasons.map(reason => '<li>' + esc(reason) + '</li>').join('') + '</ul></details>' : '') +
@@ -393,6 +663,30 @@
       image.addEventListener('error', () => { image.hidden = true; image.parentElement.classList.remove('has-image'); }, {once: true});
       if (image.complete && image.naturalWidth) ready();
     });
+  }
+
+  function setFilter(value) {
+    candidateFilter = value;
+    mounted.querySelectorAll('[data-candidate-filter]').forEach(button =>
+      button.setAttribute('aria-pressed', String(button.dataset.candidateFilter === value)));
+    renderCandidates();
+  }
+
+  async function locateCandidate(id) {
+    if (!items.some(item => item.id === id)) await candidates();
+    if (!active()) return;
+    const item = items.find(entry => entry.id === id);
+    if (!item) {
+      feedback(t('当前候选列表里没有这个项目，请刷新候选并核对收录状态。',
+        'This project is no longer in the list. Refresh Candidates and check its publication status.'));
+      return;
+    }
+    setFilter(item.status === 'dismissed' ? 'dismissed' : 'candidate');
+    const card = $('#candidate-' + CSS.escape(id));
+    if (card) {
+      card.focus({preventScroll:true});
+      card.scrollIntoView({block:'center'});
+    }
   }
 
   async function candidates() {
@@ -455,6 +749,11 @@
       if (indicator) indicator.textContent = running(lastJob) ? t('更新中', 'Updating') : '';
     } catch (error) {
       api.state.error = error;
+      if (management && error.code === 'management_required' && active()) {
+        render(mounted, true);
+        window.ATLAS_ACCOUNT?.refresh();
+        return;
+      }
       if (active()) {
         const node = $('#discovery-progress');
         if (node && !api.state.status) node.innerHTML = '<h2>' + t('暂时无法读取更新状态', 'Can’t load the update status') + '</h2><p>' + t('现有项目和输入已保留。', 'Your projects and input are still here.') + '</p>' +
@@ -518,21 +817,29 @@
       if (action === 'publish') {
         await api.refresh(true);
         await poll(true);
+        if ($('#review-panel')?.open) $('#review-panel').dispatchEvent(new Event('review-refresh'));
       }
       await candidates();
+      if ($('#repository-feedback')?.querySelector('[data-locate]')?.dataset.locate === id) {
+        feedback(action === 'publish' ? t('这个项目已收录。','Published.') : t('已移至「暂不收录」。','Moved to Dismissed.'));
+      }
       message(action === 'publish' ? t('项目已收录。可在「首页大屏」查看推荐顺序或固定位置。', 'Published. Check the homepage lineup or pin the project to a slot.') : t('已标记为暂不收录，之后可以重新收录。', 'Project dismissed. You can still publish it later.'), true);
     } catch (error) { message(error); }
     finally { mutations.delete(id); renderCandidates(); }
   }
 
-  function render(node) {
+  function render(node, denied = false) {
+    picker?.close();
     const personal = window.ATLAS_ACCOUNT;
-    // /manage is served only after the owner's separate authentication. Don't
-    // leave a previously open panel visible when a different member signs in.
+    // Remove stale management UI on logout or account switch. The API rechecks access.
     const restricted = location.protocol === 'https:' || personal?.githubEnabled;
-    if (restricted && (location.pathname !== '/manage' ||
-        (personal && (!personal.ready || personal.offline || (personal.user && !personal.showManagement))))) {
+    if (denied || restricted && (location.pathname !== '/manage' || !personal?.ready || personal.offline ||
+        !personal.user || !personal.showManagement)) {
       mounted = null;
+      api.state.status = lastJob = submittedId = null;
+      items = [];
+      featured = pinDraft = null;
+      pinsConflict = false;
       const checking = location.pathname === '/manage' && personal && !personal.ready;
       node.innerHTML = '<section class="discovery-empty"><h2>' + (checking ? t('正在确认账号…', 'Checking account…') :
         t('当前账号没有访问权限', 'Admin access required')) + '</h2>' +
@@ -542,10 +849,12 @@
     mounted = node;
     mountedSettings = false;
     node.innerHTML = '<div data-updates-root class="updates-page"><div class="discovery-title"><div><h1>' + t('管理后台', 'Admin panel') + '</h1>' +
-      '<p>' + t('查看网站流量，管理项目收录与自动更新。', 'Review website traffic, submissions and automatic updates.') + '</p></div>' +
+      '<p>' + (restricted ? t('查看网站流量，管理项目收录与自动更新。', 'Review website traffic, submissions and automatic updates.') :
+        t('本机试用，采集与收录仅保存在当前副本。','Local preview. Collection and publication only affect this copy.')) + '</p></div>' +
       '<div class="update-shortcuts"><button class="button" type="button" data-jump="discovery-progress">' + t('采集结果', 'Update results') +
       '</button><button class="button" type="button" data-jump="candidate-section">' + t('候选项目', 'Candidates') +
-      '</button><button class="button" type="button" id="jump-featured" data-jump="featured-panel" disabled>' + t('首页大屏', 'Homepage features') + '</button></div></div>' +
+      '</button><button class="button" type="button" id="jump-featured" data-jump="featured-panel" disabled>' + t('首页大屏', 'Homepage features') +
+      '</button><button class="button" type="button" data-jump="review-panel">' + t('30 天复查','30-day review') + '</button></div></div>' +
       '<section id="site-traffic" class="update-panel" aria-labelledby="traffic-title"></section>' +
       '<div id="updates-message" class="updates-message" hidden></div>' +
       '<section id="discovery-progress" class="update-panel" tabindex="-1" aria-label="' + t('自动采集状态', 'Discovery status') + '" aria-live="polite"><h2>' + t('正在读取更新状态', 'Loading update status') + '</h2></section>' +
@@ -553,15 +862,16 @@
       '<form id="repository-form" novalidate><label for="repository-url">' + t('GitHub 仓库地址（必填）', 'GitHub repository URL (required)') + '</label><input id="repository-url" name="repositories" type="text" ' +
       'placeholder="https://github.com/owner/repo" autocomplete="off" maxlength="250" required aria-describedby="repository-feedback"><button id="repository-submit" class="button button-primary" type="submit">' + t('采集这个项目', 'Collect project') + '</button><div id="repository-feedback" role="status"></div></form></section>' +
       '<section class="update-panel"><h2>' + t('自动更新设置', 'Automatic updates') + '</h2><form id="discovery-settings" novalidate><label for="discovery-cadence">' + t('更新频率', 'Update frequency') + '</label>' +
-      '<select id="discovery-cadence" name="cadence"><option value="weekly">' + t('每周', 'Weekly') + '</option><option value="monthly">' + t('每 30 天', 'Every 30 days') + '</option><option value="manual">' + t('仅手动', 'Manual only') + '</option></select>' +
+      '<select id="discovery-cadence" name="cadence"><option value="weekly">' + t('每周四 09:00（北京时间）', 'Thursdays at 09:00 (UTC+8)') + '</option><option value="monthly">' + t('每 30 天', 'Every 30 days') + '</option><option value="manual">' + t('仅手动', 'Manual only') + '</option></select>' +
       '<div class="settings-number-row"><label for="discovery-threshold">' + t('优先查看分数', 'Priority score') + '<input id="discovery-threshold" name="threshold" type="number" min="0" max="100" value="70" required></label>' +
-      '<label for="discovery-max">' + t('每批最多项目数', 'Projects per batch') + '<input id="discovery-max" name="maxRepos" type="number" min="1" max="12" value="8" required></label></div>' +
+      '<label for="discovery-max">' + t('每批最多项目数', 'Projects per batch') + '<input id="discovery-max" name="maxRepos" type="number" min="1" max="16" value="16" required></label></div>' +
       '<button class="button" type="submit">' + t('保存设置', 'Save settings') + '</button></form></section></div>' +
-      featuredPanel() +
-      '<section id="candidate-section" tabindex="-1" class="candidate-section"><div class="section-heading"><div><h2>' + t('候选项目 ', 'Candidates ') + '<span id="candidate-count">0</span></h2><p>' + t('按评分从高到低排列。点「收录到网站」后才会公开。', 'Highest scores first. Only projects you publish appear on the site.') + '</p></div>' +
+      featuredPanel() + reviewPanel() +
+      '<section id="candidate-section" tabindex="-1" class="candidate-section"><div class="section-heading"><div><h2>' + t('候选项目 ', 'Candidates ') + '<span id="candidate-count">0</span></h2><p>' + t('无图且未超过 200 Star 的项目排在后面。点「收录到网站」才会公开。', 'Projects without covers rank lower unless they exceed 200 stars. Only projects you publish appear on the site.') + '</p></div>' +
       '<button type="button" class="button" data-candidates-refresh>' + t('刷新候选', 'Refresh candidates') + '</button></div><div class="category-tabs" role="toolbar" aria-label="' + t('候选状态', 'Candidate status') + '">' +
       '<button type="button" data-candidate-filter="candidate" aria-pressed="' + (candidateFilter === 'candidate') + '">' + t('待判断', 'Needs review') + '</button>' +
       '<button type="button" data-candidate-filter="dismissed" aria-pressed="' + (candidateFilter === 'dismissed') + '">' + t('暂不收录', 'Dismissed') + '</button></div><div id="candidate-list"></div></section></div>';
+    mountReviews(node.querySelector('#review-panel'));
     window.ATLAS_TRAFFIC?.mount(node.querySelector('#site-traffic'));
     if (api.state.status) { renderProgress(api.state.status); fillSettings(api.state.status); renderFeatured(api.state.status.featured); }
     renderCandidates();
@@ -571,9 +881,14 @@
 
   document.addEventListener('click', event => {
     if (!active()) return;
+    const locate = event.target.closest('[data-locate]');
+    if (locate) { locateCandidate(locate.dataset.locate); return; }
+    const pick = event.target.closest('[data-pick]');
+    if (pick) { chooseFeature(Number(pick.dataset.pick)); return; }
     const jump = event.target.closest('[data-jump]');
     if (jump) {
       const section = $('#' + jump.dataset.jump);
+      if (section.id === 'review-panel') section.open = true;
       section.focus({preventScroll: true});
       section.scrollIntoView({block: 'start'});
       return;
@@ -588,12 +903,7 @@
     const dismiss = event.target.closest('[data-dismiss]');
     if (dismiss) mutate(dismiss.dataset.dismiss, 'dismiss');
     const filter = event.target.closest('[data-candidate-filter]');
-    if (filter) {
-      candidateFilter = filter.dataset.candidateFilter;
-      mounted.querySelectorAll('[data-candidate-filter]').forEach(button =>
-        button.setAttribute('aria-pressed', String(button === filter)));
-      renderCandidates();
-    }
+    if (filter) setFilter(filter.dataset.candidateFilter);
   });
 
   document.addEventListener('change', event => {
@@ -638,7 +948,7 @@
       const form = event.target, button = form.querySelector('button[type="submit"]');
       if (button.disabled) return;
       const payload = {};
-      for (const [name, label, min, max] of [['threshold', t('优先查看分数', 'Priority score'), 0, 100], ['maxRepos', t('每批最多项目数', 'Projects per batch'), 1, 12]]) {
+      for (const [name, label, min, max] of [['threshold', t('优先查看分数', 'Priority score'), 0, 100], ['maxRepos', t('每批最多项目数', 'Projects per batch'), 1, 16]]) {
         const input = form.elements[name], value = Number(input.value);
         if (!input.value.trim() || !Number.isInteger(value) || value < min || value > max) {
           input.setAttribute('aria-invalid', 'true'); input.focus();

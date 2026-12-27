@@ -9,6 +9,7 @@ from pathlib import Path
 from .content import parse_repository
 from .errors import DiscoveryError
 from .previews import FILE, selected
+from .store import lower_priority
 from .timeutil import parse_iso
 
 
@@ -144,13 +145,14 @@ def _static_data(file, variable):
     return json.JSONDecoder().raw_decode(js.partition(f"const {variable} = ")[2].lstrip())[0]
 
 
-def _topics(projects):
+def _topics(projects, repositories):
     # Match curated() and topicProjects() in discovery.js. A project matching
     # both selectors belongs in the collection only once.
     seeds = _static_data("discovery.js", "seedOrder")
     new = [key for key in projects if key not in seeds]
     new.sort(key=lambda k: _timestamp(projects[k].get("discoveredAt")), reverse=True)
-    ordered = new + [key for key in seeds if key in projects]
+    ordered = [key for key in new + seeds if key in projects and not projects[key].get("archived")]
+    ordered.sort(key=lambda k: lower_priority(projects[k], repositories.get(k, {})))
     result = {}
     for topic in _static_data("discovery.js", "topicData"):
         keys = [key for key in ordered if key in topic["ids"] or projects[key].get("category") == topic["id"]]
@@ -332,7 +334,9 @@ def _listing(origin, projects, repositories, lang, section, topics, featured):
     elif topic:
         listing("Projects in this topic" if en else "专题项目", rows(topic["keys"]))
     else:
-        order = dict.fromkeys([key for key in featured if key in projects] + list(projects))
+        remaining = sorted(projects, key=lambda k: (bool(projects[k].get("archived")),
+                                                     lower_priority(projects[k], repositories.get(k, {}))))
+        order = dict.fromkeys([key for key in featured if key in projects and not projects[key].get("archived")] + remaining)
         listing("All projects" if en else "全部项目", rows(order))
     title = heading + " · GitSteam" if section else heading
     return title, description, body, lists
@@ -449,13 +453,13 @@ def render(path, template, catalog, *, origin=SITE):
                               "Disallow: /local-stars\nDisallow: /preview-options.html\n"
                               f"Sitemap: {origin}/sitemap.xml\n")
     projects = {p["id"]: p for p in catalog["projects"] if re.fullmatch(_ID, p["id"])}
-    topics = _topics(projects)
+    repos = catalog.get("repositories", {})
+    topics = _topics(projects, repos)
     if path == "/sitemap.xml":
         return "application/xml", _sitemap(origin, projects, topics)
     if path == "/llms.txt":
         return "text/plain", _llms(origin, projects, topics)
     lang, section, key = _LOCALIZED.fullmatch(path).groups() if path != "/" else ("zh", None, None)
-    repos = catalog.get("repositories", {})
     if key and section.startswith("projects/"):
         if key not in projects:
             return None

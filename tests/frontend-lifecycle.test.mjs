@@ -402,7 +402,8 @@ test('a submitted repository stays in the scored review list until explicitly pu
   await respond('/api/discovery/management', status({activeJob:job, featured:featured()}));
   assert.match(feedback.innerHTML, /正在提取资料/);
   assert.equal(byId('repository-submit').disabled, true);
-  const result = {...job, state:'completed',phase:'completed',done:1,counts:{processed:1,candidates:1}};
+  const result = {...job, state:'completed',phase:'completed',done:1,counts:{processed:1,candidates:1},
+    submission:{id:'demo',name:'Demo <test>',status:'candidate'}};
   await tickPoll();
   await respond('/api/discovery/management', status({featured:featured(), lastJob:result}));
   await respond('/api/catalog', featuredCatalog());
@@ -411,6 +412,7 @@ test('a submitted repository stays in the scored review list until explicitly pu
     {id:'defer',status:'candidate',project:{name:'Slow'},evaluation:{score:30}}
   ]});
   assert.match(feedback.innerHTML, /已采集.*候选项目/);
+  assert.match(feedback.innerHTML, /Demo &lt;test&gt;.*data-locate="demo".*查看这个候选/);
   const list=byId('candidate-list').innerHTML;
   assert.match(list,/Demo &lt;test&gt;.*优先查看.*98 分.*评分依据.*收录到网站.*Slow.*建议暂缓.*30 分/);
   assert.equal(byId('candidate-count').textContent,'2');

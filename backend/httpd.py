@@ -119,14 +119,23 @@ class AtlasHandler(SimpleHTTPRequestHandler):
         if not head:
             self.wfile.write(raw)
 
+    def _read_cookie(self, key):
+        values = [part.strip()[len(key)+1:] for header in self.headers.get_all("Cookie", [])
+                  for part in header.split(";") if part.strip().startswith(key + "=")]
+        return values[0] if len(values) == 1 and re.fullmatch(r"[\w-]{43}", values[0], re.ASCII) else ""
+
     def _require_management(self):
-        # Only the authenticated Nginx management location can supply this value.
+        # Production requires both the private proxy channel and a live owner session.
         key = self.server.owner_key
         if key is not None:
-            supplied = self.headers.get_all("X-Atlas-Management", [])
+            supplied = self.headers.get_all("X-Atlas-Management-Session", [])
             if len(supplied) != 1 or not hmac.compare_digest(supplied[0].encode("latin-1"), key):
                 raise DiscoveryError("management_required", "此操作需要站点管理权限。",
-                                     "请使用管理入口登录。", status=403)
+                                     "请从本站管理入口重新进入。", status=403)
+            if (self.headers.get_all("X-Forwarded-Proto") != ["https"] or
+                    not self.server.accounts.is_owner(self._read_cookie("__Host-atlas"))):
+                raise DiscoveryError("management_required", "当前登录无法访问管理后台。",
+                                     "请回首页登录已绑定的站主账号，再从管理入口进入。", status=403)
         if self.command == "POST" and (not self.headers.get("Origin")
                 or self.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin"
                 or (key is not None and self.headers.get_all("X-Atlas-Client") != ["web"])):
@@ -217,19 +226,14 @@ class AtlasHandler(SimpleHTTPRequestHandler):
                 <p id="github-result" role="status" data-en="Checking GitHub authorization…">正在确认 GitHub 授权…</p><a href="/" data-en="Back to GitSteam">返回 GitSteam</a></main>
                 <script src="/locales.js?v=20261222-rail1" defer></script>
                 <script src="/i18n.js?v=20261219-manage1" defer></script>
-                <script src="/account.js?v=20261222-rail1" defer></script></body></html>""".encode()
+                <script src="/account.js?v=20261227-owner1" defer></script></body></html>""".encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(page)))
             self.end_headers()
             return self.wfile.write(page)
 
-        def read_cookie(key):
-            values = [part.strip()[len(key)+1:] for header in self.headers.get_all("Cookie", [])
-                      for part in header.split(";") if part.strip().startswith(key + "=")]
-            return values[0] if len(values) == 1 and re.fullmatch(r"[\w-]{43}", values[0], re.ASCII) else ""
-
-        token = read_cookie(name)
+        token = self._read_cookie(name)
         if "?" in self.path or "#" in self.path:
             raise DiscoveryError("invalid_query", "账号操作不接受网址参数。", "请在页面表单中提交。")
         if self.command != "POST":
@@ -246,7 +250,7 @@ class AtlasHandler(SimpleHTTPRequestHandler):
         action = path[len("/api/account/"):]
         lifetime = LIFETIME
         if action in ("feedback", "feedback/mine"):
-            guest = read_cookie(name + "-feedback") if not stamp else ""
+            guest = self._read_cookie(name + "-feedback") if not stamp else ""
             new_guest = not stamp and not guest
             if new_guest:
                 guest = secrets.token_urlsafe(32)
@@ -261,7 +265,7 @@ class AtlasHandler(SimpleHTTPRequestHandler):
             name += "-gh"
             lifetime = FLOW_TTL
         elif action == "github/finish":
-            state, cookie = self.server.accounts.finish_github(data, token, read_cookie(name + "-gh"),
+            state, cookie = self.server.accounts.finish_github(data, token, self._read_cookie(name + "-gh"),
                                                                 registration_ip=registration_ip)
         else:
             state, cookie = self.server.accounts.post(action, data, token, stamp, address,
@@ -300,8 +304,11 @@ class AtlasHandler(SimpleHTTPRequestHandler):
             self.send_error(404, "Project not found")
             return
         mime, content = page
+        return self._document(200, content, head, mime)
+
+    def _document(self, status, content, head, mime="text/html"):
         raw = content.encode("utf-8")
-        self.send_response(200)
+        self.send_response(status)
         self.send_header("Content-Type", mime + "; charset=utf-8")
         self.send_header("Content-Length", str(len(raw)))
         self.end_headers()
@@ -327,8 +334,24 @@ class AtlasHandler(SimpleHTTPRequestHandler):
                 return
             if seo.is_public_path(path) and self.server.template:
                 return self._public_page(path, head)
-            if path == "/manage" and self.server.owner_key is None:
-                self.path = "/index.html"
+            if path == "/manage":
+                if self.server.owner_key is None:
+                    self.path = "/index.html"
+                else:
+                    try:
+                        self._require_management()
+                    except DiscoveryError as exc:
+                        if exc.code != "management_required":
+                            raise
+                        body = ('<!doctype html><html lang="zh-CN"><meta charset="utf-8">'
+                                '<meta name="viewport" content="width=device-width,initial-scale=1">'
+                                '<meta name="color-scheme" content="dark"><title>GitSteam</title>'
+                                '<main><h1>仅站主可访问管理后台</h1><p>请回首页登录已绑定的站主账号。</p>'
+                                '<a href="/">返回 GitSteam 首页</a></main></html>')
+                        return self._document(403, body, head)
+                    if not self.server.template:
+                        raise DiscoveryError("management_unavailable", "管理页面暂时不可用。", "请稍后重试。", status=503)
+                    return self._document(200, self.server.template, head)
             if path.startswith("/api/account/"):
                 return self._account(path, head)
             if path == "/api/catalog":
@@ -347,6 +370,8 @@ class AtlasHandler(SimpleHTTPRequestHandler):
                 return self._json(200, {"catalogVersion": self.service.store.get_meta("catalogVersion", 1)}, head=head)
             if path.startswith("/api/discovery/"):
                 self._require_management()
+            if path == "/api/discovery/reviews":
+                return self._json(200, self.service.store.reviews(), head=head)
             if path == "/api/discovery/feedback":
                 query = urlsplit(self.path).query
                 if query and not re.fullmatch(r"before=[1-9][0-9]{0,17}", query):
@@ -414,6 +439,8 @@ class AtlasHandler(SimpleHTTPRequestHandler):
                 return self._json(200, self.service.update_settings(data))
             if path == "/api/discovery/featured":
                 return self._json(200, self.service.store.update_featured(data))
+            if path == "/api/discovery/reviews":
+                return self._json(200, self.service.store.review(data))
             if path == "/api/discovery/run":
                 keys = self.headers.get_all("Idempotency-Key", [])
                 if len(keys) > 1:

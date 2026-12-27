@@ -613,6 +613,22 @@ class Accounts:
         self._check_legacy_contact(db, row["id"], row["contact"])
         return row
 
+    def _owner_link(self, link):
+        return bool(link and re.fullmatch(r"[1-9][0-9]*", self.owner_github_id)
+                    and self.owner_github_id == str(link["github_id"]))
+
+    def is_owner(self, token):
+        """Check the current session and binding at the point of access, never a client hint."""
+        if not token or not self.github.enabled or not self.owner_github_id:
+            return False
+        with self._db() as db:
+            try:
+                member = self._member(db, token)
+            except DiscoveryError:
+                return False
+            link = db.execute("SELECT github_id FROM github_links WHERE member=?", (member["id"],)).fetchone()
+            return self._owner_link(link)
+
     def _state(self, db, member, token):
         saved = db.execute("SELECT project FROM favorites WHERE member=? ORDER BY project", (member["id"],))
         profile = db.execute("SELECT nickname, contact FROM login_ids WHERE member=?", (member["id"],)).fetchone()
@@ -625,8 +641,7 @@ class Accounts:
             uid = member["id"]
             link = db.execute("SELECT * FROM github_links WHERE member=?", (uid,)).fetchone()
             if link:
-                # Only controls navigation. Administrative requests still require independent authentication.
-                if self.owner_github_id == str(link["github_id"]):
+                if self._owner_link(link):
                     state["showManagement"] = True
                 sent = db.execute("SELECT project FROM github_sent WHERE member=? ORDER BY project", (uid,))
                 grant, _ = self._grant(db, token, uid, link["github_id"])
