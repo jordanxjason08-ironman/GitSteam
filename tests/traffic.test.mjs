@@ -37,6 +37,17 @@ test('delayed catalog results count once, and individual browsing details stay l
     assert.doesNotMatch(e.body,/kurocat|private/);
   }
 });
+test('only actual package, source and repository clicks notify the account, without link or tracking data',()=>{
+  const b=browser({privacy:{globalPrivacyControl:true}});
+  const calls=[];
+  b.window.ATLAS_ACCOUNT={afterProjectAction:(...args)=>calls.push(args)};
+  b.click('[data-download]'); b.click('.project-actions','/a/b/releases'); b.click('.other');
+  assert.equal(calls.length,0);
+  for (const link of ['.package-link','.source-download','.project-actions','.card-foot','.guide-evidence','.release-from'])
+    b.click(link);
+  assert.deepEqual(calls,[[],[],[],[],[],[]]);
+  assert.deepEqual(b.events,[]);
+});
 test('only coarse device and browser families are sent, including iPad desktop mode and embedded browsers',()=>{
   for (const [userAgent,device,family,touch=0] of [
     ['Windows NT 10.0 Chrome/128 Safari/537.36 Edg/128','desktop','edge'],
@@ -118,7 +129,7 @@ function dashboard(english=false, origins=null) {
   const refresh={},status={};
   const root={isConnected:true, querySelectorAll:()=>controls,addEventListener:(name,handler)=>{events[name]=handler;},
     querySelector:q=>q==='[data-report]'?output:q==='[data-refresh]'?refresh:status};
-  window.ATLAS_CATALOG={request:path=>new Promise((resolve,reject)=>pending.push({path,resolve,reject}))};
+  window.ATLAS_CATALOG={request:(path,options)=>new Promise((resolve,reject)=>pending.push({path,options,resolve,reject}))};
   window.ATLAS_TRAFFIC.mount(root);
   const click=dataset=>events.click({target:{closest:()=>dataset===refresh?refresh:{dataset}}});
   return {output, pending, status, chart, click, refresh:()=>click(refresh), select:value=>events.change({target:{value,matches:()=>true}})};
@@ -277,4 +288,76 @@ test('signup IPs require a detail request, disappear on collapse and ignore late
   await settle();
   assert.match(status.textContent,/重新登录管理后台/);
   assert.equal(body.innerHTML,'');
+});
+
+test('only the owner report checks GitSteam Stars, preserves counts on errors and discards late responses',async()=>{
+  for (const english of [false,true]) {
+    const handlers={},status={},body={replaceChildren(){this.innerHTML=''},querySelector(){return null}};
+    const panel={open:true,isConnected:true,querySelector:q=>q==='[data-origin-body]'?body:status,
+      addEventListener:(name,fn)=>{handlers[name]=fn}};
+    const d=dashboard(english,panel);
+    const show=n=>handlers.click({target:{closest:()=>({dataset:{originPage:String(n)}})}});
+    const locations={total:5,unrecorded:1,starCheck:{state:'due',checkedAt:null},
+      countries:[{country:'Japan',count:4,github:2,linked:3,starred:null,backfilled:1}]};
+    const verified={...locations,starCheck:{state:'fresh',checkedAt:'2026-12-28T12:25:00+08:00'},
+      countries:[{...locations.countries[0],starred:2}]};
+    d.pending.shift().resolve(sample());
+    await settle();
+    assert.equal(d.pending.length,0);
+    handlers.toggle();
+    d.pending.shift().resolve(structuredClone(locations));
+    await settle();
+    assert.match(body.innerHTML,english?/3 unverified/:/待核实 3 人/);
+    assert.equal(d.pending[0].path,'/api/discovery/registrations/stars');
+    assert.deepEqual(JSON.parse(d.pending[0].options.body),{});
+    assert.equal(d.pending[0].options.method,'POST');
+    d.pending.shift().resolve(verified);
+    await settle();
+    assert.match(body.innerHTML,english?/Starred\?/:/是否点 Star/);
+    assert.match(body.innerHTML.replace(/<[^>]*>/g,''),english?/2 starred 1 not starred 1 unlinked/:/已点 Star 2 人 未点 Star 1 人 未绑定 GitHub 1 人/);
+    assert.match(body.innerHTML,/12:25/);
+    show(1);
+    d.pending.shift().resolve({...verified,records:['yes','no','unlinked','unknown'].map((gitsteamStar,i)=>
+      ({gitsteamStar,member:i,name:'test',country:'Japan',created:'2026-12-19',method:'local'}))});
+    await settle();
+    assert.match(body.innerHTML,english?/GitHub not linked/:/未绑定 GitHub/);
+    assert.match(body.innerHTML,english?/Unverified/:/待核实/);
+    assert.match(body.innerHTML,english?/Not starred/:/未点 Star/);
+    assert.match(body.innerHTML,english?/>Starred<|>Starred\?/:/>已点 Star</);
+    show(0);
+    await settle();
+    assert.match(body.innerHTML,/12:25/);
+    assert.equal(d.pending.length,0);
+    for(const late of [false,true]){
+      panel.open=false;handlers.toggle();panel.open=true;handlers.toggle();
+      d.pending.shift().resolve(structuredClone(locations));await settle();
+      if (late) {panel.open=false;handlers.toggle();}
+      d.pending.shift().reject({status:503});await settle();
+      if(late) assert.equal(body.innerHTML,'');
+      else {
+        assert.match(body.innerHTML,/Japan/);
+        assert.match(body.innerHTML,english?/Reopen this section later/:/稍后重新展开注册地区/);
+      }
+    }
+  }
+});
+
+test('Star reminder outcomes use distinct confirmed Stars over displays, independent of site Stars and clicks',async()=>{
+  for(const english of [false,true]){
+    const view=dashboard(english), data=sample();
+    const row={total:164, pending:162, unconfirmed:2, skipped:0, shown:0, clicked:0, starred:0, checkedAt:null};
+    view.pending.shift().resolve({...data,starReminder:row});
+    await settle();
+    assert.match(view.output.innerHTML,english?/No confirmed displays/:/还没有确认显示的弹窗/);
+    assert.match(view.output.innerHTML,english?/2 unconfirmed/:/显示未确认 2 人/);
+    assert.match(view.output.innerHTML,/<dd>—<\/dd>/);
+    view.refresh();
+    view.pending.shift().resolve({...data,starReminder:{...row,shown:8,clicked:5,starred:3,pending:153,
+      skipped:1,delayed:true,checkedAt:'2026-12-17T12:30:02+08:00'}});
+    await settle();
+    assert.match(view.output.innerHTML,/<dd>37.5%<\/dd>/);
+    assert.match(view.output.innerHTML,english?/verification is delayed/:/核对延迟/);
+    assert.ok(view.output.innerHTML.includes('2026-12-17 12:30'));
+    assert.match(view.output.innerHTML,english?/1 skipped/:/已点星跳过 1 人/);
+  }
 });

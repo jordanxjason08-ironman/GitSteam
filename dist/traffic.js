@@ -121,8 +121,11 @@
     const link = event.target.closest('a');
     if (!link || link.hostname !== 'github.com') return;
     if (link.matches('.package-link, .source-download a')) count('download');
-    else if (link.matches('.project-actions a, .card-foot a, .guide-evidence a') &&
-      /^\/[^/]+\/[^/]+\/?$/.test(link.pathname)) count('repository');
+    else if (/^\/[^/]+\/[^/]+\/?$/.test(link.pathname)) {
+      if (link.matches('.project-actions a, .card-foot a, .guide-evidence a')) count('repository');
+      else if (!link.matches('.release-from a')) return;
+    } else return;
+    window.ATLAS_ACCOUNT?.afterProjectAction?.();
   }
   document.addEventListener('click', outgoing);
   document.addEventListener('auxclick', outgoing);
@@ -192,6 +195,34 @@
       aria-pressed="${view.metric==='returning'}"><span>${rateLabel}</span><strong>${percent(rate(row))}</strong>
       <span>${detail}${tracked?' · '+ratio(row):''}</span>
       <small>${t('间隔至少 30 分钟 · ','30+ min apart · ')+since+t(' 起统计',' onward')}</small></button></div>`;
+  }
+  function reminderResults(row) {
+    if (!row?.total) return '';
+    const {total,pending,unconfirmed,skipped,shown,clicked,starred} = row;
+    const conversion = percent(shown ? Math.round(1000*starred/shown) : null);
+    const counts = [t(`本批 ${fmt(total)} 人`,`${fmt(total)} targeted`),
+      t(`待提醒 ${fmt(pending)} 人`,`${fmt(pending)} pending`),
+      t(`显示未确认 ${fmt(unconfirmed)} 人`,`${fmt(unconfirmed)} unconfirmed`)];
+    if (skipped) counts.push(t(`已点星跳过 ${fmt(skipped)} 人`,`${fmt(skipped)} skipped (already starred)`));
+    const values = [[t('弹窗已显示','Shown'),fmt(shown)], [t('点击 Star 按钮','Button clicks'),fmt(clicked)],
+      [t('显示后点星','Starred after display'),fmt(starred)], [t('显示后点星率','Star rate'),conversion]];
+    const checked = row.checkedAt ? t('上次核对 ','Last check ')+timestamp(row.checkedAt)+t('（北京时间）',' (Beijing time)') : '';
+    const note = !shown ? t('还没有确认显示的弹窗，暂不计算点星率。','No confirmed displays yet. The rate will appear after the first one.') :
+      row.delayed ? t('GitHub 核对延迟，已保留确认结果，稍后自动重试。','GitHub verification is delayed. Confirmed results are saved. Checks will retry automatically.') :
+      t('按账号去重，仅计算 GitHub 已确认的点星。在 GitHub 页面点星可能稍后计入。',
+        'Each account counts once. Only confirmed GitHub Stars count. Stars on GitHub may appear later.');
+    return `<section class="reminder-results" aria-labelledby="reminder-title">
+      <div class="traffic-account-head"><h3 id="reminder-title">${t('Star 提醒效果','Star reminder results')}</h3>
+        <span>${counts.join(' · ')}</span></div>
+      <dl>${values.map(([label,value])=>`<div><dt>${label}</dt><dd>${value}</dd></div>`).join('')}</dl>
+      <p>${note}${checked?' '+checked:''}</p>
+      <details><summary>${t('点星率怎么算？','How is the Star rate calculated?')}</summary>
+        <p>${t('点星率 = 显示后给 GitSteam 点星的人数 ÷ 弹窗已显示人数。只统计本批，不受日期筛选影响。提醒已发出，但浏览器没确认弹窗在前台显示的，列入“显示未确认”。',
+          'The rate divides people who starred GitSteam after the reminder appeared by people whose browser confirmed a visible reminder. This batch covers all dates. Reminders issued without a display report are unconfirmed.')}</p>
+        <p>${t('点击包括“愿意”和“去 GitHub 点 Star”。仅点击、站内收藏和已有的 Star 都不算新增。站内同步可直接确认，跳转后约每 15 分钟核对一次。GitHub 记录可能延迟。确认后取消 Star 仍计入人数。',
+          'Clicks include both the sync and GitHub buttons. Clicks alone, local saves and prior Stars do not count. A new synced Star can be confirmed immediately. Public GitHub events are checked about every 15 minutes and may be delayed. Removing a confirmed Star does not reduce this count.')}</p>
+      </details>
+    </section>`;
   }
   const metricNotes = {
     returning:t('同一浏览器至少 30 分钟没有访问记录，再次访问算回访。回访率为时段内回访人数除以同一时段参与统计的访客数，两者分别去重。可识别近 30 天的访问，括号内为回访人数 / 统计访客。',
@@ -297,6 +328,39 @@
       <div class="timeline-bars ${byHour?'is-hour':points.length>7?'is-month':'is-week'}">${bars}</div></div>`;
   }
 
+  function signupStars(data) {
+    const check = data.starCheck || {};
+    const linked = data.countries.reduce((n,row)=>n + (row.linked || 0),0);
+    const starred = data.countries.reduce((n,row)=>n + (row.starred || 0),0);
+    const unlinked = data.total - data.unrecorded - linked;
+    const missing = t('未绑定 GitHub','Not linked to GitHub');
+    const counts = check.checkedAt ?
+      [t(`已点 Star ${fmt(starred)} 人`,`${fmt(starred)} starred`),
+       t(`未点 Star ${fmt(linked-starred)} 人`,`${fmt(linked-starred)} not starred`)] :
+      [t(`待核实 ${fmt(linked)} 人`,`${fmt(linked)} unverified`)];
+    counts.push(t(`${missing} ${fmt(unlinked)} 人`,`${fmt(unlinked)} unlinked`));
+    const stamp = check.checkedAt ? t(`上次核对 ${timestamp(check.checkedAt)}（北京时间）`,
+      `Last checked ${timestamp(check.checkedAt)} (Beijing time)`):'';
+    const warning = check.state==='authorize' ? t('请在站主账号中开启 GitHub Star 同步，再重新展开注册地区。','Enable GitHub Star sync for the owner account and reopen this section.') :
+      check.state==='failed' ? t('暂时无法核对完整的 GitHub 点星名单。请稍后重新展开注册地区。','Could not verify the full list on GitHub. Reopen this section later.') : '';
+    return `<div class="signup-star-overview"><strong>GitSteam</strong><span class="signup-star-totals">${counts.map(text=>`<span>${text}</span>`).join(' ')}</span>
+      ${stamp?`<span>${stamp}</span>`:''}</div>${warning?`<p role="status">${warning}</p>`:''}`;
+  }
+
+  function signupStarCounts(row) {
+    if (row.linked===0) return t('未绑定','Unlinked');
+    if (row.starred==null) return t('待核实','Unverified');
+    return `<span class="signup-star-counts"><span>${t('已点','Yes')} <strong>${fmt(row.starred)}</strong></span>
+      <span>${t('未点','No')} ${fmt(row.linked-row.starred)}</span></span>`;
+  }
+
+  function signupStarLabel(value) {
+    if (value==='yes') return '<strong>'+t('已点 Star','Starred')+'</strong>';
+    if (value==='no') return t('未点 Star','Not starred');
+    if (value==='unlinked') return t('未绑定 GitHub','GitHub not linked');
+    return t('待核实','Unverified');
+  }
+
   function registrationView(data) {
     const unknown = t('未识别','Unknown');
     const recorded = data.total - data.unrecorded;
@@ -306,18 +370,24 @@
     const summary = `<p>${note}</p>`;
     if (!recorded) return summary + `<p>${t('新账号注册或老账号下次登录后，这里会显示各国人数。','Country counts will appear after new signups or returning users sign in.')}</p>`;
     const countries = data.countries.map(row => `<tr><th scope="row">${escapeText(row.country || unknown)}</th>
-      <td><strong>${fmt(row.count)}</strong></td><td>${fmt(row.count-row.github)}</td><td>${fmt(row.github)}</td><td>${fmt(row.backfilled)}</td></tr>`).join('');
-    const table = `<div class="traffic-scroll" ${data.countries.length>5?'tabindex="0"':''}>
+      <td><strong>${fmt(row.count)}</strong>${row.backfilled?`<small class="signup-later">${t('补录','Later')} ${fmt(row.backfilled)}</small>`:''}</td>
+      <td>${fmt(row.count-row.github)}</td><td>${fmt(row.github)}</td>
+      <td>${signupStarCounts(row)}</td><td class="signup-extra">${fmt(row.backfilled)}</td></tr>`).join('');
+    const table = `${signupStars(data)}<div class="traffic-scroll" tabindex="0">
       <table aria-label="${t('各国注册人数','Accounts by signup country')}"><thead><tr>
       <th scope="col">${t('国家或地区','Country or region')}</th><th scope="col">${t('注册人数','Total')}</th>
-      <th scope="col">${t('普通注册','Local')}</th><th scope="col">GitHub</th>
-      <th scope="col">${t('其中补录','Of which added later')}</th></tr></thead><tbody>${countries}</tbody></table></div>
+      <th scope="col">${t('普通注册','Local')}</th><th scope="col">${t('GitHub 注册','GitHub')}</th>
+      <th scope="col">${t('是否点 Star','Starred?')}</th>
+      <th scope="col" class="signup-extra">${t('其中补录','Of which added later')}</th></tr></thead><tbody>${countries}</tbody></table></div>
+      <p>${t('按绑定的 GitHub 账号核对 GitSteam 仓库，含普通注册后绑定的账号。未绑定者不计入已点或未点。',
+        'Checks GitSteam on GitHub, including accounts linked after signup. Unlinked accounts are excluded from both counts.')}</p>
       <p>${t('人数已含补录。地区按 IP 估算，补录反映登录时的网络出口。','Counts include later entries. IP estimates for these entries reflect the location at sign-in.')}</p>`;
     const toggle = `<button type="button" aria-expanded="${!!data.records}" data-origin-page="${data.records?0:1}">${data.records ?
       t('收起注册明细','Hide details') : t('查看注册明细与 IP','View signups and IPs')}</button>`;
     if (!data.records) return summary + table + `<div class="traffic-controls">${toggle}</div>`;
     const records = data.records.map(row => `<li>
       <div><strong>${escapeText(row.name)}</strong> #${row.member}<br>${row.method==='github'?'GitHub':t('普通注册','Local')} · ${timestamp(row.created)}</div>
+      <span class="signup-star-status">${signupStarLabel(row.gitsteamStar)}</span>
       <span>${escapeText(row.country || unknown)} · ${escapeText(row.city || unknown)}</span>
       <div>${row.source==='login' ? t('注册 IP（登录补录）','Signup IP (added at sign-in)') : t('注册 IP','Signup IP')}<br>
         <code>${escapeText(row.ip || unknown)}</code></div></li>`).join('');
@@ -340,16 +410,35 @@
       body.replaceChildren();
       status.textContent = t('正在读取注册地区…','Loading signup locations…');
       try {
-        const data = !page && summary ? summary : await window.ATLAS_CATALOG.request(
+        let data = !page && summary ? summary : await window.ATLAS_CATALOG.request(
           '/api/discovery/registrations' + (page?'?page='+page:''));
         if (request!==serial || !panel.open || !panel.isConnected) return;
-        summary = {total:data.total,unrecorded:data.unrecorded,countries:data.countries};
+        // Render the country totals immediately. Fetch only this repository's Star status
+        // through the owner channel, never from the public traffic or account requests.
+        if (page===undefined && data.starCheck?.state==='due' && data.countries.some(row=>row.linked)) {
+          body.innerHTML = registrationView(data);
+          status.textContent = t('正在核对 GitSteam 的 GitHub Star…','Checking GitSteam Stars on GitHub…');
+          const details = body.querySelector('[data-origin-page]');
+          if (details) details.disabled=true;
+          try {
+            data = await window.ATLAS_CATALOG.request('/api/discovery/registrations/stars',
+              {method:'POST',body:'{}'});
+          } catch (error) {
+            if ([401,403].includes(error.status)) throw error;
+            data.starCheck.state='failed';
+          }
+          if (request!==serial || !panel.open || !panel.isConnected) return;
+        }
+        if (page && data.starCheck?.state==='due' && summary?.starCheck?.state==='authorize')
+          data.starCheck.state='authorize';
+        summary = {total:data.total,unrecorded:data.unrecorded,countries:data.countries,starCheck:data.starCheck};
         body.innerHTML = registrationView(data);
         status.textContent = '';
         if (page !== undefined) body.querySelector('[data-origin-page]')?.focus();
       } catch (error) {
         if (request!==serial || !panel.open || !panel.isConnected) return;
         summary = null;
+        body.replaceChildren();
         status.textContent = [401,403].includes(error.status) ?
           t('请重新登录管理后台，再打开注册地区。','Sign in to the admin panel again and reopen signup locations.') :
           t('无法读取注册地区，请检查网络后收起并重新打开。','Check your connection, then close and reopen signup locations.');
@@ -382,6 +471,7 @@
       `Accounts without a signup date (${fmt(values.undated)}) count only toward total accounts.`) : '';
     return `<div class="traffic-totals traffic-period" role="group" aria-label="${t('所选时段的指标','Period metrics')}">${totals(periodFields)}</div>
       ${retention(data,view)}
+      ${reminderResults(data.starReminder)}
       <section class="traffic-accounts" aria-labelledby="traffic-accounts-title">
         <div class="traffic-account-head"><h3 id="traffic-accounts-title">${t('全站账号','Site accounts')}</h3>
           <span>${t('当前总数不受日期筛选影响','All dates · current totals')}</span></div>

@@ -95,9 +95,9 @@ class DiscoveryService:
         thursday = local.replace(hour=9, minute=0, second=0, microsecond=0) + timedelta(days=(3 - local.weekday()) % 7)
         return iso(thursday if thursday > local else thursday + timedelta(days=7))
 
-    def start(self, *, previews=False, refresh_stars=False):
+    def start(self, *, previews=False, refresh_stars=False, reminder_accounts=None):
         if refresh_stars and self.star_worker is None:
-            refresher = StarRefresher(self.store, self.config)
+            refresher = StarRefresher(self.store, self.config, accounts=reminder_accounts)
             self.star_worker = threading.Thread(target=refresher.run, args=(self.stopped,),
                                                 name="atlas-star-counts", daemon=True)
             self.star_worker.start()

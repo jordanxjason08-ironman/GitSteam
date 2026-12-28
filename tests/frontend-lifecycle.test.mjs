@@ -160,6 +160,49 @@ function harness({hash = '#gh-202', updates = false, app = true, mobile = false}
   };
 }
 
+test('Back restores the clicked card after a list moves, and does not store the query in a URL', async () => {
+  const fixture=harness({hash:'', app:false});
+  const {window, context, document, main}=fixture;
+  const here=context.location, url='http://localhost/zh/#search';
+  here.href=url;
+  const href='/zh/projects/seed';
+  window.ATLAS_I18N={projectLink:id=>'/zh/projects/'+id};
+  let previous, offset=604, restored, from;
+  window.history={state:{},length:1,
+    replaceState(state){ this.state=state; },
+    pushState(state,_,path){ previous=this.state; this.state=state; here.href=new URL(path,url); this.length++; }
+  };
+  window.scrollTo=({top})=>{context.scrollY=top;};
+  const a=new Element('a',{href});
+  Object.assign(a,{origin:here.origin, pathname:href, hash:'', getAttribute:key=>a.attributes[key],
+    hasAttribute:key=>Object.hasOwn(a.attributes,key), getBoundingClientRect:()=>({top:offset-context.scrollY})});
+  const all=main.querySelectorAll.bind(main);
+  main.querySelectorAll=s=>s==='a[href]'?[a]:all(s);
+  const discovery=window.ATLAS_DISCOVERY;
+  discovery.listingState=()=>({query:'music',expanded:true});
+  discovery.render=(node,route,snapshot)=>{restored=snapshot;};
+  discovery.onProject=(p,origin)=>{from=origin;};
+  vm.runInContext(scripts['app.js'], context);
+  await fixture.respond('/api/catalog',catalog());
+  context.scrollY=460;
+  const event={type:'click',button:0,target:a,preventDefault(){this.defaultPrevented=true;}};
+  document.dispatchEvent({...event,metaKey:true});
+  assert.equal(here.href,url);
+  document.dispatchEvent(event);
+  assert.ok(event.defaultPrevented);
+  assert.equal(here.href,here.origin+href);
+  assert.equal(from,'search');
+  assert.equal(context.scrollY,0);
+  offset+=120;
+  window.history.state=previous;
+  here.href=url;
+  window.dispatchEvent({type:'popstate'});
+  window.dispatchEvent({type:'hashchange'});
+  assert.equal(restored.query,'music');
+  assert.equal(context.scrollY,580);
+  assert.equal(a.focused,true);
+});
+
 test('public polling uses only catalog version and refreshes without management data', async () => {
   const fixture = harness({hash:'#discover', updates:true});
   await fixture.respond('/api/catalog',catalog());

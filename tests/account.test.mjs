@@ -140,7 +140,7 @@ test('a previous session opens the one-time update and can be dismissed or switc
   assert.equal(c.account.dialogMode,'login');
   assert.equal(c.element('account-name-row').hidden,true);
   assert.equal(c.element('account-contact').autocomplete,'username');
-  assert.match(c.element('account-note').textContent,/30 天/);
+  assert.match(c.element('account-note').textContent,/90 天/);
   c.click('account-guest');
   c.window.dispatchEvent(new Event('online'));
   await c.reply('session',old);
@@ -330,7 +330,7 @@ function assertSyncNotice(c,english){
   const note=c.element('github-note');
   assert.ok(!note.hidden);
   assert.match(note.textContent,/public_repo/);
-  const terms=english?[/sync/i,/GitHub/,/15 days/,/read and write/i]:[/Star/,/同步到 GitHub 原仓库/,/15 天/,/公开仓库.*代码.*读写|读写.*公开仓库.*代码/];
+  const terms=english?[/sync/i,/GitHub/,/90 days/,/read and write/i]:[/Star/,/同步到 GitHub 原仓库/,/90 天/,/公开仓库.*代码.*读写|读写.*公开仓库.*代码/];
   for(const term of terms)assert.match(note.textContent,term);
 }
 
@@ -606,8 +606,8 @@ function syncFixture(seconds, english=false){
   }};
 }
 
-test('the open profile displays the local deadline and switches off at 15 days or an earlier session end',async()=>{
-  for(const [seconds,english] of [[15*86400,false],[90,true]]){
+test('the open profile displays the local deadline and switches off at 90 days or an earlier session end',async()=>{
+  for(const [seconds,english] of [[90*86400,false],[90,true]]){
     const {c,session,advance}=syncFixture(seconds,english);
     await c.reply('session',session);
     c.click('account-entry');
@@ -616,7 +616,16 @@ test('the open profile displays the local deadline and switches off at 15 days o
     assert.match(c.element('github-note').textContent,english?/local time.*this session only/:/本地时间.*仅影响本次登录/);
     let changed=0;
     c.window.addEventListener('atlas:account',()=>changed++);
-    advance(seconds*1000-1);
+    // A 90-day deadline needs several timers within the browser's signed 32-bit limit.
+    let remaining=seconds*1000-1;
+    while(remaining>2147483647){
+      advance(2147483647);
+      remaining-=2147483647;
+      assert.equal(c.account.github.connected,true);
+      assert.equal(changed,0);
+      assert.equal(c.requests.length,0);
+    }
+    advance(remaining);
     assert.equal(c.account.github.connected,true);
     assert.equal(c.requests.length,0);
     advance(1);
@@ -705,7 +714,7 @@ test('a linked account requests public_repo only when explicitly enabled and onl
   assert.equal(c.element('github-disconnect').hidden,true);
   assert.equal(c.element('github-unlink').hidden,false);
   assert.match(c.element('github-note').textContent,/@tester.*未开启.*public_repo.*公开仓库代码的读写权限/);
-  assert.match(c.element('github-note').textContent,/最长 15 天.*点 Star.*按需自动续期.*退出或关闭同步即停止/);
+  assert.match(c.element('github-note').textContent,/最长 90 天.*点 Star.*按需自动续期.*退出或关闭同步即停止/);
   assert.equal(c.requests.length,0);
   c.click('account-github');
   c.click('account-github');
@@ -750,7 +759,7 @@ test('turning off sync preserves login, link and Stars, and a subsequent Star st
   assert.equal(c.element('github-disconnect').hidden,true);
   assert.equal(c.element('account-github').hidden,false);
   assert.match(c.element('github-note').textContent,/Linked to @tester.*off.*public_repo.*read and write access to code in public repositories/);
-  assert.match(c.element('github-note').textContent,/up to 15 days.*syncs new Stars.*renews access as needed.*Signing out or turning off sync/);
+  assert.match(c.element('github-note').textContent,/up to 90 days.*syncs new Stars.*renews access as needed.*Signing out or turning off sync/);
   assert.equal(c.account.user,member.user);
   assert.deepEqual(c.account.favorites,['cat']);
   assert.equal(c.requests.length,0);
@@ -943,8 +952,12 @@ test('a confirmed callback asks for GitSteam only after a real grant, with no au
       assert.match(c.element('account-submit').textContent,/GitHub/);
       assert.equal(c.element('star-benefit').hidden,true);
       assert.equal(c.element('star-terms').hidden,true);
-      c.click('account-switch');
-      assert.equal(c.requests.length,0);
+      c.submit();
+      assert.equal(c.requests.length,1);
+      assert.deepEqual(JSON.parse(c.requests[0].options.body),{});
+      await c.reply('github/support',{...session,sync:'synced'});
+      assert.equal(c.element('account-dialog').open,false);
+      assert.match(c.messages.at(-1),english?/GitSteam is starred on GitHub/:/GitHub.*GitSteam.*感谢支持/);
     } else {
       assert.match(c.element('account-note').textContent,english?/My Stars.*saved on GitSteam/:/我的 Star.*以前在 GitSteam/);
       assert.match(c.element('star-benefit').textContent,english?/GitHub Stars/:/GitHub 收藏/);
@@ -965,27 +978,236 @@ const gitsteamId='gh-repo-1498647252';
 async function returning(session,extra={}) {
   const c=client(extra);
   c.window.ATLAS_PROJECTS=[{id:gitsteamId}];
-  c.window.ATLAS_DISCOVERY.starFeedback=result=>result.sync||'saved on site';
   await c.reply('session',session);
   assert.deepEqual(JSON.parse(c.requests[0].options.body),{});
   assert.equal(c.requests[0].options.headers['X-Atlas-Context'],session.context);
   await c.reply('star-invite',{...session,starInvite:true,starInviteDone:true});
   return c;
 }
-test('an explicit acceptance submits once for GitSteam, only syncing a connected account',async()=>{
-  for(const session of [member,linkedAccount,syncingAccount]){
-    const c=await returning(session);
-    const sync=session===syncingAccount;
-    assert.equal(c.element('account-note').textContent,'您的支持是我们最大的动力');
-    assert.equal(c.element('account-submit').textContent,sync?'愿意，在 GitHub 上点 Star':'愿意，在本站点 Star');
+const directAccount={...syncingAccount,github:{...syncingAccount.github,only:true}};
+async function usageClient(session=directAccount,invite={usageInvite:true}) {
+  const timers=[];
+  const c=client({clock:{setTimeout(fn,ms){if(ms===700) timers.push(fn);}}});
+  c.window.ATLAS_PROJECTS=[{id:gitsteamId}];
+  await c.reply('session',session);
+  await c.reply('star-invite',{...session,starInviteDone:true,...invite});
+  c.tick=()=>{while(timers.length) timers.shift()();};
+  return c;
+}
+test('decline, then Star another project: one separate prompt and only an explicit yes sends support',async()=>{
+  const c=await usageClient(directAccount,{starInvite:true});
+  c.click('account-switch');
+  assert.equal(c.requests.length,0);
+  const update=c.account.save('dog',true);
+  c.tick();
+  assert.equal(c.requests.length,1);
+  const saved={...directAccount,favorites:['cat','dog']};
+  await c.reply('github/star',{...saved,sync:'synced'});
+  await update;
+  c.account.afterProjectAction();
+  c.tick();
+  assert.deepEqual(JSON.parse(c.requests[0].options.body),{});
+  await c.reply('star-usage',{...saved,starInvite:true});
+  assert.equal(c.element('account-title').textContent,'GitSteam 帮上忙了吗？');
+  assert.match(c.element('account-note').textContent,/好项目.*GitHub.*Star/);
+  assert.equal(c.requests.length,0);
+  c.submit();
+  c.submit();
+  await c.reply('github/support',{...saved,sync:'synced'});
+  c.account.afterProjectAction();
+  c.tick();
+  assert.deepEqual(c.account.favorites,['cat','dog']);
+  assert.equal(c.requests.length,0);
+});
+test('usage waits for the download panel and background tab, then declining does nothing else',async()=>{
+  const c=await usageClient();
+  let blocked=true;
+  c.document.querySelector=()=>blocked?{}:null;
+  c.account.afterProjectAction();
+  c.tick();
+  assert.equal(c.requests.length,0);
+  blocked=false;
+  c.document.dispatchEvent(new Event('close'));
+  c.tick();
+  c.document.hidden=true;
+  await c.reply('star-usage',{...directAccount,starInvite:true});
+  assert.ok(!c.element('account-dialog').open);
+  c.document.hidden=false;
+  c.document.dispatchEvent(new Event('visibilitychange'));
+  await c.reply('session',directAccount);
+  c.tick();
+  assert.ok(c.element('account-dialog').open);
+  c.click('account-switch');
+  c.account.afterProjectAction();
+  c.tick();
+  assert.equal(c.element('account-dialog').open,false);
+  assert.equal(c.requests.length,0);
+});
+test('usage ignores retries, removals, GitSteam itself, prior consent and ineligible sessions',async()=>{
+  for (const [project,save] of [['cat',true],['cat',false],[gitsteamId,true]]) {
+    const c=await usageClient();
+    const done=c.account.save(project,save);
+    await c.reply(save?'github/star':'favorite',{...directAccount,favorites:save?[project]:[]});
+    await done;
+    c.tick();
     assert.equal(c.requests.length,0);
+  }
+  for (const session of [linkedAccount,{...directAccount,showManagement:true},
+      {...directAccount,github:{...directAccount.github,legacy:true}},{...directAccount,favorites:[gitsteamId]}]) {
+    const c=await usageClient(session);
+    c.account.afterProjectAction();
+    c.tick();
+    assert.equal(c.requests.length,0);
+  }
+  const first=await usageClient(directAccount,{starInvite:true});
+  first.submit();
+  await first.reply('github/support',{...directAccount,sync:'blocked'});
+  first.account.afterProjectAction();
+  first.tick();
+  assert.equal(first.requests.length,0);
+});
+test('no-sync approval opens GitHub without a Star write, even when intent delivery fails',async()=>{
+  const session={...linkedAccount,github:{...linkedAccount.github,only:true}};
+  for (const initial of [true,false]){
+    const c=await usageClient(session,initial?{starInvite:true}:{usageInvite:true});
+    const opened=[];
+    c.window.open=url=>opened.push(url);
+    if (!initial) {
+      c.account.afterProjectAction();
+      c.tick();
+      await c.reply('star-usage',{...session,starInvite:true});
+    }
+    c.submit();
+    assert.deepEqual(opened,['https://github.com/jordanxjason08-ironman/GitSteam']);
+    if (initial) {
+      assert.equal(c.requests[0].options.keepalive,true);
+      await c.reply('star-intent',null);
+    }
+    c.account.afterProjectAction();
+    c.tick();
+    assert.equal(c.requests.length,0);
+    assert.deepEqual(c.account.favorites,['cat']);
+  }
+});
+test('an obsolete or failed usage response never prompts the wrong account or submits a Star',async()=>{
+  for (const result of [null,{...directAccount,starInvite:false},{...directAccount,context:'old',starInvite:true}]) {
+    const c=await usageClient();
+    c.account.afterProjectAction();
+    c.tick();
+    await c.reply('star-usage',result);
+    assert.ok(!c.element('account-dialog').open);
+    assert.equal(c.requests.length,0);
+  }
+});
+test('an open GitSteam reminder follows the catalog total without submitting or re-claiming',async()=>{
+  const session={...linkedAccount,github:{...linkedAccount.github,only:true},favorites:[gitsteamId]};
+  const c=client();
+  c.window.ATLAS_PROJECTS=[{id:gitsteamId}];
+  const repo={fullName:'jordanxjason08-ironman/GitSteam',stars:234};
+  c.window.ATLAS_REPOSITORY_SNAPSHOT={repositories:{[gitsteamId]:repo,cat:{stars:10000}}};
+  await c.reply('session',session);
+  await c.reply('star-invite',{...session,starInvite:true,starInviteDone:true,githubReminder:true});
+  const count=()=>['support-before','support-count','support-after'].map(id=>c.element(id).textContent).join('');
+  assert.equal(count(),'GitHub 上已有 234 个 Star');
+  for(const n of [250,250,249,0,1001]){
+    repo.stars=n;
+    c.window.dispatchEvent(new Event('atlas:catalog-updated'));
+    assert.equal(c.element('support-stars').hidden,false);
+    assert.equal(count(),'GitHub 上已有 '+n.toLocaleString('zh-CN')+' 个 Star');
+    assert.equal(c.document.activeElement,c.element('account-title'));
+  }
+  assert.equal(c.element('account-submit').textContent,'去 GitHub 点 Star');
+  const opened=[];
+  c.window.open=url=>opened.push(url);
+  c.click('account-switch');
+  c.window.dispatchEvent(new Event('atlas:catalog-updated'));
+  assert.deepEqual(opened,[]);
+  assert.equal(c.element('account-dialog').open,false);
+  assert.equal(c.requests.length,0);
+  c.click('account-entry');
+  assert.equal(c.element('support-stars').hidden,true);
+});
+
+test('a delayed count appears only for a verified GitSteam repository and a nonnegative integer',async()=>{
+  const c=await returning(syncingAccount,{english:true});
+  const line=c.element('support-stars');
+  assert.equal(line.hidden,true);
+  const update=(stars,fullName='jordanxjason08-ironman/GitSteam')=>{
+    c.window.ATLAS_REPOSITORY_SNAPSHOT={repositories:{[gitsteamId]:{fullName,stars}}};
+    c.window.dispatchEvent(new Event('atlas:catalog-updated'));
+  };
+  for(const bad of [null,NaN,Infinity,-1,2.5,'250']) {
+    update(bad);
+    assert.equal(line.hidden,true);
+  }
+  update(1);
+  assert.equal(line.hidden,false);
+  assert.equal(c.element('support-after').textContent,' star on GitHub');
+  update(250);
+  assert.equal(c.element('support-after').textContent,' stars on GitHub');
+  assert.equal(c.element('account-submit').textContent,'Yes, star on GitHub');
+  update(999,'another/owner');
+  assert.equal(line.hidden,true);
+  c.window.ATLAS_PROJECTS=[];
+  update(250);
+  assert.equal(line.hidden,true);
+  assert.equal(c.requests.length,0);
+});
+
+test('without sync a first invitation opens GitHub and never creates a local favorite',async()=>{
+  for(const session of [member,linkedAccount]){
+    const c=await returning(session);
+    const opened=[];
+    c.window.open=url=>opened.push(url);
+    assert.equal(c.element('account-note').textContent,'您的支持是我们最大的动力');
+    assert.equal(c.element('account-submit').textContent,'去 GitHub 点 Star');
+    assert.equal(c.requests.length,0);
+    c.submit();
+    assert.deepEqual(opened,['https://github.com/jordanxjason08-ironman/GitSteam']);
+    assert.equal(c.element('account-dialog').open,false);
+    assert.deepEqual(c.account.favorites,session.favorites);
+    assert.equal(c.requests.length,0);
+  }
+});
+test('first invitations and follow-ups send only the GitHub support action, even on a double click',async()=>{
+  for(const reminder of [false,true]){
+    const session=reminder?{...syncingAccount,github:{...syncingAccount.github,only:true},favorites:[gitsteamId]}:syncingAccount;
+    const c=client();
+    c.window.ATLAS_PROJECTS=[{id:gitsteamId}];
+    await c.reply('session',session);
+    await c.reply('star-invite',{...session,starInvite:true,starInviteDone:true,githubReminder:reminder});
+    assert.equal(c.element('account-submit').textContent,'愿意，在 GitHub 上点 Star');
     c.submit();c.submit();
     assert.equal(c.requests.length,1);
-    assert.deepEqual(JSON.parse(c.requests[0].options.body),sync?{project:gitsteamId}:{project:gitsteamId,saved:true});
-    await c.reply(sync?'github/star':'favorite',{...session,favorites:[...session.favorites,gitsteamId],sync:sync?'synced':undefined});
+    assert.deepEqual(JSON.parse(c.requests[0].options.body),{});
+    assert.equal(c.requests[0].options.headers['X-Atlas-Context'],session.context);
+    await c.reply('github/support',{...session,sync:'synced'});
     assert.equal(c.element('account-dialog').open,false);
-    assert.equal(c.messages.at(-1),sync?'synced':'saved on site');
-    assert.ok(c.account.favorites.includes(gitsteamId));
+    assert.match(c.messages.at(-1),/GitHub.*GitSteam.*感谢支持/);
+    assert.deepEqual(c.account.favorites,session.favorites);
+    assert.equal(c.requests.length,0);
+  }
+});
+test('ordinary GitSteam star buttons still save a project with or without GitHub sync',async()=>{
+  for(const session of [member,syncingAccount]){
+    const c=client();
+    await c.reply('session',session);
+    const saved=c.account.save(gitsteamId,true);
+    const sync=session===syncingAccount;
+    assert.deepEqual(JSON.parse(c.requests[0].options.body),sync?{project:gitsteamId}:{project:gitsteamId,saved:true});
+    await c.reply(sync?'github/star':'favorite',{...session,favorites:['cat',gitsteamId]});
+    await saved;
+    assert.deepEqual(c.account.favorites,['cat',gitsteamId]);
+  }
+});
+test('support errors describe GitHub without claiming a local save or sending a fallback request',async()=>{
+  for(const [sync,reason] of [['retry',/授权暂时无法续期/],['expired',/同步已过期/],['blocked',/拒绝了请求/],['unknown',/无法确认点星结果/]]){
+    const c=await returning(syncingAccount);
+    c.submit();
+    await c.reply('github/support',{...syncingAccount,sync});
+    assert.match(c.messages.at(-1),reason);
+    assert.doesNotMatch(c.messages.at(-1),/存到本站|我的 Star/);
+    assert.deepEqual(c.account.favorites,['cat']);
     assert.equal(c.requests.length,0);
   }
 });
@@ -1023,13 +1245,13 @@ test('closing, account changes, error and a missing project never give consent',
     assert.equal(unasked.requests.length,0);
     assert.ok(!unasked.element('account-dialog').open);
   }
-  const failed=await returning(member);
+  const failed=await returning(syncingAccount);
   failed.submit();
-  await failed.reply('favorite',null);
-  await failed.reply('session',member);
+  await failed.reply('github/support',null);
+  await failed.reply('session',syncingAccount);
   assert.equal(failed.requests.length,0);
   assert.ok(failed.element('account-dialog').open);
-  assert.match(failed.element('account-error').textContent,/确认结果|网络|连接/);
+  assert.match(failed.element('account-error').textContent,/无法确认点星结果.*GitHub/);
 });
 
 test('a one-time GitHub welcome cannot follow an account switch or failed callback',async()=>{
@@ -1187,6 +1409,50 @@ test('GitHub follow-up also reaches site-only savers and never stars on display 
     if (accept) c.submit();
     else c.click('account-switch');
     assert.deepEqual(opened,accept?['https://github.com/jordanxjason08-ironman/GitSteam']:[]);
+    if (accept) await c.reply('star-intent',{recorded:true});
     assert.equal(c.requests.length,0);
+  }
+});
+
+test('reminder analytics need an active, visible dialog and never delay a GitHub visit',async()=>{
+  for (const variant of ['accept','hidden','closed','private','decline','fast']) {
+    const c=client(), frames=[], opened=[];
+    c.window.requestAnimationFrame=fn=>frames.push(fn);
+    c.window.open=url=>opened.push(url);
+    c.window.navigator={globalPrivacyControl:variant==='private'};
+    c.element('account-dialog').getClientRects=()=>[{}];
+    c.window.ATLAS_PROJECTS=[{id:gitsteamId}];
+    const session={...linkedAccount,github:{...linkedAccount.github,only:true}};
+    await c.reply('session',session);
+    await c.reply('star-invite',{...session,starInvite:true,starInviteDone:true,githubReminder:true,reminderReceipt:'sample'});
+    assert.equal(c.requests.length,0);
+    frames.shift()();
+    assert.equal(c.requests.length,0);
+    if (variant==='closed') c.click('account-switch');
+    if (variant==='hidden') c.document.hidden=true;
+    if (variant==='fast') c.submit();
+    frames.shift()();
+    if (['hidden','closed','private'].includes(variant)) {
+      assert.equal(c.requests.length,0);
+      continue;
+    }
+    if (variant!=='fast') {
+      const {options}=c.requests[0];
+      assert.equal(options.headers['X-Atlas-Context'],member.context);
+      assert.equal(options.keepalive,true);
+      assert.deepEqual(JSON.parse(options.body),{receipt:'sample',event:'shown'});
+      await c.reply('star-event',{recorded:true});
+      if (variant==='decline') {
+        c.click('account-switch');
+        assert.equal(c.requests.length,0);
+        continue;
+      }
+      c.submit();
+    }
+    assert.equal(opened.length,1);
+    assert.equal(c.element('account-dialog').open,false);
+    assert.deepEqual(JSON.parse(c.requests[0].options.body),{receipt:'sample',event:'clicked'});
+    await c.reply('star-event',null);
+    assert.equal(c.messages.length,0);
   }
 });

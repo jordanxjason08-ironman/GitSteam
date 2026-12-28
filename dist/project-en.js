@@ -18,7 +18,8 @@
         "Pick a skin from the character gallery. Connect an AI coding tool to see how your tasks are progressing."
       ],
       "learn": "In a focus app, finishing a task could earn a treat for a pet. While a task runs, the pet’s movements can tell you how it’s going.",
-      "mediaIntro": "Official clips, desktop demos, character previews and sound samples."
+      "mediaIntro": "Official clips, desktop demos, character previews and sound samples.",
+      "overview": "Typing and moving the mouse keep your cat busy while you work. Take a break to go fishing and feed it, or follow a coding task through the cat’s changing reactions."
     },
     "g1-racer": {
       "subtitle": "Take the controls of a G1 robot in a six-robot race.",
@@ -34,7 +35,8 @@
       ],
       "learn": "A short track can make a robotics demo easier to understand. Let people feel the difference in how robots corner and jump, then compare their finishing positions.",
       "boundary": "The race is an official preview. The other training, motion and hardware clips show the underlying framework and are labeled separately.",
-      "mediaIntro": "The G1 Racer GIF and additional official demos from ProtoMotions and Metatron."
+      "mediaIntro": "The G1 Racer GIF and additional official demos from ProtoMotions and Metatron.",
+      "overview": "Follow one of the six robots into a turn. Compare where it lands with the line another racer takes to pass it. You can see how route choice and timing affect the final order."
     },
     "aora-bot": {
       "subtitle": "Give a chat or AI assistant a character with animated expressions.",
@@ -49,7 +51,8 @@
         "Visit the chat stream, agent roster or theme gallery to see the characters in an interface."
       ],
       "learn": "Use a thinking animation while an assistant works and a celebration when it finishes. People can tell what’s happening at a glance.",
-      "boundary": "Aora Bot provides the character engine. You can build your own tasks, progression and rewards on top of it."
+      "boundary": "Aora Bot provides the character engine. You can build your own tasks, progression and rewards on top of it.",
+      "overview": "When designing a chat assistant, try assigning distinct poses to waiting, thinking and finishing a task. Check whether the gestures make sense without a line of text."
     },
     "clawra": {
       "subtitle": "Generate selfies of the same OpenClaw character in different settings.",
@@ -64,7 +67,8 @@
         "Ask for a photo in a connected chat app to see the same character in a new setting."
       ],
       "learn": "Start with one reference portrait and vary the scene, such as a visit to a café. That helps people recognize the character across conversations.",
-      "boundary": "The examples focus on consistent selfies. A continuing story or pet care system would need its own design."
+      "boundary": "The examples focus on consistent selfies. A continuing story or pet care system would need its own design.",
+      "overview": "Keep one reference portrait and vary the location, clothes or camera angle. Compare the results to see whether the same character is recognizable at a cafe and on the beach."
     },
     "stackchan": {
       "subtitle": "A desktop robot that turns its head, makes sounds and changes expression.",
@@ -79,7 +83,8 @@
         "To try it yourself, follow the hardware setup guide and test the sounds, expressions and head movements."
       ],
       "learn": "A desktop assistant could turn toward you when it hears a command, blink while it waits and nod when it finishes.",
-      "boundary": "You’ll need the hardware to try it yourself. The gallery shows the exterior, internal structure and features."
+      "boundary": "You’ll need the hardware to try it yourself. The gallery shows the exterior, internal structure and features.",
+      "overview": "Watch the small head movements and expressions that make the robot seem attentive. Notice how it turns toward a speaker before answering."
     },
     "mirofish": {
       "subtitle": "Turn source material into a simulation, watch the characters debate and read the report.",
@@ -94,7 +99,8 @@
         "Watch the characters respond to each other, then check the report against the simulation log."
       ],
       "learn": "When reviewing a proposal, have different characters argue for it, question it and flag practical concerns. Put their reasoning side by side.",
-      "boundary": "The accuracy of any real-world predictions needs independent verification."
+      "boundary": "The accuracy of any real-world predictions needs independent verification.",
+      "overview": "Give simulated characters with different viewpoints the same source material. Look for disagreements that can suggest questions for a story or a research plan. These simulations cannot replace interviews."
     },
     "anatomy": {
       "subtitle": "Drag interactive models to explore how machines and algorithms work.",
@@ -108,7 +114,8 @@
         "Drag, click or adjust a control. Watch the parts, connections and values change.",
         "Change one condition at a time and use the notes to identify the step it affects."
       ],
-      "learn": "Give one variable a slider and keep the parts it affects in view. Readers can test an idea and see the result in a single gesture."
+      "learn": "Give one variable a slider and keep the parts it affects in view. Readers can test an idea and see the result in a single gesture.",
+      "overview": "Rotate a model and slow down the motion. Follow one moving part through the mechanism to test your prediction about which part will move next."
     },
     "aetherviz": {
       "subtitle": "Turn a lesson topic into a web page with a 3D model and adjustable controls.",
@@ -123,7 +130,8 @@
         "Open it in a browser, rotate the model and adjust the controls. Check the results against the explanation."
       ],
       "learn": "In a physics lesson, use a speed slider to update a moving ball and a displacement graph together so students can compare them.",
-      "boundary": "These are public examples from the project. Results depend on the topic, model and subsequent review."
+      "boundary": "These are public examples from the project. Results depend on the topic, model and subsequent review.",
+      "overview": "Turn a lesson into a small interactive page. A learner might rotate an object, adjust one parameter and use the explanation beside the model to identify what changed."
     },
     "openmaic": {
       "subtitle": "Build an AI class from a topic or your own materials, then ask questions and practice.",
@@ -137,7 +145,8 @@
         "Ask a question about the lesson and see how the AI teacher and other characters join in.",
         "Experiment with the lesson or complete a project task, then revise your work using the feedback."
       ],
-      "learn": "Show learners an example, let them change one setting and give them a small task. Each step should produce a result they can check."
+      "learn": "Show learners an example, let them change one setting and give them a small task. Each step should produce a result they can check.",
+      "overview": "Compare a presentation and a question-led lesson based on the same source. Watch how the AI moves from an explanation to an exercise and when the learner gets to respond."
     },
     "cowart": {
       "subtitle": "Mark up an infinite canvas to show AI exactly where to make edits.",
@@ -151,7 +160,8 @@
         "Circle an area, describe the change and ask the AI to generate an image or edit the HTML.",
         "Keep versions together on the canvas for comparison. Explore the film and slide demos too."
       ],
-      "learn": "Let someone circle a window and write “Make this bigger.” Keeping the reference and result side by side saves another round of explanation."
+      "learn": "Let someone circle a window and write “Make this bigger.” Keeping the reference and result side by side saves another round of explanation.",
+      "overview": "For a design review, place the original next to a reference, circle the elements to change and mark what should stay. Compare the revised image with the original to check each request."
     },
     "image-blaster": {
       "subtitle": "Turn one picture into a 3D environment, object models and matching sounds.",
@@ -166,7 +176,8 @@
         "Generate the static environment, movable objects and sounds separately, then import them into a 3D tool or game engine."
       ],
       "learn": "Generating backgrounds, objects and sounds separately lets creators redo just the part that needs work.",
-      "boundary": "The workflow uses multiple services. Check the geometry, materials and how the sounds fit the scene."
+      "boundary": "The workflow uses multiple services. Check the geometry, materials and how the sounds fit the scene.",
+      "overview": "Separate the sky and mountains in a concept image from a foreground object you want to move. Listen to how sound changes the sense of space as you explore the scene."
     },
     "camera-to-blender": {
       "subtitle": "Photograph an object on your phone and send the generated 3D model to Blender.",
@@ -181,7 +192,8 @@
         "Take a photo in the mobile browser and remove the background if needed. Once the model is ready, tap Send to Blender."
       ],
       "learn": "Use the phone for capture and approval and the computer for generation and editing. This saves the creator a manual file transfer.",
-      "boundary": "To create a model, you’ll need desktop Blender and the required model service."
+      "boundary": "To create a model, you’ll need desktop Blender and the required model service.",
+      "overview": "Take a photo of an object with a clear outline, then inspect the generated model in Blender. Pay special attention to the back and underside, which were hidden in the photo."
     },
     "earshot": {
       "subtitle": "Find sounds by description, generate variations or layer recordings into new effects.",
@@ -196,7 +208,8 @@
         "If nothing fits, layer clips from several recordings. Listen and adjust the mix before using it in your project."
       ],
       "learn": "Give clicks, successes and warnings their own short sounds in a game or prototype. Test them during real interactions to make sure they’re easy to tell apart.",
-      "mediaIntro": "Explore the official sound catalog, audio previews and visual demos."
+      "mediaIntro": "Explore the official sound catalog, audio previews and visual demos.",
+      "overview": "Describe an action and its surroundings. Compare a wooden door closing softly with a metal one slamming, then listen to both effects against the same cut."
     },
     "geo-sleuth": {
       "subtitle": "Use terrain and buildings as clues to work out where a photo was taken.",
@@ -210,7 +223,8 @@
         "See how measurements from bridge piers, mountain outlines and shadows line up with the map.",
         "Review the candidate locations and check which clues support the conclusion."
       ],
-      "learn": "Show the evidence for each candidate side by side in a recognition or recommendation tool. Keep the source image and reasoning available for review."
+      "learn": "Show the evidence for each candidate side by side in a recognition or recommendation tool. Keep the source image and reasoning available for review.",
+      "overview": "Use a landscape photo to practice visual reasoning. Suggest a location from the skyline and terrain, then check the hypothesis from another angle. A single similar landmark is weak evidence."
     },
     "joyai-echo": {
       "subtitle": "Generate a long film with sound or a virtual scene that responds to each move.",
@@ -225,7 +239,8 @@
         "Listen for changes in ambient sound, music and speech as the picture changes."
       ],
       "learn": "In an interactive story, establish the character and setting first. Let one choice change the next scene while keeping earlier events in play.",
-      "boundary": "These research demos require the corresponding models, runtime and computing resources to reproduce."
+      "boundary": "These research demos require the corresponding models, runtime and computing resources to reproduce.",
+      "overview": "For a narrative clip, track the character and voice across cuts. For an interactive demo, change direction and check that the space around you remains consistent."
     },
     "ruview": {
       "subtitle": "Explore Wi-Fi sensing research through demos that include simulated data.",
@@ -240,7 +255,8 @@
         "Review the hardware and sensor fusion notes. Live experiments require the appropriate sensors and backend."
       ],
       "learn": "Label readings as measured, simulated or offline and show the source alongside them so people can judge how much to trust the results.",
-      "boundary": "Some pages default to demo or synthetic data. Live sensing needs dedicated hardware, and capabilities such as pose estimation have runtime and validation limits."
+      "boundary": "Some pages default to demo or synthetic data. Live sensing needs dedicated hardware, and capabilities such as pose estimation have runtime and validation limits.",
+      "overview": "Study how a change in a wireless signal appears on a motion graph. Check the data source before judging accuracy, since some views use recorded or simulated input."
     },
     "gh-repo-1491146784": {
       "repository": "flowith-ai/vibe-puppet",
@@ -250,7 +266,10 @@
         "Watch a drawing split into 13 layers and come back together as an animated character.",
         "Scroll through the gallery to compare how the same face moves in a film, a holographic card and a comic."
       ],
-      "learn": "Build a set of reusable expressions and movements first. To make a new sticker or short, change the scene and timing while keeping the character recognizable."
+      "learn": "Build a set of reusable expressions and movements first. To make a new sticker or short, change the scene and timing while keeping the character recognizable.",
+      "features": [
+        "Keep the audio fixed and compare lip movement facing forward with the edges of the hair during a turn. This separates timing problems from gaps between layers."
+      ]
     },
     "gh-repo-1163370881": {
       "repository": "ayangabryl/asciify-engine",
@@ -260,7 +279,10 @@
         "Find Studio on the website and choose a photo with a clear silhouette.",
         "Compare different font sizes. In Components, watch the Save button switch from loading to done."
       ],
-      "learn": "Reserve a distinctive animation for a change of state. Characters can flow while a file saves and stop when it’s done, so there’s no need for another progress bar."
+      "learn": "Reserve a distinctive animation for a change of state. Characters can flow while a file saves and stop when it’s done, so there’s no need for another progress bar.",
+      "features": [
+        "Make a portrait from text. Compare sparse and dense characters at a fixed size, then shrink the type until you can see both the face and individual letters."
+      ]
     },
     "gh-repo-258967860": {
       "repository": "GraphiteEditor/Graphite",
@@ -270,7 +292,10 @@
         "Open the editor from the website and draw two overlapping shapes. Try combining them or subtracting one from the other.",
         "Find an input shape in the node view. Move it and watch the final outline change."
       ],
-      "learn": "Let the layer and node views share the same operations. Beginners can start with layers and open the nodes later to make broader edits. Graphite is still in early testing."
+      "learn": "Let the layer and node views share the same operations. Beginners can start with layers and open the nodes later to make broader edits. Graphite is still in early testing.",
+      "features": [
+        "Create a poster series from one outline. Vary dot spacing and color independently to compare compositions while preserving the structure."
+      ]
     },
     "gh-repo-763195774": {
       "repository": "litecanvas/game-engine",
@@ -280,7 +305,10 @@
         "Open the online editor. Set a ball’s position in init and draw the ball in draw.",
         "Move the ball over time in update. Adjust the speed and then make it bounce off the edges."
       ],
-      "learn": "Separate the initial state, movement rules and drawing code. The same motion can drive a ball, a character or a stream of particles."
+      "learn": "Separate the initial state, movement rules and drawing code. The same motion can drive a ball, a character or a stream of particles.",
+      "features": [
+        "Start with a ball moving in one direction. Reverse its velocity at a boundary, then change its speed on click to separate drawing, collisions and input."
+      ]
     },
     "gh-repo-1116340113": {
       "repository": "TrussC-org/TrussC",
@@ -290,7 +318,10 @@
         "Set up C++20 and use the project’s build tool for your system to build trusscli.",
         "Select New project in TrussC Hub, choose a name and folder, then click RUN to open your first window."
       ],
-      "learn": "Make the first result easy to reach. A graphical interface can handle setup and launch, while the same command-line tools support automation later."
+      "learn": "Make the first result easy to reach. A graphical interface can handle setup and launch, while the same command-line tools support automation later.",
+      "features": [
+        "Prototype an interactive projection with a point of light that follows the mouse. Check its range and responsiveness before connecting a physical controller."
+      ]
     },
     "gh-repo-1325479147": {
       "repository": "n1m21n/Infinite",
@@ -300,7 +331,10 @@
         "Install the desktop app and open the music-driven visuals example in Starters.",
         "Trace the connection from sound to image. Change the modulation depth and compare the visuals over the same passage of music."
       ],
-      "learn": "Teach one connection per example. Notes beside the nodes let people listen, make an adjustment and see which wire makes the difference."
+      "learn": "Teach one connection per example. Notes beside the nodes let people listen, make an adjustment and see which wire makes the difference.",
+      "features": [
+        "Connect the same rhythm to scale and color. Listen to each connection separately, then soften one so the downbeat has a single visual accent."
+      ]
     },
     "gh-repo-86194218": {
       "repository": "noisefactorllc/noisemaker",
@@ -310,7 +344,10 @@
         "Open the shader demo and choose a texture generator. Study the original pattern.",
         "Add a filter or mixer to your own chain and compare the textures and colors before and after."
       ],
-      "learn": "Let each effect work on its own and accept the previous effect’s output. People can create many different looks with just a few familiar tools."
+      "learn": "Let each effect work on its own and accept the previous effect’s output. People can create many different looks with just a few familiar tools.",
+      "features": [
+        "Build flowing paper grain in layers. Compare the fine texture, the broad waves and the final color mix to see where each change comes from."
+      ]
     },
     "gh-repo-451809672": {
       "repository": "igr/gart",
@@ -320,7 +357,10 @@
         "In a local Kotlin environment, choose a small project from the Example directory and run it unchanged.",
         "Enable hot reload and change a palette or drawing parameter. Save and compare the result in the same window."
       ],
-      "learn": "Give the palette and composition separate controls. Try a few color schemes on the same composition, pick a favorite and animate it."
+      "learn": "Give the palette and composition separate controls. Try a few color schemes on the same composition, pick a favorite and animate it.",
+      "features": [
+        "Keep the composition and change only the palette. Then animate one path and compare how the still and moving versions direct attention."
+      ]
     },
     "gh-repo-1188214809": {
       "repository": "MrityunjayBhardwaj/Stave",
@@ -330,7 +370,10 @@
         "Open the web app, choose Full Song and press Play to hear the built-in 48-bar track.",
         "Add a drum hit in Pattern and listen as you check the code. Inspect the sections in Timeline and balance the tracks in Mixer."
       ],
-      "learn": "Keep both editors in view. Programmers can type directly, and beginners can tap out a rhythm and learn from the code that appears."
+      "learn": "Keep both editors in view. Programmers can type directly, and beginners can tap out a rhythm and learn from the code that appears.",
+      "features": [
+        "Make a four-beat loop. Keep the kick steady, shift a percussion hit by half a beat and compare the sound with the line of code that changed."
+      ]
     },
     "gh-repo-1226875602": {
       "repository": "drobins25/craft",
@@ -340,7 +383,10 @@
         "Install the plugin and start a new Claude Code session in your project. Describe the feature with /craft.",
         "With the site running, use /craft:annotate to mark a spot and write a request. Review the preview and apply the change."
       ],
-      "learn": "Attach feedback to individual elements and keep the previous version. When discussing a button’s size or spacing, everyone can see which detail is changing."
+      "learn": "Attach feedback to individual elements and keep the previous version. When discussing a button’s size or spacing, everyone can see which detail is changing.",
+      "features": [
+        "For a mobile navigation prototype, specify the target device and most frequent action. Mark the button blocking the content and explain where it should move."
+      ]
     },
     "gh-repo-887923487": {
       "repository": "dy/jz",
@@ -350,7 +396,10 @@
         "Open the online REPL. Pass 7 to an exported square function and check that it returns 49.",
         "Try a batch calculation of your own. Compare the results and execution time before and after compilation."
       ],
-      "learn": "Give users a tiny example with a result they can verify immediately. Once they know it works, they can compare speeds on a realistic workload."
+      "learn": "Give users a tiny example with a result they can verify immediately. Once they know it works, they can compare speeds on a realistic workload.",
+      "features": [
+        "Compare two ways to process a frame of pixels. Check that the output matches and time the entire operation, including data preparation and reading the result back."
+      ]
     },
     "gh-repo-122222767": {
       "repository": "openrndr/openrndr",
@@ -360,7 +409,10 @@
         "Start with the OPENRNDR template, set up Kotlin and run a drawing example.",
         "Change a shape and its color. Replace a fixed value with the mouse position and move the pointer."
       ],
-      "learn": "Turn a static picture into a handful of adjustable parameters. Connect each one to time or pointer movement in turn to find the most expressive interaction."
+      "learn": "Turn a static picture into a handful of adjustable parameters. Connect each one to time or pointer movement in turn to find the most expressive interaction.",
+      "features": [
+        "Map the horizontal pointer position to shape size and the vertical position to repetition count. Drag diagonally to find where distinct marks turn into a continuous texture."
+      ]
     },
     "gh-repo-361553015": {
       "repository": "spearwolf/twopoint5d",
@@ -370,7 +422,10 @@
         "Set up compatible versions of three.js, twopoint5d and their dependencies in a web project.",
         "Place a character and two background layers at different depths. Pan the camera and adjust the distance between layers."
       ],
-      "learn": "Create depth with layers and camera movement first. A few poses can bring a character to life in that space."
+      "learn": "Create depth with layers and camera movement first. A few poses can bring a character to life in that space.",
+      "features": [
+        "Put the character, trees and mountains on separate planes and pan the camera. Check how the trees overlap the character and how slowly the mountains move."
+      ]
     },
     "gh-repo-1122612880": {
       "repository": "blit386/blit386",
@@ -380,7 +435,10 @@
         "Open the demo collection and watch how the water or sky changes color.",
         "Find the palette in the example project. Change one entry, then try cycling a few colors."
       ],
-      "learn": "Separate what a color does from its value. A whole icon or illustration set can then change with the theme."
+      "learn": "Separate what a color does from its value. A whole icon or illustration set can then change with the theme.",
+      "features": [
+        "Let the sky and water share a set of color indices. Swap the palette to move the scene from noon to dusk without changing its pixel shapes."
+      ]
     },
     "gh-repo-510787453": {
       "repository": "pthom/imgui_bundle",
@@ -390,7 +448,10 @@
         "Open Playground, choose a Python example and run it to see the interface.",
         "Change a slider’s range or the plotting formula. Run it again and drag the slider to compare the curves."
       ],
-      "learn": "Keep controls and results on the same screen. When teaching a formula, let readers find the exact value where the curve changes sharply."
+      "learn": "Keep controls and results on the same screen. When teaching a formula, let readers find the exact value where the curve changes sharply.",
+      "features": [
+        "Attach a threshold slider to an image filter and place the input beside the result. Drag the slider to find where details start to disappear."
+      ]
     },
     "gh-repo-1477426819": {
       "repository": "brainfish-ai/motion",
@@ -400,7 +461,10 @@
         "Choose Paper valley in the demo collection. See how camera movement gives four flat layers a sense of depth.",
         "Open Relit room and watch the light, shadows and apparent depth change in a single image of a room."
       ],
-      "learn": "Give cameras, lights and objects independent controls. Ask the AI to move just one light and keep everything else fixed so you can judge the result."
+      "learn": "Give cameras, lights and objects independent controls. Ask the AI to move just one light and keep everything else fixed so you can judge the result.",
+      "features": [
+        "Keep the camera move fixed while you adjust the spacing of paper layers. Once the parallax feels right, refine the lighting and shadows."
+      ]
     },
     "gh-repo-1422602820": {
       "repository": "StopBanning/toaster",
@@ -411,7 +475,343 @@
         "Press S to choose an audio file or sound from a browser tab. Press V to switch the beat-driven visuals.",
         "Click “play code” to hear the result in the Strudel editor. Change a drum pattern and compare it with the original."
       ],
-      "learn": "Let people hear the result first. Highlight each sound and its code in sync. That same approach could teach video editing or animation."
+      "learn": "Let people hear the result first. Highlight each sound and its code in sync. That same approach could teach video editing or animation.",
+      "features": [
+        "Compare the kick hits with the original recording, then change only the instrument sound. Listen for differences caused by rhythm and by tone."
+      ]
+    },
+    "gh-repo-1443860362": {
+      "repository": "cheercheung/awesome-gpt-6-3-astra-guide-and-use-cases",
+      "reviewedAt": "2026-12-28",
+      "subtitle": "Explore community projects made with Astra, from games and 3D scenes to music edits.",
+      "watch": "Use the gallery as an index. Two projects might use music in different ways, turning a performance into a guitar lesson or cutting multiple shots to a beat.",
+      "steps": [
+        "Choose a category such as video editing.",
+        "Compare the previews and open an author’s original materials.",
+        "Check which input files and tools that example requires."
+      ],
+      "learn": "Separate the source material, instructions and finished work before trying your own variation.",
+      "requirements": [
+        "Each author provides their own files and setup instructions. The collection itself does not run a model."
+      ]
+    },
+    "gh-repo-13586541": {
+      "repository": "ossia/score",
+      "reviewedAt": "2026-12-28",
+      "subtitle": "Sequence sound, images and live cues on one interactive timeline.",
+      "watch": "A projection can wait for an actor to reach center stage while the sound follows a fixed beat. A score can combine both kinds of timing.",
+      "steps": [
+        "Add a short audio clip and find a strong beat.",
+        "Place a visual change at that moment and play it back.",
+        "Try triggering the change with a live signal instead."
+      ],
+      "learn": "Rehearse the fixed cues and the flexible ones separately to see which can follow the performer.",
+      "requirements": [
+        "Check which protocols your devices and software support before connecting them."
+      ]
+    },
+    "gh-repo-723118257": {
+      "repository": "grifdail/NodePainter",
+      "reviewedAt": "2026-12-28",
+      "subtitle": "Connect drawing, repeat and time nodes in a browser to make looping animations.",
+      "watch": "Start with one petal, repeat it around a center and vary the angle. Compare the space between six petals with the space between twelve.",
+      "steps": [
+        "Open the editor and draw one simple shape.",
+        "Repeat it and rotate each copy around a shared center.",
+        "Animate one parameter and compare the first and last frames."
+      ],
+      "learn": "A single path and a repetition rule can generate a whole family of flowers.",
+      "requirements": [
+        "Use simulation when the next frame needs to carry forward a trail from the last one."
+      ]
+    },
+    "gh-repo-1382388131": {
+      "repository": "isaactoslow1313/when-do-rules",
+      "reviewedAt": "2026-12-28",
+      "subtitle": "Write interactions as pairs of conditions and actions for the web, micro:bit and Roblox.",
+      "watch": "A button press could turn on a light or change the background of a page. Both make it easy to check whether the intended input triggered the right response.",
+      "steps": [
+        "Write one condition and one action.",
+        "Try the rule in one supported environment.",
+        "Keep the trigger and change only the response."
+      ],
+      "learn": "Test each rule separately before combining several behaviors.",
+      "requirements": [
+        "Available inputs and actions depend on the platform. Physical LEDs and pins need compatible hardware."
+      ]
+    },
+    "gh-repo-1276131924": {
+      "repository": "lolly-tools/lolly",
+      "reviewedAt": "2026-12-28",
+      "subtitle": "Fill a template with text, images or data to create QR codes, charts and video assets.",
+      "watch": "If an event needs a poster for each entrance, test the layout with one link first. Then swap the data without rebuilding the design.",
+      "steps": [
+        "Pick a tool and enter one sample value.",
+        "Adjust the template and preview the output.",
+        "Try a second value and check the result at the final size."
+      ],
+      "learn": "Use the longest text and the shortest text to check a reusable design.",
+      "requirements": [
+        "Check the output formats and controls of the individual tool."
+      ]
+    },
+    "gh-repo-8424040": {
+      "repository": "processing/p5.js",
+      "reviewedAt": "2026-12-28",
+      "subtitle": "Draw and animate with JavaScript in a browser and make shapes follow the pointer.",
+      "watch": "Change the center of a circle to the pointer coordinates. Clearing the canvas on each frame makes it follow the mouse. Keeping the previous frame leaves a trail.",
+      "steps": [
+        "Create a sketch in the p5.js Web Editor.",
+        "Draw a circle at mouseX and mouseY in draw().",
+        "Compare the animation with background() inside draw() and inside setup()."
+      ],
+      "learn": "Decide what should persist between frames before adding more shapes.",
+      "requirements": [
+        "Use a JavaScript-enabled browser and check which p5.js version a tutorial uses."
+      ]
+    },
+    "gh-repo-1497050842": {
+      "repository": "walidboulanouar/freefall",
+      "reviewedAt": "2026-12-28",
+      "subtitle": "Speak an instruction on a Mac and let Freefall find the target in the active window.",
+      "watch": "Try asking it to locate a setting and stop for confirmation. Your chosen model uses the screen and the spoken request to decide where to click or type.",
+      "steps": [
+        "Install the macOS app and configure a model.",
+        "Open a test window and ask for a single reversible action.",
+        "Check the result before trying a longer sequence."
+      ],
+      "learn": "Describe the visible result you expect and decide where the assistant should stop.",
+      "requirements": [
+        "The model processes screen content. Close private windows before using a cloud service."
+      ]
+    },
+    "gh-repo-868544226": {
+      "repository": "zz-plant/stims",
+      "reviewedAt": "2026-12-28",
+      "subtitle": "Adjust MilkDrop visual presets while music plays and see how bass and rhythm change the image.",
+      "watch": "The same drum pattern might expand a shape or slowly rotate a scene. Compare presets when choosing visuals for a show or a stream.",
+      "steps": [
+        "Choose a preset and play a track with a clear beat.",
+        "Keep the music fixed while you switch presets.",
+        "Change one control and replay the same passage."
+      ],
+      "learn": "Compare a quiet passage with a chorus before deciding how much motion feels right.",
+      "requirements": [
+        "Microphone input requires browser permission."
+      ]
+    },
+    "gh-repo-1099326996": {
+      "repository": "marcuswendt/cascade",
+      "reviewedAt": "2026-12-28",
+      "subtitle": "Connect TypeScript nodes to build generative designs and share selected controls in a web editor.",
+      "watch": "For a series of cloudy posters, connect the shapes, colors and layout once. Expose just the cloud density and position so another person can make variations.",
+      "steps": [
+        "Choose a sample graph and locate its output.",
+        "Follow the connections back to a shape parameter.",
+        "Expose that control in the editor and try two values."
+      ],
+      "learn": "Test whether a few controls let someone change the design while keeping its character.",
+      "requirements": [
+        "Nodes using Python, external services or specialized renderers require their own environments."
+      ]
+    },
+    "gh-repo-1249530755": {
+      "repository": "Pantani/tdmcp",
+      "reviewedAt": "2026-12-28",
+      "subtitle": "Describe an effect to an AI assistant and inspect the resulting TouchDesigner network.",
+      "watch": "For a particle effect that pulses with a beat, describe the audio source, movement and color separately. Inspect the links in the network editor as you work.",
+      "steps": [
+        "Connect a compatible MCP client to TouchDesigner in a blank project.",
+        "Ask for a simple effect and inspect its output.",
+        "Add an audio control and follow its signal through the nodes."
+      ],
+      "learn": "Save a working state before asking for another layer of complexity.",
+      "requirements": [
+        "The assistant edits the project. Start with a copy and a compatible client."
+      ]
+    },
+    "gh-repo-81895167": {
+      "repository": "css-doodle/css-doodle",
+      "reviewedAt": "2026-12-28",
+      "subtitle": "Use a few CSS rules to fill a grid with patterns for backgrounds and textures.",
+      "watch": "Place a short line in each cell and vary its direction by row and column. Waves emerge across the grid. A little color variation gives each line a different look.",
+      "steps": [
+        "Open a sample showing the code beside the pattern.",
+        "Change the grid size and inspect one cell.",
+        "Change the rotation rule and compare the larger pattern."
+      ],
+      "learn": "Design a small unit first, then decide how neighboring copies should relate.",
+      "requirements": [
+        "Load the css-doodle component in the page to use its grid rules."
+      ]
+    },
+    "gh-repo-1497162284": {
+      "repository": "Yhmx6/YHMX",
+      "reviewedAt": "2026-12-28",
+      "subtitle": "Explore a personal portfolio along a fictional railway through coastal, sandy and snowy landscapes.",
+      "watch": "Study the route from above, then find the same viaduct in the image gallery. The map and the images tell two parts of the same story.",
+      "steps": [
+        "Start with the coastal loop and find the bridge.",
+        "Open its visual records and look for the same landmark.",
+        "Change routes and compare the terrain with the author’s notes."
+      ],
+      "learn": "Reuse a recognizable landmark to guide readers between a map and a story.",
+      "requirements": [
+        "The full experience requires a browser with 3D graphics support."
+      ]
+    },
+    "gh-repo-1245060445": {
+      "repository": "eaviles/Ollin",
+      "reviewedAt": "2026-12-28",
+      "subtitle": "Draw live visuals in Swift and control them with sound or motion from an iPhone.",
+      "watch": "The ring in the demo seems to breathe. Its center stays fixed while its radius grows and shrinks over time. Swift describes that pattern and Metal draws each frame.",
+      "steps": [
+        "Play the ring demo and watch one full cycle.",
+        "From the project directory on a Mac, run swift run --package-path Examples Example-Basic-HelloCircle.",
+        "Open Examples/Basic/HelloCircle/Sketch.swift, change .black to .red and run it again. Then change the amplitude of the radius and compare."
+      ],
+      "learn": "Get one parameter moving smoothly over time before replacing the clock with a live input.",
+      "requirements": [
+        "You can watch the video here. To run the sketch, use macOS 26 or later with Xcode 26 and Swift 6.3 or later."
+      ],
+      "features": [
+        "Let the bass expand the ring or use an iPhone sensor to control direction. Play the sketch live or export a still or a video."
+      ]
+    },
+    "gh-repo-1498647252": {
+      "repository": "jordanxjason08-ironman/GitSteam",
+      "reviewedAt": "2026-12-28",
+      "subtitle": "Browse GitHub projects through demos, filter by use and device, and save ideas to revisit.",
+      "watch": "If you want to make a music visualizer, search for one, compare styles in the previews and check each tool in the original repository.",
+      "steps": [
+        "Open the project filters and choose a use and a platform.",
+        "Play a demo and check the project’s requirements.",
+        "Look for a release matching your device or visit the repository."
+      ],
+      "learn": "Try describing a result instead of searching only for a tool name.",
+      "requirements": [
+        "Browsing and downloading do not require registration. GitHub Stars depend on the account’s sync settings."
+      ]
+    },
+    "gh-repo-1444262544": {
+      "repository": "syydaniel/awesome-code-animation",
+      "reviewedAt": "2026-12-28",
+      "subtitle": "Choose open-source tools for making animations and music videos by visual style.",
+      "watch": "For a narrated formula, look at mathematical animation. For type that enters on the beat, compare motion graphics examples.",
+      "steps": [
+        "Choose a style close to your planned video.",
+        "Open the linked tools and compare examples.",
+        "Check their language and rendering requirements."
+      ],
+      "learn": "Try a short shot in each tool before committing to a workflow.",
+      "requirements": [
+        "Tools are installed separately. Check their licenses before using assets or publishing work."
+      ]
+    },
+    "gh-repo-16519400": {
+      "repository": "ossia/libossia",
+      "reviewedAt": "2026-12-28",
+      "subtitle": "Connect parameters across creative applications so one program can drive another.",
+      "watch": "Map a knob in a music application to a light in a 3D scene. Name the brightness parameter, define its range and let another application change it over the network.",
+      "steps": [
+        "Pick an example in a familiar environment.",
+        "Create a brightness parameter and send one value.",
+        "Connect the receiver and watch the light as you turn the knob."
+      ],
+      "learn": "Use a readable name and explicit range for each parameter before adding more controls.",
+      "requirements": [
+        "The sender and receiver need a compatible protocol and network access to each other."
+      ]
+    },
+    "gh-repo-1497566839": {
+      "repository": "beacon-ai-labs/dsh-explore",
+      "reviewedAt": "2026-12-28",
+      "subtitle": "Find and preview interactive AI projects in DeepSeek Harness and adapt available examples.",
+      "watch": "Compare a flight along a galaxy’s spiral arms with a puzzle that rotates fragments into a shadow. One illustrates camera motion and the other shows interaction feedback.",
+      "steps": [
+        "Enable the plugin in DeepSeek Harness.",
+        "Search for a specific scene and preview a result.",
+        "Open the available materials and try varying one interaction."
+      ],
+      "learn": "Compare the action the viewer takes with the visual feedback that follows.",
+      "requirements": [
+        "The plugin requires DeepSeek Harness. Available materials vary by entry."
+      ]
+    },
+    "gh-repo-1453991718": {
+      "repository": "Hayato1031/asobi",
+      "reviewedAt": "2026-12-28",
+      "subtitle": "Turn Ruby numbers and arrays into SVG patterns, loops and interactive drawings.",
+      "watch": "Rotate copies of a single line around a shared point to draw a fan. Change the copy count to move from sparse ribs to a dense field of threads.",
+      "steps": [
+        "Run a static browser example.",
+        "Change the number of copies and the rotation angle.",
+        "Animate one value and check how the loop closes."
+      ],
+      "learn": "Keep the base shape simple and let the arrangement determine the pattern.",
+      "requirements": [
+        "Try ruby.wasm in the browser or install Ruby and asobi locally."
+      ]
+    },
+    "gh-repo-1415614792": {
+      "repository": "alexanderalber/penumbra",
+      "reviewedAt": "2026-12-28",
+      "subtitle": "Build live visuals with nodes that connect camera, audio or controller input to particles, fluids and projections.",
+      "watch": "A camera can feed a tracking node whose output moves a projected shape with the audience. The graph lets you inspect each stage in isolation.",
+      "steps": [
+        "Open a sample graph and trace its output back to the source.",
+        "Adjust a single effect and inspect the intermediate image.",
+        "Test the connection to an input device before projecting."
+      ],
+      "learn": "Verify the tracking data before using it to drive a complex effect.",
+      "requirements": [
+        "Camera tracking and projection mapping require suitable equipment. Start with the on-screen preview."
+      ]
+    },
+    "gh-repo-1502028518": {
+      "repository": "lewodro/fieldwork",
+      "reviewedAt": "2026-12-28",
+      "subtitle": "Shape islands, grass and water in a browser and export models, height maps or wind fields.",
+      "watch": "Keep the terrain seed fixed while changing height and roughness. Compare a soft hillside with a steep ridge, then move across the grass and water to see blades bend and ripples spread.",
+      "steps": [
+        "Choose an island preset and note its seed.",
+        "Change the terrain one parameter at a time.",
+        "Export the data your 3D tool needs and check the imported result."
+      ],
+      "learn": "Keep the seed fixed when comparing settings so you can tell what changed the terrain.",
+      "requirements": [
+        "Wind data needs animation logic in the target engine to reproduce the grass motion."
+      ]
+    },
+    "gh-repo-1391835152": {
+      "repository": "motionvideohq/motionvideo.xyz",
+      "reviewedAt": "2026-12-28",
+      "subtitle": "Study finished videos alongside the prompts used to create titles, shots and transitions with code.",
+      "watch": "For a title that bounces onto a beat, find a clip with a similar rhythm and compare the prompt with its entrance, pause and rebound.",
+      "steps": [
+        "Choose a clip with an animated title.",
+        "Watch the timing and read the prompt beside it.",
+        "Rewrite one timing instruction and try it with your own tools."
+      ],
+      "learn": "Describe the order and duration of actions separately from the visual style.",
+      "requirements": [
+        "Rendering a new video requires the tools used by your chosen method."
+      ]
+    },
+    "gh-repo-1503097259": {
+      "repository": "jordanxjason08-ironman/Hackathon",
+      "reviewedAt": "2026-12-28",
+      "subtitle": "Find hackathons in China and online around the world. Compare registration and submission dates.",
+      "watch": "Check whether you can still register and how much time your team will have to build. These deadlines answer different questions when planning a weekend.",
+      "steps": [
+        "Filter by location or online participation.",
+        "Open an event and compare both deadlines.",
+        "Verify the time zone and rules on the organizer’s page."
+      ],
+      "learn": "Work backward from the submission deadline to leave time for a demo.",
+      "requirements": [
+        "Registration and submission happen through the organizer. Check the official page for changes."
+      ]
     }
   };
 
@@ -763,12 +1163,16 @@
     const guide = project.guide || {};
     const copy = Object.hasOwn(notes, project.id) ? notes[project.id] : null;
     const reviewed = copy && (!copy.repository ||
-      (guide.mode === 'edited' && guide.reviewedAt === '2026-12-12' &&
+      (guide.mode === 'edited' && guide.reviewedAt === (copy.reviewedAt || '2026-12-12') &&
        project.repo?.toLowerCase() === 'https://github.com/' + copy.repository.toLowerCase()));
-    project.searchZh ??= [project.subtitle, project.tags, project.watch, project.steps,
+    project.searchZh ??= [project.subtitle, project.tags, project.overview, project.watch, project.steps,
       project.learn, guide.features, guide.requirements].flat().filter(Boolean).join(' ');
     if (reviewed) {
-      const {repository, ...fields} = copy;
+      const {repository, reviewedAt, features, requirements, ...fields} = copy;
+      if (project.guide) {
+        guide.features = [...(features || [])];
+        guide.requirements = [...(requirements || [])];
+      }
       Object.assign(project, fields, {steps: [...copy.steps]});
     } else {
       const source = project.subtitleOriginal || project.subtitle;
@@ -801,7 +1205,7 @@
   function applyEdition(project, edition, translate) {
     const note = edition.projects?.[project.id];
     const matches = note && note.repo.toLowerCase() === project.repo?.toLowerCase() &&
-      (!note.revision || note.revision === (project.guide?.reviewedAt || project.guide?.readmeSha256));
+      (!note.revision || note.revision === (project.guide?.readmeSha256 || project.guide?.reviewedAt));
     const guide = project.guide;
     if (matches) {
       const original = project.subtitleOriginal || project.subtitle;
@@ -817,6 +1221,7 @@
       }
       project.steps = note.steps;
       project.watch = note.watch;
+      project.overview = note.overview || '';
       project.learn = '';
       project.boundary = '';
       project.mediaIntro = '';

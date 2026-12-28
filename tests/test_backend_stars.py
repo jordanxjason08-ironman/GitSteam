@@ -39,6 +39,41 @@ class PublishedStarTests(unittest.TestCase):
             self.store.dismiss(pid)
         return pid
 
+    def test_reminders_use_repo_identity_pagination_and_background_backoff(self):
+        accounts, web, stop = Mock(), Mock(), threading.Event()
+        refresh = StarRefresher(self.store, self.config, clock=lambda:self.now, accounts=accounts)
+        refresh.activity.http = web
+        accounts.reminder_since.return_value = None
+        refresh.check_reminders(stop)
+        web.request.assert_not_called()
+        accounts.reminder_since.return_value = int(self.now.timestamp())-1800
+        star = dict(type="WatchEvent", public=True, repo={"id":1498647252}, actor={"id":7},
+                    created_at=iso(self.now-timedelta(minutes=2)), payload={"action":"started"})
+        def page(rows, nxt=False):
+            return Response(200, {"link":'ignored; rel="next"'} if nxt else {}, json.dumps(rows).encode(), "")
+        web.request.side_effect = [page([star, dict(star, type="PushEvent"), dict(star, public=False,
+                                     actor={"id":8})], True),
+                                   page([dict(star, actor={"id":9}, created_at=iso(self.now-timedelta(minutes=3)))])]
+        refresh.check_reminders(stop)
+        now = int(self.now.timestamp())
+        accounts.confirm_reminders.assert_called_once_with({7:now-120,9:now-180},now)
+        self.assertTrue(web.request.call_args.args[0].endswith("/gitsteam/events?per_page=100&page=2"))
+        refresh.check_reminders(stop)
+        self.assertEqual(web.request.call_count, 2)
+        for invalid in [dict(star, repo={"id":7}),dict(star, created_at="not-time"),dict(star, actor={"id":True})]:
+            self.now += timedelta(minutes=15)
+            web.request.side_effect = [page([star], True), page([invalid])]
+            with self.assertRaises(DiscoveryError):
+                refresh.check_reminders(stop)
+        self.now += timedelta(minutes=15)
+        web.request.side_effect = [DiscoveryError("github_rate_limit","limit","wait")]
+        with self.assertRaises(DiscoveryError):
+            refresh.check_reminders(stop)
+        self.now += timedelta(minutes=30)
+        refresh.check_reminders(stop)
+        accounts.confirm_reminders.assert_called_once()
+        self.assertEqual(web.request.call_count,9)
+
     def test_published_only_one_version_change_preserve_everything_else(self):
         first, second = self.add(), self.add(2)
         self.add(3, "candidate")

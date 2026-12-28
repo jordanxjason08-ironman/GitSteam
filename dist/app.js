@@ -376,7 +376,9 @@
 
   function projectGuide(p) {
     if (p.origin === 'github-discovery') return guideDetails(p);
-    return `<section class="playbook-how"><h2>${t('怎么体验','How to try it')}</h2><ol class="play-steps">${p.steps.map(s=>`<li>${esc(s)}</li>`).join('')}</ol></section><section class="playbook-watch"><h3>${t('先看哪个演示','Where to start')}</h3><p class="watch-for">${esc(p.watch)}</p></section>${p.learn ? `<section class="playbook-learn"><h3>${t('可以借鉴的做法','Ideas to borrow')}</h3><p>${esc(p.learn)}</p></section>` : ''}${p.boundary?`<p class="project-boundary">${esc(p.boundary)}</p>`:''}`;
+    const overview = p.overview ? `<section><h2>${t('能做什么','What it does')}</h2><p>${esc(p.overview)}</p></section>` : '';
+    const heading = overview ? 'h3' : 'h2';
+    return `${overview}<section class="playbook-how"><${heading}>${t('怎么体验','How to try it')}</${heading}><ol class="play-steps">${p.steps.map(s=>`<li>${esc(s)}</li>`).join('')}</ol></section><section class="playbook-watch"><h3>${t('先看哪个演示','Where to start')}</h3><p class="watch-for">${esc(p.watch)}</p></section>${p.learn ? `<section class="playbook-learn"><h3>${t('可以借鉴的做法','Ideas to borrow')}</h3><p>${esc(p.learn)}</p></section>` : ''}${p.boundary?`<p class="project-boundary">${esc(p.boundary)}</p>`:''}`;
   }
   function renderProject(id) {
     const p = projects.find(item => item.id === id) || projects[0];
@@ -389,7 +391,7 @@
     const c = counts(p);
     const playable = p.liveDemos?.find(d => d.embeddable && canEmbed(d.url));
     main.innerHTML = `<section class="project-head" aria-labelledby="project-title"><h1 id="project-title">${esc(p.name)}</h1><p class="project-subtitle">${esc(p.subtitle)}</p>${p.origin !== 'github-discovery' ? originalText(p.subtitleOriginal) : ''}<div class="head-bottom"><div class="project-tags">${p.tags.map(tag=>`<span class="project-tag">${esc(tag)}</span>`).join('')}
-      ${p.origin === 'github-discovery' && p.media.length ? '<button type="button" class="button guide-jump" aria-controls="project-guide">' + t('看介绍','About') + ' ↓</button>' : ''}</div>
+      ${p.media.length ? '<button type="button" class="button guide-jump" aria-controls="project-guide">' + t('看介绍','About') + ' ↓</button>' : ''}</div>
       <div class="project-actions">${externalLink(p.repo,'GitHub','button')}${projectAction(p)}
         ${downloadRepo(p) ? '<button type="button" data-download aria-haspopup="dialog" class="button button-primary">'+icon('download') + t('下载','Download') + '</button>' : ''}</div></div></section>
     <div class="viewer-grid${p.origin === 'github-discovery' ? ' with-guide' + (p.media.length ? '' : ' text-only') : ''}"><section class="screening" aria-label="${t('项目媒体播放器','Project media player')}"><div id="stage" class="stage"></div><div id="media-caption" class="media-caption"></div><p class="source-note">${esc(p.mediaIntro || t('视频、截图与动图均引用项目官方展示内容。','Videos, screenshots and GIFs come from the project’s official sources.'))}</p></section><aside class="playbook" id="project-guide" tabindex="-1" aria-label="${p.origin === 'github-discovery' ? t('项目介绍与用法','Project overview and usage') : t('体验与借鉴','How to try it and what to learn')}">${projectGuide(p)}</aside></div>
@@ -407,7 +409,8 @@
       const iframe=$('iframe',event.currentTarget);
       if(event.currentTarget.open)iframe.src=iframe.dataset.liveSrc;else iframe.removeAttribute('src');
     });
-    window.ATLAS_DISCOVERY?.onProject(p);
+    const from=window.history?.state?.gitsteamFrom;
+    window.ATLAS_DISCOVERY?.onProject(p, from?.id===p.id && window.history.length>1 ? from.route : null);
     renderStage(); renderGallery();
     announce(t(`正在浏览 ${p.name}，共 ${p.media.length} 项官方媒体。`, `Viewing ${p.name} with ${englishCount(p.media.length, 'official media item')}.`, "viewing", p.name, p.media.length));
   }
@@ -649,24 +652,85 @@
   const direct = localRoute(location.pathname);
   const landing = direct?.[1] || direct?.[2] || 'discover';
   const pageTitle = document.querySelector('link[rel="canonical"]') && document.title;
-  const currentRoute = () => location.hash.slice(1) || landing;
+  const currentRoute = () => {
+    const match=localRoute(location.pathname);
+    return location.hash.slice(1) || match?.[1] || match?.[2] || 'discover';
+  };
+  // Save the clicked link's position as well as the absolute offset. A card can
+  // move when the catalog refreshes or the viewport changes while reading.
+  let pendingListing, renderedURL;
+  function matchingLinks(href) {
+    return [...main.querySelectorAll('a[href]')].filter(a=>a.getAttribute('href')===href);
+  }
+  function openProject(id, link) {
+    const source=currentRoute(), history=window.history;
+    if (!history?.pushState || !i18n?.projectLink || location.pathname==='/manage' ||
+        !isDiscoveryRoute(source) || ['feedback','updates'].includes(source) ||
+        !projects.some(p=>p.id===id)) return false;
+    const href=i18n.projectLink(id);
+    const index=link ? matchingLinks(href).indexOf(link) : -1;
+    const snapshot={route:source, y:scrollY, id, index, offset:index<0?0:link.getBoundingClientRect().top,
+      ...window.ATLAS_DISCOVERY.listingState()};
+    try {
+      history.scrollRestoration='manual';
+      history.replaceState({...history.state,gitsteamListing:snapshot},'');
+      history.pushState({gitsteamFrom:{route:source,id}},'',href);
+    } catch { return false; }
+    route();
+    main.focus({preventScroll:true});
+    return true;
+  }
+  function restoreListing() {
+    const snapshot=pendingListing;
+    if (!snapshot || currentRoute()!==snapshot.route) return;
+    const target=snapshot.index<0 ? null : matchingLinks(i18n.projectLink(snapshot.id))[snapshot.index];
+    const y=target ? scrollY + target.getBoundingClientRect().top - snapshot.offset : snapshot.y;
+    window.scrollTo({top:Math.max(0,y),behavior:'instant'});
+    if (window.ATLAS_CATALOG?.state.ready===false ||
+        (['history','saved'].includes(snapshot.route) && account && !account.ready)) return;
+    pendingListing=null;
+    (target || main).focus({preventScroll:true});
+  }
   function restoreTitle(id) {
     if (pageTitle && id === landing && !state.pendingProjectRoute) document.title = pageTitle;
   }
+  // The server includes the FAQ only in the home document. After reloading
+  // a detail, Back can restore a list inside that document instead. Restore
+  // its footer before measuring the last row, or the page ends too early.
+  function syncReaderGuide(snapshot) {
+    let guide=$('.reader-guide');
+    const home=location.pathname==='/' || /^\/[a-z]{2}\/$/.test(location.pathname);
+    if (!guide && home && snapshot && window.ATLAS_LOCALES?.en?.help) {
+      const texts=i18n.locale.help || window.ATLAS_LOCALES.en.help.map(key=>i18n.translate(key));
+      guide=document.createElement('details');
+      guide.className='reader-guide';
+      guide.innerHTML='<summary>'+esc(texts[0])+'</summary><dl>'+texts.slice(1).map((s,i)=>
+        i%2 ? '<dd>'+esc(s)+'</dd>' : '<dt>'+esc(s)+'</dt>').join('')+'</dl>';
+      $('.site-footer')?.before(guide);
+    }
+    if (guide) guide.hidden=!home;
+  }
   function route() {
+    renderedURL=location.href;
     $('#download-dialog[open]')?.close();
     const raw=currentRoute();let id;
     try{id=decodeURIComponent(raw);}catch{id='kurocat';}
     const discoveryRoute = isDiscoveryRoute(id);
+    const listing=window.history?.state?.gitsteamListing;
+    pendingListing=discoveryRoute && listing?.route===id ? listing : null;
+    syncReaderGuide(pendingListing);
     const composer = $('#feedback-compose');
     if (composer) composer.hidden = id !== 'feedback' || location.pathname === '/manage' || !account?.ready || account.offline;
     state.pendingProjectRoute=false;
     document.body.classList.toggle('is-discover',!id||id==='discover');
-    if(discoveryRoute && window.ATLAS_DISCOVERY){stopMedia();state.project=null;state.current=null;updateNavigation(null);window.ATLAS_DISCOVERY.render(main,id||'discover');announce(t('已打开灵感发现页面。','Discovery page open.'));}
+    if(discoveryRoute && window.ATLAS_DISCOVERY){stopMedia();state.project=null;state.current=null;updateNavigation(null);window.ATLAS_DISCOVERY.render(main,id||'discover',pendingListing);announce(t('已打开灵感发现页面。','Discovery page open.'));}
     else if(id==='all')overview();else if(projects.some(p=>p.id===id))renderProject(id);else pendingProject();
     if (id !== 'updates' && id !== 'feedback') window.ATLAS_TRAFFIC?.page(id, !!state.project);
     if (discoveryRoute || state.project) restoreTitle(id);
-    showPageTop();
+    if (pendingListing) {
+      setMenu(false);
+      restoreListing();
+    } else showPageTop();
   }
   main.addEventListener('click',event=>{
     if(event.target.closest('[data-download]') && state.project){downloadPanel(state.project);return;}
@@ -733,6 +797,11 @@
   function refreshPreviews() {
     const latest=projects.find(p=>p.id===state.project.id);
     if(!latest || latest===state.project)return;
+    if(latest.overview && !state.project.overview && latest.repo===state.project.repo && state.project.origin!=='github-discovery'){
+      state.project.overview=latest.overview;
+      const guide=$('#project-guide');
+      if(guide)guide.innerHTML=projectGuide(state.project);
+    }
     const byId=new Map(latest.media.map(m=>[m.id,m]));
     let changed=false;
     for(const m of state.project.media){
@@ -759,23 +828,39 @@
     if(location.hash==='#updates'||location.hash==='#feedback')return;
     const name=currentRoute();
     if(!isDiscoveryRoute(name)){route();return;}
-    window.ATLAS_DISCOVERY.render(main,name);
+    window.ATLAS_DISCOVERY.render(main,name,pendingListing);
     restoreTitle(name);
-    window.scrollTo({top:y,behavior:'instant'});
+    if (pendingListing) restoreListing();
+    else window.scrollTo({top:y,behavior:'instant'});
   });
-  window.addEventListener('atlas:catalog-ready',()=>{if(state.pendingProjectRoute)route();});
+  window.addEventListener('atlas:catalog-ready',()=>{
+    if (state.pendingProjectRoute) route();
+    else restoreListing();
+  });
   // Keep legacy fragments and an offline fallback when a live page cannot be loaded.
   document.addEventListener('click', event => {
     if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const link=event.target.closest('a');
-    if (!link || link.origin !== location.origin || link.target || link.hash) return;
+    if (!link || link.origin !== location.origin || link.target || link.hasAttribute('download')) return;
     const match=localRoute(link.pathname);
+    const id=match?.[1] && !link.hash ? match[1] : link.hash.slice(1);
+    if (id && link.getAttribute('href')===i18n?.projectLink?.(id) && openProject(id,link)) {
+      event.preventDefault();
+      return;
+    }
+    if (link.hash) return;
     if (match && (window.ATLAS_CATALOG?.state.catalogError || navigator.onLine === false)) {
       event.preventDefault();
       location.hash=match[1] || match[2] || 'discover';
     }
   });
-  window.addEventListener('hashchange',route);
+  window.addEventListener('popstate',()=>{
+    if (renderedURL!==location.href) route();
+  });
+  // Changing a fragment may fire both events. Render only once.
+  window.addEventListener('hashchange',()=>{
+    if (renderedURL!==location.href) route();
+  });
   if(!projects.length){
     main.innerHTML = `<section class="error-screen"><h1>${t('项目资料暂未加载','Project details unavailable')}</h1><p>${t('请刷新页面重新读取项目资料，若仍未恢复，请稍后再试。','Refresh the page to load project details. If they still don’t appear, try again later.')}</p><button class="button" type="button">${t('刷新页面','Refresh page')}</button></section>`;
     main.querySelector('button').addEventListener('click',()=>location.reload());
@@ -796,14 +881,15 @@
     }
     accountReady = account?.ready;
     managementVisible = account?.showManagement;
-    if (owner === viewOwner()) return;
+    if (owner === viewOwner()) { restoreListing(); return; }
     loadViews();
     pendingViews.forEach(remember);
     pendingViews.clear();
     renderNavigation();
     updateNavigation(state.project?.id);
     if (location.hash === '#history') window.ATLAS_DISCOVERY.render(main,'history');
+    restoreListing();
   });
-  window.ATLAS_DISCOVERY?.init();
+  window.ATLAS_DISCOVERY?.init(openProject);
   renderNavigation();route();
 })();

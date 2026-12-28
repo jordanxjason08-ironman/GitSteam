@@ -27,6 +27,7 @@
     search:'<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/>',
     close:'<path d="m6 6 12 12M18 6 6 18"/>',
     play:'<path d="m9 5 11 7-11 7Z"/>',
+    back:'<path d="M20 12H4m7-7-7 7 7 7"/>',
     chevron:'<path d="m9 6 6 6-6 6"/>',
     spark:'<path d="m12 3 2.3 6.7L21 12l-6.7 2.3L12 21l-2.3-6.7L3 12l6.7-2.3Z"/>',
     shuffle:'<path d="M3 6h3c5 0 7 12 12 12h3m-4-4 4 4-4 4M3 18h3c2 0 4-2 6-6s4-6 6-6h3m-4-4 4 4-4 4"/>',
@@ -556,14 +557,15 @@
     $('#announcer').textContent=tr(`推荐 ${next+1} / ${reels.length}，${find(selected.id).name}。${selected.copy}`,
       `Featured project ${next+1} of ${reels.length}, ${find(selected.id).name}. ${selected.copy}`, "featureStatus", next+1, reels.length, find(selected.id).name, selected.copy);
   }
-  function home() {
+  function home(restore) {
     const state=window.ATLAS_CATALOG?.state;
     if(state && !state.ready && state.catalogVersion==null && !state.featuredIds?.length){
       return `<section class="feature" aria-busy="true"><p role="status">${tr('正在读取推荐项目…','Loading featured projects…')}</p></section>`;
     }
     const reels=availableFeatures();
     const order=JSON.stringify(reels.map(f=>f.id));
-    if(reelOrder!==order)chosenFeature=undefined;
+    if (restore) chosenFeature=restore.feature;
+    else if(reelOrder!==order)chosenFeature=undefined;
     reelOrder=order;
     const selected=reels.find(f=>f.id===chosenFeature)||reels[0];
     const feature=selected?`<section class="feature" aria-label="${tr('精选演示',"Featured demos")}" data-feature="${esc(selected.key)}">${featureView(reels,selected)}</section>`:pageTitle(tr('发现灵感',"Discover"),tr('看看这些项目能做什么。',"See what these projects can do."));
@@ -593,18 +595,27 @@
     const key=route.startsWith('charts')?'charts':route.startsWith('topic')?'topics':route;
     document.querySelectorAll('[data-main-nav]').forEach(a=>{if(a.dataset.mainNav===key)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});
   }
-  function render(node,route='discover') {
+  function listingState() {
+    return {query:routeName==='search'?query:'', feature:chosenFeature,
+      expanded:$('.project-filters')?.open};
+  }
+  function render(node,route='discover',restore) {
     stopPreview?.();
+    if (route==='search' && restore) {
+      query=restore.query;
+      $('#global-search').value=query;
+      $('#global-search-clear').hidden=!query;
+    }
     if(route!=='search' && query){
       query='';
       $('#global-search').value='';
       $('#global-search-clear').hidden=true;
     }
-    if (route!==routeName) restoreFilters(route);
+    if (restore || route!==routeName) restoreFilters(route);
     target=node;routeName=route;activateNav(route);document.body.classList.remove('is-project');
     if(route==='updates')window.ATLAS_UPDATES.render(node);
     else if(route==='feedback')window.ATLAS_FEEDBACK.render(node);
-    else if(route==='discover')node.innerHTML=home();
+    else if(route==='discover')node.innerHTML=home(restore);
     else if(route==='charts')node.innerHTML=pageTitle(tr('灵感排行榜',"Charts"),tr('看热门、新项目和有具体演示的创意。',"Explore popular projects, new releases and selected demos."))+charts()+'<p class="snapshot-note">'+tr('榜单只比较已收录项目。灵感推荐包含原有精选与自动评分通过的项目；各项目详情可查看收录理由。',"Charts cover this collection only. Top picks include curated projects and projects selected by score. Open a project to see why it was included.")+'</p>';
     else if(route.startsWith('charts/'))node.innerHTML=ranking(route.split('/')[1]);
     else if(route==='latest')node.innerHTML=pageTitle(tr('最新项目',"Latest projects"),tr('按 GitHub 仓库创建时间排列，发现这批项目中的新面孔。',"Browse the newest GitHub repositories in this collection."))+grid(latest(),true);
@@ -633,6 +644,7 @@
     }
     else if(route==='search'){const term=query.trim(),list=window.ATLAS_SEARCH.search(curated(),term);node.innerHTML=pageTitle(tr('搜索项目',"Search projects"),term?'“'+term+'”':tr('输入项目名、用途或想探索的玩法。',"Enter a project name or an idea you want to try."))+'<p class="snapshot-note">'+tr('支持用途、同义词和相近名称。例如：桌宠、生成声音、kurcat。',"Try a use, synonym or similar name, like desktop pet, sound effects or kurcat.")+'</p>'+(list.length?filterSection(list):empty(tr('没有找到“','No results for “')+term+'”',tr('试试更短的项目名，或桌宠、音效、画布等用途关键词。原有项目仍可从发现页浏览。',"Try a shorter name or a keyword like desktop pet, sound effects or canvas. You can also browse Discover.")));}
     else node.innerHTML=library();
+    if (typeof restore?.expanded==='boolean' && $('.project-filters')) $('.project-filters').open=restore.expanded;
     const title=node.querySelector('h1')?.textContent || (route==='updates'?tr('内容更新',"Catalog updates"):tr('发现灵感',"Discover"));
     document.title=route==='discover'
       ? tr('GitSteam · 发现有趣的 GitHub 创意项目','GitSteam · Discover creative GitHub projects')
@@ -668,9 +680,21 @@
     stats.innerHTML='<span>'+icon('star')+esc(value)+tr(' GitHub Star',' GitHub stars')+
       '</span><span>'+esc(repo.language||p.tags[0])+'</span><span>'+tr('Star 核对 ',"Stars checked ")+esc(date(checked))+'</span>';
   }
-  function onProject(p) {
+  function onProject(p,from) {
+    if (query) {
+      $('#global-search').value=query='';
+      $('#global-search-clear').hidden=true;
+    }
     document.body.classList.add('is-project');activateNav('project');
-    const head=$('.project-head'),b=document.createElement('div');b.className='detail-breadcrumb';b.innerHTML='<a href="'+sectionLink('discover')+'">'+tr('发现灵感',"Discover")+'</a>'+icon('chevron')+'<span>'+esc(p.name)+'</span>';head.before(b);
+    const head=$('.project-head'), back=document.createElement(from?'button':'a');
+    back.className='project-back';
+    if (from) {
+      back.type='button';
+      back.addEventListener('click',()=>window.history.back(),{once:true});
+    } else back.href=sectionLink('discover');
+    const label=from && from!=='discover' ? tr('返回列表','Back to list') : tr('返回首页','Back to Discover');
+    back.innerHTML=icon('back')+esc(label);
+    head.before(back);
     const stats=document.createElement('div');
     stats.className='detail-stats';
     stats.dataset.project=p.id;
@@ -748,7 +772,7 @@
     };
     return feedback[result?.sync] || (account?.user?tr('已 Star · 已存到本站账号',"Starred on your GitSteam account"):tr('已 Star · 已存到当前浏览器',"Starred in this browser"));
   }
-  function init() {
+  function init(openProject) {
     window.addEventListener('hashchange',()=>{
       const notice=$('#discovery-toast[data-page-only]');
       if(notice)notice.hidden=true;
@@ -777,7 +801,10 @@
       if(filter){changeFilters(filter);return;}
       if(event.target.closest('[data-random]')){
         const active=projects.filter(p=>!p.archived);
-        if(active.length)location.hash=active[Math.floor(Math.random()*active.length)].id;
+        if (active.length) {
+          const id=active[Math.floor(Math.random()*active.length)].id;
+          if (!openProject?.(id)) location.hash=id;
+        }
       }
       if(event.target.closest('#global-search-clear'))clearSearch();
     });
@@ -802,5 +829,5 @@
       if(event.key==='Escape'&&!event.isComposing){event.preventDefault();clearSearch();}
     });
   }
-  window.ATLAS_DISCOVERY={init,render,onProject,notify,starFeedback,selectFilter,openingMedia,originals,previews,featuredPoster,featuredStill,hasCover,coverTier,stopFilm:()=>stopPreview?.()};
+  window.ATLAS_DISCOVERY={init,render,onProject,listingState,notify,starFeedback,selectFilter,openingMedia,originals,previews,featuredPoster,featuredStill,hasCover,coverTier,stopFilm:()=>stopPreview?.()};
 })();

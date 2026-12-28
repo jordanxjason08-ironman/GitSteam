@@ -34,7 +34,8 @@ def main():
             return 1
         service = DiscoveryService(config)
         server = make_server(service, args.host, args.port, owner_key=owner_key)
-        service.start(previews=args.production, refresh_stars=True)
+        service.start(previews=args.production, refresh_stars=True,
+                      reminder_accounts=server.accounts if args.production and server.accounts.github.enabled else None)
         host_display = "[::1]" if args.host == "::1" else args.host
         print("GitSteam: http://%s:%s/ （停止服务后周期更新暂停）" % (host_display, server.server_port), flush=True)
         server.serve_forever(poll_interval=0.5)

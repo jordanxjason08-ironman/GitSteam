@@ -12,6 +12,7 @@
   const promptKey = 'atlas-login-prompted';
   const supportProject = 'gh-repo-1498647252';
   let checkingInvite = '', afterGrant = '', lastVisitCheck, offer;
+  let usage;
   const welcomeKey = 'gitsteam-github-welcome';
   const fallbackKey = 'gitsteam-legacy-contact';
   let legacyOffered = false;
@@ -21,8 +22,8 @@
   const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('atlas-account') : null;
   const invited = new Set();
   const withSync = () => state?.githubEnabled && state.githubSyncAvailable === true && !state.github;
-  const syncTerms = t('同步最长 15 天，可随时关闭。GitHub 的 public_repo 权限还允许读写公开仓库代码。',
-    'Sync lasts up to 15 days. Turn it off anytime. GitHub’s public_repo permission also allows read and write access to code in public repositories.');
+  const syncTerms = t('同步最长 90 天，可随时关闭。GitHub 的 public_repo 权限还允许读写公开仓库代码。',
+    'Sync lasts up to 90 days. Turn it off anytime. GitHub’s public_repo permission also allows read and write access to code in public repositories.');
   const syncNotice = t('新点的 Star 会同步到 GitHub 原仓库。', 'New Stars sync to the original repositories on GitHub. ') + syncTerms;
   let state = null, mode = 'login', pending = false, generation = 0, dirty = false;
   const guest = {user:null, favorites:[]};
@@ -123,13 +124,14 @@
 
   async function api(action, data) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), action.startsWith('github/') ? 18000 : data ? 12000 : 5000);
+    const recording = action === 'star-event' || action === 'star-intent';
+    const timer = setTimeout(() => controller.abort(), recording ? 4000 : action.startsWith('github/') ? 18000 : data ? 12000 : 5000);
     try {
       const headers = {'Accept':'application/json','X-Atlas-Client':'web'};
       if (data) headers['Content-Type'] = 'application/json';
       if (data && state?.context) headers['X-Atlas-Context'] = state.context;
       const response = await fetch('/api/account/' + action, {
-        method:data ? 'POST' : 'GET', headers, credentials:'same-origin', cache:'no-store',
+        method:data ? 'POST' : 'GET', headers, credentials:'same-origin', cache:'no-store', keepalive:recording,
         redirect:'error', signal:controller.signal, body:data ? JSON.stringify(data) : undefined
       });
       const payload = await response.json().catch(() => null);
@@ -142,6 +144,7 @@
           status:response.status, code:detail.code, requestId:detail.requestId, action:english ? '' : detail.action, field:detail.field
         });
       }
+      if (recording && payload?.recorded === true) return payload;
       if (action === 'feedback/mine' && Array.isArray(payload?.items)) return payload;
       if (action === 'feedback') {
         if (payload?.received !== true) throw new Error();
@@ -185,7 +188,7 @@
     state = value;
     if (previous?.context !== value.context) {
       afterGrant = checkingInvite = '';
-      lastVisitCheck = offer = null;
+      lastVisitCheck = offer = usage = null;
     }
     if (!pending && dialog.open && mode === 'support' && !offer?.reminder &&
         (value.favorites.includes(supportProject) || !!currentGithub()?.connected !== offer?.sync)) {
@@ -258,6 +261,63 @@
     rememberInvite(state.accountKey);
   }
   // The server arbitrates returning visits and simultaneous tabs. Checking never adds a Star.
+  function recordReminder(choice, event) {
+    if (!choice?.receipt || choice !== offer || choice.context !== state?.context ||
+        !dialog.open || mode !== 'support' || document.hidden || !dialog.getClientRects().length ||
+        window.navigator?.globalPrivacyControl || window.navigator?.doNotTrack === '1' || choice[event]) return;
+    choice[event] = true;
+    const send = () => api('star-event', {receipt:choice.receipt, event});
+    void send().catch(error => {
+      if (!error.status || error.status >= 500) setTimeout(() => {
+        if (state?.context === choice.context) void send().catch(() => {});
+      }, 1200);
+    });
+  }
+  function afterReminderPaint(choice) {
+    if (choice?.receipt && !choice.shown && !choice.clicked) {
+      window.requestAnimationFrame(() => window.requestAnimationFrame(() => recordReminder(choice,'shown')));
+    }
+  }
+  function directGithub() {
+    return state?.user && state.github?.only && !state.github.legacy && !state.showManagement;
+  }
+  function showSupport(result, {reminder = false, followup = false} = {}) {
+    star = null;
+    opener = entry;
+    offer = {context:state.context, reminder, followup, receipt:reminder && result.reminderReceipt,
+      sync:!!currentGithub()?.connected && !!currentGithub(result.github)?.connected};
+    show('support');
+    afterReminderPaint(offer);
+    try { sessionStorage.setItem('gitsteam-support-shown',state.accountKey); } catch {}
+  }
+  // A download can leave its picker open, and a repository opens in another tab.
+  // Wait until the page is free, including if focus changes during the claim.
+  function afterProjectAction() {
+    if (!usage || usage.queued || !directGithub() || state.favorites.includes(supportProject)) return;
+    usage.queued = true;
+    scheduleUsageInvite();
+  }
+  function scheduleUsageInvite() {
+    const job = usage;
+    if (!job?.queued || job.busy || job.timer) return;
+    job.timer = setTimeout(async () => {
+      job.timer = null;
+      if (job !== usage || !canPrompt()) return;
+      if (!directGithub() || state.favorites.includes(supportProject)) { usage = null; return; }
+      if (!job.result) {
+        job.busy = true;
+        try { job.result = await api('star-usage',{}); }
+        catch { job.queued = false; return; }
+        finally { job.busy = false; }
+      }
+      if (job !== usage || !canPrompt()) return;
+      usage = null;
+      const result = job.result;
+      if (result.starInvite === true && result.context === state.context && result.accountKey === state.accountKey &&
+          directGithub() && !state.favorites.includes(supportProject) && !result.favorites.includes(supportProject))
+        showSupport(result,{followup:true});
+    }, 700);
+  }
   async function visit({allowLink = false} = {}) {
     if (!state?.user || !canPrompt()) return;
     const {context, accountKey} = state;
@@ -271,19 +331,17 @@
     checkingInvite = context;
     try {
       const request = afterSync ? {afterSync:true} : {};
-      if (state.github?.only && !state.github.legacy && !state.showManagement) request.githubReminder = true;
+      if (directGithub()) request.githubReminder = true;
       const result = await api('star-invite',request);
       if (state?.context !== context || result.accountKey !== accountKey || result.context !== context) return;
       lastVisitCheck = result.starInviteDone || result.starInvite ? Infinity : Date.now();
       afterGrant = '';
       const reminder = request.githubReminder && result.githubReminder === true;
+      if (request.githubReminder && result.usageInvite === true) usage = {};
       if (result.starInvite === true && canPrompt() && (reminder ||
           (!state.favorites.includes(supportProject) && !result.favorites.includes(supportProject)))) {
-        star = null;
-        opener = entry;
-        offer = {context, reminder, sync:!!currentGithub()?.connected && !!currentGithub(result.github)?.connected};
-        show('support');
-        try { sessionStorage.setItem('gitsteam-support-shown',accountKey); } catch {}
+        if (request.githubReminder) usage = {};
+        showSupport(result,{reminder});
       } else if (allowLink && !afterSync) inviteGithub();
     } catch {
       // A failed invitation check must never block sign-in or submit a Star.
@@ -372,6 +430,7 @@
     entry.disabled = registerEntry.disabled = value;
     form.setAttribute('aria-busy',String(value));
     if (!value && dirty) { dirty = false; refresh(); }
+    if (!value) scheduleUsageInvite();
   }
   function clearError() {
     error.hidden = true;
@@ -431,8 +490,8 @@
       note = t('新点的 Star 会同步到 GitHub @' + github.login + '，取消只影响本站。授权至本地时间 ' + until + '。退出或关闭同步仅影响本次登录。你也可以在 GitHub 撤销应用授权。',
         'New Stars sync to GitHub @' + github.login + ' until ' + until + ' (local time). Removing a Star only affects GitSteam. Signing out or turning off sync stops it for this session only. You can also revoke access on GitHub.', "syncUntil", github.login, until);
     } else if (github.syncAvailable) {
-      note = t('已关联 @' + github.login + '，Star 同步未开启。每次授权最长 15 天，期间只在点 Star 时同步并按需自动续期。退出或关闭同步即停止。已有 Star 可逐个同步。GitHub 要求授权 public_repo，包含公开仓库代码的读写权限。',
-        'Linked to @' + github.login + '. Sync is off. For up to 15 days, GitSteam syncs new Stars and renews access as needed when you star a project. Signing out or turning off sync ends it. You can sync older Stars individually. GitHub requires public_repo, which includes read and write access to code in public repositories.', "syncTerms", github.login);
+      note = t('已关联 @' + github.login + '，Star 同步未开启。每次授权最长 90 天，期间只在点 Star 时同步并按需自动续期。退出或关闭同步即停止。已有 Star 可逐个同步。GitHub 要求授权 public_repo，包含公开仓库代码的读写权限。',
+        'Linked to @' + github.login + '. Sync is off. For up to 90 days, GitSteam syncs new Stars and renews access as needed when you star a project. Signing out or turning off sync ends it. You can sync older Stars individually. GitHub requires public_repo, which includes read and write access to code in public repositories.', "syncTerms", github.login);
     } else {
       note = t('已关联 @' + github.login + '。本站暂未配置 GitHub 同步，Star 只保存在本站账号中。',
         'Linked to @' + github.login + '. GitHub sync is unavailable on this site. Your Stars stay on GitSteam.', "syncUnavailable", github.login);
@@ -459,6 +518,34 @@
       if (e.code === 'session_expired') dirty = true;
     } finally { busy(false); }
   }
+  function supportFeedback(sync) {
+    if (sync === 'synced') return t('已确认你在 GitHub 上给 GitSteam 点了 Star，感谢支持！','GitSteam is starred on GitHub. Thank you!');
+    if (sync === 'expired') return t('GitHub 同步已过期，尚未点 Star。请在账号设置重新开启后再试。','GitHub sync expired. No Star was sent. Enable sync in your account to try again.');
+    if (sync === 'blocked') return t('GitHub 拒绝了请求，请前往 GitSteam 的 GitHub 仓库手动点 Star。','GitHub declined the request. Open the GitSteam repository on GitHub to star it manually.');
+    if (sync === 'retry') return t('GitHub 授权暂时无法续期，请稍后前往 GitHub 给 GitSteam 点 Star。','Couldn’t renew GitHub access. Please star GitSteam on GitHub later.');
+    return t('暂时无法确认点星结果，请前往 GitHub 查看 GitSteam 的 Star 状态。','Couldn’t confirm the Star. Check the GitSteam repository on GitHub.');
+  }
+  // This is the repository total, independent of the visitor's own saved projects.
+  function renderSupportStars() {
+    const row = $('support-stars');
+    if (!row) return;
+    const repo = window.ATLAS_REPOSITORY_SNAPSHOT?.repositories?.[supportProject];
+    const visible = mode === 'support' && Number.isSafeInteger(repo?.stars) && repo.stars >= 0 &&
+      typeof repo.fullName === 'string' && repo.fullName.toLowerCase() === 'jordanxjason08-ironman/gitsteam' &&
+      window.ATLAS_PROJECTS?.some(project => project.id === supportProject);
+    row.hidden = !visible;
+    dialog.setAttribute('aria-describedby', visible ? 'account-note support-stars' : 'account-note');
+    if (!visible) return;
+    const number = repo.stars.toLocaleString(window.ATLAS_I18N?.locale?.tag || languageCode);
+    if ($('support-count').textContent === number) return;
+    const single = repo.stars === 1;
+    const [before, after] = t('GitHub 上已有 {0} 个 Star', single ? '{0} star on GitHub' : '{0} stars on GitHub',
+      single ? 'supportStar' : 'supportStars', '{0}').split('{0}');
+    $('support-before').textContent = before;
+    $('support-count').textContent = number;
+    $('support-after').textContent = after;
+  }
+
   function show(page) {
     mode = page;
     const invite = mode === 'invite';
@@ -467,6 +554,7 @@
     dialog.toggleAttribute('data-invite', invite);
     dialog.toggleAttribute('data-welcome', welcome);
     dialog.toggleAttribute('data-support', support);
+    renderSupportStars();
     $('account-close').hidden = support;
     // Start on the question so pressing Enter cannot accidentally submit a Star.
     const title = $('account-title');
@@ -478,10 +566,11 @@
     clearSecrets();
     const register = mode === 'register', edit = mode === 'password', profile = mode === 'logout';
     const copy = support ? [
-      t('愿意给 GitSteam 点个 Star 吗？','Would you star GitSteam?'),
-      t('您的支持是我们最大的动力','Your support keeps us going.'),
-      offer.reminder && !offer.sync ? t('去 GitHub 点 Star','Open GitHub to star') :
-      offer.sync ? t('愿意，在 GitHub 上点 Star','Yes, star on GitHub') : t('愿意，在本站点 Star','Yes, star on GitSteam'),
+      offer.followup ? t('GitSteam 帮上忙了吗？','Was GitSteam helpful?') :
+        t('愿意给 GitSteam 点个 Star 吗？','Would you star GitSteam?'),
+      offer.followup ? t('如果你在这里找到了好项目，欢迎在 GitHub 上给我们一个 Star。','If you found a great project here, give us a star on GitHub!') :
+        t('您的支持是我们最大的动力','Your support keeps us going.'),
+      offer.sync ? t('愿意，在 GitHub 上点 Star','Yes, star on GitHub') : t('去 GitHub 点 Star','Open GitHub to star'),
       t('暂时不用','Not now')
     ] : welcome ? [
       state.github.syncAvailable ? t('开启 GitHub Star 同步','Turn on GitHub Star sync') : t('已用 GitHub 登录','Signed in with GitHub'),
@@ -496,7 +585,7 @@
       t('改用手机号或邮箱','Use phone or email instead')
     ] : (english ? {
       invite:['Link your GitHub account','Keep your GitSteam account and all your Stars.','','Not now'],
-      login:['Sign in','See your stars on any device. You’ll stay signed in for 30 days.','Sign in','New here? Sign up'],
+      login:['Sign in','See your stars on any device. You’ll stay signed in for 90 days.','Sign in','New here? Sign up'],
       register:['Sign up','Check your phone number or email before signing up. You’ll use it to sign in. Password recovery isn’t available yet.','Create account','Already have an account? Sign in'],
       migrate:['Welcome back','Add your usual phone number or email for future sign-ins. Double-check it before saving. Your password and stars stay the same.','Save and sign in','Sign in with phone or email'],
       logout:[displayName(state),'Your stars are saved to your GitSteam account. Signing out clears the browsing history in this tab.','Sign out','Change password'],
@@ -505,7 +594,7 @@
       password:['Change password','You’ll need to sign in again on other devices.','Save new password','Back to my account']
     } : {
       invite:['关联 GitHub 账号','你在 GitSteam 的账号和已有 Star 都会保留。','','暂时不用'],
-      login:['登录','登录后可跨设备查看 Star，登录状态保留 30 天。','登录','还没有账号？注册'],
+      login:['登录','登录后可跨设备查看 Star，登录状态保留 90 天。','登录','还没有账号？注册'],
       register:['注册账号','请填本人常用的手机号或邮箱，核对后再注册。以后用它登录，暂不支持找回密码。','注册并登录','已有账号？登录'],
       migrate:['继续登录','请填本人常用的手机号或邮箱，核对后保存。下次用它和原密码登录，已有 Star 不变。','保存并登录','用手机号或邮箱登录'],
       logout:[displayName(state),'Star 已保存在本站账号中。退出后清除当前标签页的浏览记录。','退出登录','修改密码'],
@@ -622,26 +711,28 @@
       const choice = offer;
       if (!choice || choice.context !== state?.context || !state.user ||
           (!choice.reminder && state.favorites.includes(supportProject))) return dialog.close();
-      if (choice.reminder && !choice.sync) {
+      recordReminder(choice,'clicked');
+      usage = null;
+      if (!choice.followup && !choice.clicked && directGithub() && (!choice.sync || !currentGithub()?.connected))
+        void api('star-intent',{}).catch(() => {});
+      if (!choice.sync) {
         window.open('https://github.com/jordanxjason08-ironman/GitSteam','_blank','noopener,noreferrer');
         return dialog.close();
       }
-      if (choice.sync && !currentGithub()?.connected) {
+      if (!currentGithub()?.connected) {
         dialog.close();
-        window.ATLAS_DISCOVERY.notify(t('GitHub 同步已过期，尚未点 Star。请在账号设置重新开启后再试。',
-          'GitHub sync expired. No Star was sent. Enable sync in your account to try again.'));
+        window.ATLAS_DISCOVERY.notify(supportFeedback('expired'));
         return;
       }
       const original = submit.textContent;
-      submit.textContent = t('正在保存…','Saving…');
+      submit.textContent = t('正在连接 GitHub…','Contacting GitHub…');
       try {
-        const result = choice.sync ? await mutate('github/star',{project:supportProject})
-          : await mutate('favorite',{project:supportProject,saved:true});
+        const result = await mutate('github/support',{});
         dialog.close();
-        window.ATLAS_DISCOVERY.notify(window.ATLAS_DISCOVERY.starFeedback(result));
+        window.ATLAS_DISCOVERY.notify(supportFeedback(result.sync));
       } catch (e) {
         submit.textContent = original;
-        fail(message(e));
+        fail(e.status ? message(e) : supportFeedback('unknown'));
       }
       return;
     }
@@ -722,7 +813,7 @@
     }
   });
   change.addEventListener('click', () => {
-    if (mode === 'invite' || mode === 'welcome' || mode === 'support') return dialog.close();
+    if (mode === 'support' || mode === 'invite' || mode === 'welcome') return dialog.close();
     if (mode === 'legacy') return show('migrate');
     show({login:'register',register:'login',migrate:'login',logout:'password'}[mode] || 'logout');
   });
@@ -864,11 +955,24 @@
   channel?.addEventListener('message', refresh);
   window.addEventListener('pageshow', e => { if (e.persisted) refresh(); });
   window.addEventListener('online', refresh);
+  window.addEventListener('atlas:catalog-updated', () => {
+    if (dialog.open && mode === 'support') renderSupportStars();
+  });
   window.addEventListener('atlas:catalog-ready',()=>visit({allowLink:true}));
   window.addEventListener('hashchange',()=>visit());
+  document.addEventListener('close',scheduleUsageInvite,true);
+  document.addEventListener('focusout',scheduleUsageInvite);
+  window.addEventListener('focus',scheduleUsageInvite);
+  document.addEventListener('pointerup',scheduleUsageInvite);
   document.addEventListener('pointerup',()=>{if (lastVisitCheck && Date.now()-lastVisitCheck >= 60000) visit();});
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    if (dialog.open && mode === 'support') afterReminderPaint(offer);
+    refresh();
+    scheduleUsageInvite();
+  });
   window.ATLAS_ACCOUNT = {
+    afterProjectAction,
     composeFeedback,
     myFeedback: before => api('feedback/mine', before ? {before} : {}),
     get user(){return state?.user;},
@@ -887,7 +991,12 @@
     get github(){return currentGithub();},
     get githubEnabled(){return !!state?.githubEnabled;},
     async save(project,saved){
-      try { return saved && currentGithub()?.connected ? await mutate('github/star',{project}) : await mutate('favorite',{project,saved}); }
+      const added = saved && project !== supportProject && !state?.favorites.includes(project);
+      try {
+        const result = saved && currentGithub()?.connected ? await mutate('github/star',{project}) : await mutate('favorite',{project,saved});
+        if (added && result?.favorites.includes(project)) afterProjectAction();
+        return result;
+      }
       catch(e) {
         window.ATLAS_DISCOVERY.notify(e.code === 'session_expired'
           ? t('登录状态已变化，Star 未更改。请确认账号后再试。', 'Your session changed. Your stars haven’t changed. Check your account before trying again.') : message(e));

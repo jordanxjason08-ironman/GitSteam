@@ -21,7 +21,8 @@ from .traffic_geo import RegionLookup
 
 ROUNDS = 600_000
 DAY = 86400
-LIFETIME = 30 * DAY
+LIFETIME = 90 * DAY
+LEGACY_LIFETIME = 30 * DAY
 INVITE_GAP = 30 * 60
 INVITE_PROJECT = "gh-repo-1498647252"
 INVITE_REPOSITORY = "jordanxjason08-ironman/gitsteam"
@@ -118,6 +119,9 @@ class Accounts:
         self.github = github or GitHubAccess(clock=clock)
         self.owner_github_id = os.environ.get("GITANIDEA_OWNER_GITHUB_ID", "").strip()
         self.star_locks = [threading.Lock() for _ in range(64)]
+        # A complete, timestamped snapshot of the fixed repository, never a member’s Star history.
+        self._repo_stars = (0, None)
+        self._repo_stars_retry = 0
         self.path = catalog.config.database_path.with_name("accounts.sqlite3")
         self.regions = RegionLookup(self.path.parent / "geo")
         self.clock = clock
@@ -147,6 +151,10 @@ class Accounts:
                 CREATE TABLE IF NOT EXISTS sessions(
                     digest TEXT PRIMARY KEY, member INTEGER NOT NULL REFERENCES members ON DELETE CASCADE,
                     created INTEGER NOT NULL, used INTEGER NOT NULL);
+                CREATE TABLE IF NOT EXISTS session_deadlines(
+                    session TEXT PRIMARY KEY REFERENCES sessions(digest) ON DELETE CASCADE,
+                    expires INTEGER NOT NULL);
+                CREATE INDEX IF NOT EXISTS session_expiry ON session_deadlines(expires);
                 CREATE TABLE IF NOT EXISTS feedback_prefill(
                     session TEXT PRIMARY KEY REFERENCES sessions(digest) ON DELETE CASCADE,
                     sealed BLOB NOT NULL);
@@ -167,10 +175,25 @@ class Accounts:
                 CREATE TABLE IF NOT EXISTS star_invites(
                     member INTEGER PRIMARY KEY REFERENCES members ON DELETE CASCADE,
                     last_seen INTEGER);
+                -- Once per member, independent of the manually selected reminder cohort.
+                -- A positive choice or a claim closes it. Never store the triggering activity.
+                CREATE TABLE IF NOT EXISTS star_usage_closed(
+                    member INTEGER PRIMARY KEY REFERENCES members ON DELETE CASCADE);
                 -- An explicitly selected, one-time follow-up. Never enroll new signups here.
                 CREATE TABLE IF NOT EXISTS star_reminders(
                     member INTEGER PRIMARY KEY REFERENCES members ON DELETE CASCADE,
                     claimed INTEGER);
+                -- One row per selected follow-up. A claim alone never proves a display.
+                CREATE TABLE IF NOT EXISTS star_reminder_results(
+                    member INTEGER PRIMARY KEY REFERENCES star_reminders(member) ON DELETE CASCADE,
+                    binding TEXT, skipped INTEGER NOT NULL DEFAULT 0 CHECK(skipped IN (0,1)),
+                    shown INTEGER, clicked INTEGER, starred INTEGER,
+                    CHECK(clicked IS NULL OR (shown IS NOT NULL AND clicked>=shown)),
+                    CHECK(starred IS NULL OR (shown IS NOT NULL AND starred>=shown)));
+                INSERT OR IGNORE INTO star_reminder_results(member)
+                    SELECT member FROM star_reminders WHERE claimed IS NULL;
+                CREATE TABLE IF NOT EXISTS star_reminder_checks(
+                    id INTEGER PRIMARY KEY CHECK(id=1), checked INTEGER NOT NULL);
                 -- Both local and GitHub-backed Stars insert into favorites. Retain
                 -- only membership in this set, even after the last Star is removed.
                 CREATE TABLE IF NOT EXISTS star_members(
@@ -216,6 +239,9 @@ class Accounts:
                            (7 * DAY, now - 7 * DAY, now - DAY))
                 db.execute("DELETE FROM sessions")
                 db.execute("PRAGMA user_version=2")
+            # Preserve the original cutoff for existing logins, including ones issued during rollback.
+            db.execute("""INSERT OR IGNORE INTO session_deadlines(session, expires)
+                          SELECT digest, created + ? FROM sessions""", (LEGACY_LIFETIME,))
             db.execute("DELETE FROM migration_prompts WHERE expires<=?", (int(self.clock()),))
             db.commit()
 
@@ -382,39 +408,101 @@ class Accounts:
                 return totals, daily, self._history(db, first, last, totals)
             return totals, daily
 
+    def _registration_star_check(self):
+        checked, ids = self._repo_stars
+        now = self.clock()
+        if checked and now - checked >= DAY:
+            checked, ids = 0, None
+        state = "fresh" if checked and now - checked < 300 else (
+            "failed" if now < self._repo_stars_retry else "due")
+        stamp = datetime.fromtimestamp(checked, BEIJING).isoformat(timespec="seconds") if checked else None
+        return {"state": state, "checkedAt": stamp}, ids
+
+    def check_registration_stars(self, token):
+        """Use only the requesting owner's grant. No member authorization or Star writes."""
+        if not self.is_owner(token):
+            raise _expired()
+        with self._db() as db:
+            uid = self._member(db, token)["id"]
+        github_id = int(self.owner_github_id)
+        # Serialize with explicit Star sync, which can rotate the same single-use grant.
+        with self.star_locks[uid % len(self.star_locks)]:
+            if not self.is_owner(token):
+                raise _expired()
+            if self._registration_star_check()[0]["state"] != "due":
+                return self.registration_report()
+            with self._db() as db:
+                grant, sealed = self._grant(db, token, uid, github_id)
+            state = "authorize"
+            if grant:
+                try:
+                    grant, sealed = self._renew_grant(token, uid, github_id, grant, sealed)
+                    grant, sealed = self._confirm_grant(token, uid, github_id, grant, sealed)
+                    ids = self.github.repository_stars(
+                        INVITE_REPOSITORY, INVITE_PROJECT, grant.access,
+                        lambda: self._grant_current(token, sealed))
+                    if not self.is_owner(token):
+                        raise _expired()
+                    self._repo_stars = (int(self.clock()), ids)
+                    self._repo_stars_retry = 0
+                    state = "fresh"
+                except DiscoveryError as error:
+                    if error.code != "github_flow_expired":
+                        self._repo_stars_retry = self.clock() + 60
+                        state = "failed"
+            if not self.is_owner(token):
+                raise _expired()
+            report = self.registration_report()
+            report["starCheck"]["state"] = state
+            return report
+
     def registration_report(self, page=None):
-        # Keep original signups separate even if an older release reads this DB.
-        # The two sources are combined only for the authenticated report.
-        origins = """WITH origins AS (
-            SELECT member,created,method,ip,country,city,'signup' AS source FROM registration_origins
-            UNION ALL
-            SELECT member,created,method,ip,country,city,'login' FROM registration_backfills b
-            WHERE created IS NOT NULL AND NOT EXISTS (
-                SELECT 1 FROM registration_origins o WHERE o.member=b.member)
-        ) """
+        check, stars = self._registration_star_check()
+
+        def status(github_id):
+            if github_id is None:
+                return "unlinked"
+            if stars is None:
+                return "unknown"
+            return "yes" if github_id in stars else "no"
+
+        # Sign-up method stays historical. Star status uses today's numeric GitHub link,
+        # including local members who linked later. The ID never leaves the database query.
         with self._db() as db:
             db.execute("BEGIN")
+            db.create_function("repo_star", 1, status)
+            links = "github_links" in self._stock_tables(db)
+            join = "LEFT JOIN github_links g ON g.member=o.member" if links else ""
+            github_id = "g.github_id" if links else "NULL"
+            login = "'@'||g.login" if links else "NULL"
+            origins = f"""WITH origins AS (
+                SELECT member,created,method,ip,country,city,'signup' AS source FROM registration_origins
+                UNION ALL
+                SELECT member,created,method,ip,country,city,'login' FROM registration_backfills b
+                WHERE created IS NOT NULL AND NOT EXISTS (
+                    SELECT 1 FROM registration_origins o WHERE o.member=b.member)
+            ), statuses AS (
+                SELECT o.*, {login} AS login, repo_star({github_id}) AS star
+                FROM origins o {join}
+            ) """
             total = db.execute("SELECT COUNT(*) FROM members").fetchone()[0]
             groups = [dict(row) for row in db.execute(origins + """
                 SELECT country, COUNT(*) AS count, SUM(method='github') AS github,
-                       SUM(source='login') AS backfilled
-                FROM origins GROUP BY country ORDER BY count DESC, country""")]
+                       SUM(source='login') AS backfilled, SUM(star!='unlinked') AS linked,
+                       CASE WHEN SUM(star='unknown')=0 THEN SUM(star='yes') END AS starred
+                FROM statuses GROUP BY country ORDER BY count DESC, country""")]
             recorded = sum(row["count"] for row in groups)
-            result = {"total": total, "unrecorded": total - recorded, "countries": groups}
+            result = {"total": total, "unrecorded": total - recorded, "countries": groups,
+                      "starCheck": check}
             if page is not None:
                 size = 20
                 pages = max(1, (recorded + size - 1) // size)
                 page = min(page, pages)
-                links = "github_links" in self._stock_tables(db)
-                join = "LEFT JOIN github_links g ON g.member=o.member" if links else ""
-                login = "'@'||g.login" if links else "NULL"
-                rows = db.execute(origins + f"""
-                    SELECT o.member, COALESCE(l.nickname, {login}, '') AS name,
+                rows = db.execute(origins + """
+                    SELECT o.member, COALESCE(l.nickname, o.login, '') AS name,
                            datetime(o.created,'unixepoch','+8 hours') AS created,
-                           o.method, o.ip, o.country, o.city, o.source
-                    FROM origins o
-                    LEFT JOIN login_ids l ON l.member=o.member
-                    {join}
+                           o.method, o.ip, o.country, o.city, o.source, o.star AS gitsteamStar
+                    FROM statuses o LEFT JOIN login_ids l ON l.member=o.member
                     ORDER BY o.created DESC, o.member DESC LIMIT ? OFFSET ?""", (size, (page - 1) * size))
                 result.update(page=page, pages=pages, records=[dict(row) for row in rows])
             return result
@@ -606,8 +694,9 @@ class Accounts:
         if context is not None and not hmac.compare_digest(_digest("form/" + token), context):
             raise _expired()
         row = db.execute("""SELECT m.*, l.contact, l.nickname FROM sessions s JOIN members m ON m.id=s.member
-                            LEFT JOIN login_ids l ON l.member=m.id WHERE digest=? AND created>?""",
-                         (_digest(token), now - LIFETIME)).fetchone()
+                            JOIN session_deadlines d ON d.session=s.digest
+                            LEFT JOIN login_ids l ON l.member=m.id WHERE s.digest=? AND d.expires>?""",
+                         (_digest(token), now)).fetchone()
         if not row or (row["contact"] is None and not row["name"].startswith("@")):
             raise _expired()
         self._check_legacy_contact(db, row["id"], row["contact"])
@@ -673,13 +762,15 @@ class Accounts:
         uid = member["id"]
         if self.github.enabled:
             db.execute("DELETE FROM github_grants WHERE expires<=?", (now,))
-        db.execute("DELETE FROM sessions WHERE created<=? OR digest=?", (now - LIFETIME, _digest(previous)))
+        db.execute("""DELETE FROM sessions WHERE digest=? OR digest IN
+                      (SELECT session FROM session_deadlines WHERE expires<=?)""", (_digest(previous), now))
         db.execute("DELETE FROM migration_prompts WHERE expires<=? OR member=? OR digest=?",
                    (now, uid, _digest(previous)))
         db.execute("""DELETE FROM sessions WHERE digest IN
                       (SELECT digest FROM sessions WHERE member=? ORDER BY created DESC,rowid DESC LIMIT -1 OFFSET 4)""",
                    (uid,))
         db.execute("INSERT INTO sessions VALUES (?,?,?,?)", (_digest(token), uid, now, now))
+        db.execute("INSERT INTO session_deadlines(session, expires) VALUES (?,?)", (_digest(token), now + LIFETIME))
         self.github.discard(session=previous)
         return self._state(db, member, token), token
 
@@ -774,11 +865,12 @@ class Accounts:
         return self.github.begin(token, uid, purpose=purpose)
 
     def _store_grant(self, db, token, uid, github_id, grant):
-        session = db.execute("SELECT created FROM sessions WHERE digest=? AND member=?",
+        session = db.execute("""SELECT d.expires FROM sessions s JOIN session_deadlines d ON d.session=s.digest
+                                WHERE s.digest=? AND s.member=?""",
                              (_digest(token), uid)).fetchone()
         if not session:
             raise expired()
-        grant = grant.limit(session["created"] + LIFETIME)
+        grant = grant.limit(session["expires"])
         if grant.expires <= self.clock():
             raise expired()
         sealed = star_grants.seal(grant, self.key, token, self.github.sync_id, uid, github_id)
@@ -879,24 +971,34 @@ class Accounts:
                 raise expired()
         return sealed
 
+    def _grant_current(self, token, sealed):
+        with self._db() as db:
+            return bool(db.execute("""SELECT 1 FROM github_grants
+                                      WHERE session=? AND sealed=? AND expires>?""",
+                                   (_digest(token), sealed, int(self.clock()))).fetchone())
+
+    def _renew_grant(self, token, uid, github_id, grant, sealed):
+        if grant.renew_at <= self.clock():
+            grant = self.github.refresh(grant)
+            # Preserve a rotated credential before the identity check so it can be retried.
+            sealed = self._rotate(token, uid, github_id, sealed, grant)
+        return grant, sealed
+
+    def _confirm_grant(self, token, uid, github_id, grant, sealed):
+        if grant.pending:
+            if self.github.profile(grant.access)[0] != github_id:
+                raise expired()
+            grant = replace(grant, pending=False)
+            sealed = self._rotate(token, uid, github_id, sealed, grant)
+        return grant, sealed
+
     def _sync_star(self, repo, token, uid, github_id, grant, sealed):
         def current():
-            with self._db() as db:
-                return bool(db.execute("""SELECT 1 FROM github_grants
-                                          WHERE session=? AND sealed=? AND expires>?""",
-                                       (_digest(token), sealed, int(self.clock()))).fetchone())
+            return self._grant_current(token, sealed)
 
         try:
-            if grant.renew_at <= self.clock():
-                grant = self.github.refresh(grant)
-                # GitHub invalidates the previous pair. Save the replacement before
-                # checking identity so an interrupted /user check is recoverable.
-                sealed = self._rotate(token, uid, github_id, sealed, grant)
-            if grant.pending:
-                if self.github.profile(grant.access)[0] != github_id:
-                    raise expired()
-                grant = replace(grant, pending=False)
-                sealed = self._rotate(token, uid, github_id, sealed, grant)
+            grant, sealed = self._renew_grant(token, uid, github_id, grant, sealed)
+            grant, sealed = self._confirm_grant(token, uid, github_id, grant, sealed)
             status = self.github.star(repo, grant.access, current) if current() else "expired"
         except DiscoveryError as error:
             if error.status == 503 and current():
@@ -907,11 +1009,11 @@ class Accounts:
                 db.execute("DELETE FROM github_grants WHERE session=? AND sealed=?", (_digest(token), sealed))
         return status
 
-    def _star(self, project, token, context):
+    def _star(self, project, token, context, *, support_only=False):
         with self._db() as db:
             uid = self._member(db, token, context)["id"]
         repo = self.repository(project) if isinstance(project, str) and re.fullmatch(r"[\w.-]{1,160}", project) else None
-        if not repo:
+        if not repo or (support_only and (project != INVITE_PROJECT or repo.lower() != INVITE_REPOSITORY)):
             raise DiscoveryError("unknown_project", "项目不在公开目录中。", "请刷新项目列表后再试。", field="project")
         key = (uid, project)
         # Different projects share a single-use refresh token. Serialize by
@@ -919,26 +1021,130 @@ class Accounts:
         with self.star_locks[uid % len(self.star_locks)]:
             with self._db(write=True) as db:
                 member = self._member(db, token, context)
-                db.execute("INSERT OR IGNORE INTO favorites VALUES (?,?)", key)
+                # The invitation is a GitHub-only action. Never create or remove a saved project here.
+                if support_only:
+                    # The member chose yes even if their grant expired or GitHub times out.
+                    self._close_usage_invite(db, uid)
+                else:
+                    db.execute("INSERT OR IGNORE INTO favorites VALUES (?,?)", key)
+                    if db.execute("SELECT 1 FROM github_sent WHERE member=? AND project=?", key).fetchone():
+                        return dict(self._state(db, member, token), sync="synced"), None
                 link = db.execute("SELECT github_id FROM github_links WHERE member=?", (uid,)).fetchone()
-                if db.execute("SELECT 1 FROM github_sent WHERE member=? AND project=?", key).fetchone():
-                    return dict(self._state(db, member, token), sync="synced"), None
                 if not link:
                     return dict(self._state(db, member, token), sync="expired"), None
                 grant, sealed = self._grant(db, token, uid, link[0])
                 if not grant:
                     db.execute("DELETE FROM github_grants WHERE session=?", (_digest(token),))
                     return dict(self._state(db, member, token), sync="expired"), None
+                # Order the exposure before the GitHub read and write, even within one second.
+                observed = (project == INVITE_PROJECT and repo.lower() == INVITE_REPOSITORY and db.execute(
+                    """SELECT 1 FROM star_reminder_results WHERE member=? AND binding=?
+                       AND shown IS NOT NULL AND starred IS NULL""",
+                    (uid, self._reminder_binding(uid, link[0]))).fetchone())
             status = self._sync_star(repo, token, uid, link[0], grant, sealed)
             with self._db(write=True) as db:
                 member = self._member(db, token, context)
+                if status == "created":
+                    if observed:
+                        db.execute("""UPDATE star_reminder_results SET starred=? WHERE member=? AND starred IS NULL
+                                      AND EXISTS (SELECT 1 FROM github_links WHERE member=? AND github_id=?)""",
+                                   (int(self.clock()), uid, uid, link[0]))
+                    status = "synced"
                 if status == "synced":
+                    if project == INVITE_PROJECT and not support_only:
+                        self._close_usage_invite(db, uid)
+                    # Only an existing favorite can receive a sync receipt, including after an invitation.
                     db.execute("""INSERT OR IGNORE INTO github_sent
                                   SELECT f.member, f.project FROM favorites f JOIN github_links g ON g.member=f.member
                                   WHERE f.member=? AND f.project=? AND g.github_id=?""", key + (link[0],))
                 return dict(self._state(db, member, token), sync=status), None
 
-    def _star_invite(self, data, token, context):
+    def _reminder_binding(self, uid, github_id):
+        return self._index(f"reminder-account/{uid}/{github_id}")
+
+    def _reminder_event(self, data, token, context):
+        self.require_github()
+        event, receipt = data.get("event"), data.get("receipt")
+        if event not in ("shown", "clicked"):
+            raise DiscoveryError("invalid_reminder_event", "提醒记录只接受显示或点击。",
+                                 "请刷新页面后重试。", field="event")
+        with self._db(write=True) as db:
+            uid = self._member(db, token, context or "")["id"]
+            row = db.execute("""SELECT claimed,binding,github_id FROM star_reminders
+                                JOIN star_reminder_results USING(member) JOIN github_links USING(member)
+                                WHERE member=? AND skipped=0 AND claimed IS NOT NULL""", (uid,)).fetchone()
+            now = int(self.clock())
+            if (not row or not isinstance(receipt, str) or not re.fullmatch("[a-f0-9]{64}", receipt)
+                    or not 0 <= now - row["claimed"] <= DAY
+                    or row["binding"] != self._reminder_binding(uid, row["github_id"])
+                    or not hmac.compare_digest(receipt, self._index(
+                        f"reminder/{row['binding']}/{context}/{row['claimed']}"))):
+                raise DiscoveryError("invalid_reminder_receipt", "提醒凭据无效或已过期。",
+                                     "本次未记入统计，无需重复点星。", field="receipt", status=403)
+            # A visible primary-button click can arrive before the display request.
+            db.execute("""UPDATE star_reminder_results SET shown=coalesce(shown,?), clicked=coalesce(clicked,?)
+                          WHERE member=?""", (now, now if event == "clicked" else None, uid))
+        return {"recorded": True}, None
+
+    def reminder_report(self):
+        with self._db() as db:
+            data = dict(db.execute("""SELECT count(*) AS total, count(*) FILTER (WHERE claimed IS NULL) AS pending,
+                       count(*) FILTER (WHERE claimed IS NOT NULL AND skipped=0 AND shown IS NULL) AS unconfirmed,
+                       count(*) FILTER (WHERE skipped=1) AS skipped, count(shown) AS shown, count(clicked) AS clicked,
+                       count(starred) AS starred, min(shown) FILTER (WHERE starred IS NULL) AS waiting,
+                       (SELECT checked FROM star_reminder_checks WHERE id=1) AS checked
+                       FROM star_reminder_results JOIN star_reminders USING(member)""").fetchone())
+        checked = data.pop("checked")
+        data["checkedAt"] = datetime.fromtimestamp(checked, BEIJING).isoformat(timespec="seconds") if checked else None
+        waiting = data.pop("waiting")
+        data["delayed"] = bool(waiting and self.clock() - max(checked or 0, waiting) > 1800)
+        return data
+
+    def reminder_since(self):
+        with self._db() as db:
+            return db.execute("SELECT min(shown) FROM star_reminder_results WHERE starred IS NULL").fetchone()[0]
+
+    def confirm_reminders(self, stars, checked):
+        # GitHub activity stays in memory. Keep only matched timestamps, never the event feed.
+        with self._db(write=True) as db:
+            updates = []
+            for uid, github_id, binding, shown in db.execute(
+                    """SELECT member,github_id,binding,shown FROM star_reminder_results JOIN github_links USING(member)
+                       WHERE shown IS NOT NULL AND starred IS NULL"""):
+                instant = stars.get(github_id)
+                if (instant and shown < instant <= checked and
+                        binding == self._reminder_binding(uid, github_id)):
+                    updates.append((instant, uid))
+            db.executemany("UPDATE star_reminder_results SET starred=? WHERE member=? AND starred IS NULL", updates)
+            db.execute("INSERT OR REPLACE INTO star_reminder_checks VALUES(1,?)", (checked,))
+        return len(updates)
+
+    @staticmethod
+    def _close_usage_invite(db, uid):
+        return db.execute("INSERT OR IGNORE INTO star_usage_closed(member) VALUES(?)", (uid,)).rowcount == 1
+
+    def _usage_eligible(self, db, member, state):
+        if (not member["name"].startswith("@") or not state.get("github") or state.get("showManagement")
+                or INVITE_PROJECT in state["favorites"] or INVITE_PROJECT in state["github"]["synced"]):
+            return False
+        # An old NULL only proves the first invitation ended. Exclude all known positive
+        # choices, and leave pending manual invitations to their original delivery path.
+        row = db.execute("""SELECT g.github_id FROM github_links g
+                            JOIN star_invites i USING(member)
+                            LEFT JOIN star_usage_closed c USING(member)
+                            LEFT JOIN star_reminders r USING(member)
+                            LEFT JOIN star_reminder_results s USING(member)
+                            WHERE g.member=? AND i.last_seen IS NULL AND c.member IS NULL
+                              AND (r.member IS NULL OR r.claimed IS NOT NULL)
+                              AND coalesce(s.skipped,0)=0 AND s.clicked IS NULL AND s.starred IS NULL""",
+                         (member["id"],)).fetchone()
+        if not row:
+            return False
+        # Only use an already available snapshot. Never request a user's GitHub data here.
+        _, stars = self._registration_star_check()
+        return stars is None or row[0] not in stars
+
+    def _star_invite(self, data, token, context, *, usage=False):
         if "afterSync" in data and data["afterSync"] is not True:
             raise DiscoveryError("invalid_after_sync", "同步完成标记只能为 true。",
                                  "普通访问请省略 afterSync，刷新页面后再试。", field="afterSync")
@@ -948,6 +1154,11 @@ class Accounts:
             member = self._member(db, token, context or "")
             uid = member["id"]
             state = dict(self._state(db, member, token), starInvite=False, starInviteDone=False)
+            if usage:
+                state["starInvite"] = bool(target and target.lower() == INVITE_REPOSITORY
+                                           and self._usage_eligible(db, member, state)
+                                           and self._close_usage_invite(db, uid))
+                return state, None
             previous = db.execute("SELECT last_seen FROM star_invites WHERE member=?", (uid,)).fetchone()
             if previous and previous[0] is None:
                 # Only current clients can present a GitHub-specific follow-up. An
@@ -955,10 +1166,21 @@ class Accounts:
                 if (data.get("githubReminder") is True and self.github.enabled and not state.get("showManagement")
                         and member["name"].startswith("@") and state.get("github")
                         and target and target.lower() == INVITE_REPOSITORY):
+                    now = int(self.clock())
                     claimed = db.execute("UPDATE star_reminders SET claimed=? WHERE member=? AND claimed IS NULL",
-                                         (int(self.clock()), uid)).rowcount
-                    if claimed and INVITE_PROJECT not in state["github"]["synced"]:
-                        state.update(starInvite=True, githubReminder=True)
+                                         (now, uid)).rowcount
+                    if claimed:
+                        skipped = INVITE_PROJECT in state["github"]["synced"]
+                        link = db.execute("SELECT github_id FROM github_links WHERE member=?", (uid,)).fetchone()
+                        binding = self._reminder_binding(uid, link[0])
+                        db.execute("""INSERT INTO star_reminder_results(member,binding,skipped) VALUES(?,?,?)
+                                      ON CONFLICT(member) DO UPDATE SET binding=excluded.binding, skipped=excluded.skipped""",
+                                   (uid, binding, skipped))
+                        if not skipped:
+                            state.update(starInvite=True, githubReminder=True,
+                                         reminderReceipt=self._index(f"reminder/{binding}/{context}/{now}"))
+                    elif self._usage_eligible(db, member, state):
+                        state["usageInvite"] = True
                 state["starInviteDone"] = True
                 return state, None
             saved = INVITE_PROJECT in state["favorites"]
@@ -980,6 +1202,8 @@ class Accounts:
                 due = bool(grant and not grant.pending)
             state["starInvite"] = due and not saved
             state["starInviteDone"] = saved or due
+            if saved:
+                self._close_usage_invite(db, uid)
             db.execute("""INSERT INTO star_invites(member,last_seen) VALUES(?,?)
                           ON CONFLICT(member) DO UPDATE SET last_seen=excluded.last_seen""",
                        (uid, None if saved or due else now))
@@ -989,8 +1213,10 @@ class Accounts:
         fields = {"login": {"contact", "password"}, "register": {"username", "contact", "password"},
                   "migrate": {"username", "contact", "password"},
                   "password": {"password", "newPassword"}, "logout": set(), "favorite": {"project", "saved"},
+                  "star-event": {"event", "receipt"}, "star-usage": set(), "star-intent": set(),
                   "star-invite": {"afterSync", "githubReminder"}, "feedback": {"requestKey", "message", "email"},
-                  "github/star": {"project"}, "github/unlink": {"password"}, "github/disconnect": set()}
+                  "github/star": {"project"}, "github/support": set(),
+                  "github/unlink": {"password"}, "github/disconnect": set()}
         if action not in fields:
             raise DiscoveryError("unknown_account_action", "没有这个账号操作。", "请刷新页面。", status=404)
         if data.keys() - fields[action]:
@@ -999,10 +1225,23 @@ class Accounts:
             self.require_github()
         if action == "feedback":
             return self._feedback(data, token, context, address, guest)
+        if action == "star-event":
+            return self._reminder_event(data, token, context)
+        if action == "star-intent":
+            # No sync grant: the primary button opens GitHub directly. Remember the
+            # choice, never infer that the member actually starred the repository.
+            with self._db(write=True) as db:
+                member = self._member(db, token, context or "")
+                self._close_usage_invite(db, member["id"])
+            return {"recorded": True}, None
+        if action == "star-usage":
+            return self._star_invite(data, token, context, usage=True)
         if action == "star-invite":
             return self._star_invite(data, token, context)
         if action == "github/star":
             return self._star(data.get("project"), token, context)
+        if action == "github/support":
+            return self._star(INVITE_PROJECT, token, context, support_only=True)
         if action == "github/disconnect":
             with self._db(write=True) as db:
                 member = self._member(db, token, context)

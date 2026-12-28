@@ -242,6 +242,47 @@ class GitHubAccess:
             raise unavailable()
         return uid, login
 
+    def repository_stars(self, repo, project, token, still_authorized):
+        """Read one complete repository roster. Never infer a negative from a partial list."""
+        url = API + "/repos/" + parse_repository(repo)
+        deadline = self.clock() + 10
+
+        def read(path):
+            if self.clock() >= deadline or not still_authorized():
+                raise unavailable()
+            response = self._request(path, token=token)
+            if response.status == 401:
+                raise expired()
+            if response.status != 200:
+                raise unavailable()
+            return response
+
+        metadata = self._json(read(url))
+        total = metadata.get("stargazers_count")
+        if (metadata.get("id") != int(project.removeprefix("gh-repo-"))
+                or metadata.get("private") is not False
+                or type(total) is not int or total < 0):
+            raise unavailable()
+        ids = set()
+        pages = (total + 99) // 100
+        for page in range(1, pages + 1):
+            response = read(url + "/stargazers?per_page=100&page=" + str(page))
+            try:
+                rows = json.loads(response.body)
+            except (ValueError, UnicodeDecodeError):
+                raise unavailable() from None
+            if (not isinstance(rows, list) or len(rows) != min(100, total - len(ids))
+                    or ('rel="next"' in response.headers.get("link", "")) != (page < pages)):
+                raise unavailable()
+            for row in rows:
+                uid = row.get("id") if isinstance(row, dict) else None
+                if type(uid) is not int or not 0 < uid < 2**63 or uid in ids:
+                    raise unavailable()
+                ids.add(uid)
+        if len(ids) != total or not still_authorized():
+            raise unavailable()
+        return frozenset(ids)
+
     def star(self, repo, token, still_authorized):
         url = API + "/user/starred/" + parse_repository(repo)
         # A single explicit action may reconcile an existing star. A failed check
@@ -252,7 +293,8 @@ class GitHubAccess:
             except DiscoveryError:
                 break
             if response.status == 204:
-                return "synced"
+                # Only a successful PUT following an observed 404 proves a new Star here.
+                return "created" if method == "PUT" else "synced"
             if response.status == 401:
                 return "expired"
             if response.status == 404 and method == "GET":

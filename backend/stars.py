@@ -3,6 +3,7 @@ import json
 import sys
 from datetime import timedelta
 
+from .accounts import INVITE_PROJECT, INVITE_REPOSITORY
 from .errors import DiscoveryError
 from .github import GitHubClient
 from .net import SafeHttpClient
@@ -10,9 +11,15 @@ from .timeutil import iso, parse_iso, utcnow
 
 
 class StarRefresher:
-    def __init__(self, store, config, *, github=None, clock=utcnow):
+    def __init__(self, store, config, *, github=None, clock=utcnow, accounts=None):
         self.store = store
         self.clock = clock
+        self.accounts = accounts
+        self.next_check = None
+        if accounts:
+            # Read public events without using an individual member's authorization.
+            self.activity = GitHubClient(SafeHttpClient(timeout=5, max_bytes=config.max_bytes, retries=0),
+                                         token=config.github_token, max_requests=3)
         # Keep discovery's request accounting independent and leave headroom for downloads.
         self.batch, self.interval = (12, 5) if config.github_token else (6, 15)
         self.github = github or GitHubClient(
@@ -26,7 +33,41 @@ class StarRefresher:
             except Exception as exc:
                 # Do not log provider responses, credentials or request headers.
                 print("star refresh failed", type(exc).__name__, file=sys.stderr)
+            if self.accounts and not stopped.is_set():
+                try:
+                    self.check_reminders(stopped)
+                except Exception as exc:
+                    print("reminder verification failed", type(exc).__name__, file=sys.stderr)
             stopped.wait(60)
+
+    def check_reminders(self, stopped):
+        now = self.clock()
+        if (self.next_check and now < self.next_check) or self.store.active_job():
+            return
+        since = self.accounts.reminder_since()
+        if since is None:
+            return
+        self.next_check = now + timedelta(minutes=15)
+        # Re-read overlapping pages to catch delayed events. Never mark an incomplete fetch successful.
+        cutoff = max(since, int((now - timedelta(hours=12)).timestamp()))
+        self.activity.begin_batch()
+        stars = {}
+        for page in range(1, 4):
+            if stopped.is_set() or self.store.active_job():
+                return
+            try:
+                entries, more, oldest = self.activity.star_events(INVITE_REPOSITORY, INVITE_PROJECT, page)
+            except DiscoveryError as exc:
+                if exc.code in ("github_rate_limit", "github_token_invalid"):
+                    self.next_check = max(self.next_check, (parse_iso(exc.retry_at) or now + timedelta(hours=1))
+                                          + timedelta(seconds=30))
+                raise
+            for uid, instant in entries:
+                if instant <= int(now.timestamp()):
+                    stars[uid] = max(instant, stars.get(uid, 0))
+            if not more or oldest <= cutoff:
+                break
+        return self.accounts.confirm_reminders(stars, int(now.timestamp()))
 
     def refresh(self, stopped=None):
         now = self.clock()

@@ -359,7 +359,7 @@ class AccountTests(AccountFixture):
         logged_in, _ = fresh.post("login", self.credentials("member"), "", "", "local")
         self.assertEqual(logged_in["accountKey"], state["accountKey"])
 
-    def test_rotate_revoke_and_thirty_day_absolute_expiry(self):
+    def test_rotate_revoke_and_ninety_day_absolute_expiry(self):
         a, first = self.register("member")
         _, second = self.accounts.post("login", self.credentials("member"), "", "", "local")
         params = {"password": self.password, "newPassword": secrets.token_urlsafe(28)}
@@ -373,11 +373,11 @@ class AccountTests(AccountFixture):
         self.assertEqual(changed["user"], "member")
         with self.assertRaises(DiscoveryError):
             self.accounts.post("login", self.credentials("member"), "", "", "local")
-        self.assertEqual(LIFETIME, 30 * DAY)
+        self.assertEqual(LIFETIME, 90 * DAY)
         self.now += LIFETIME - 1
         self.password = params["newPassword"]
         _, current = self.accounts.post("login", self.credentials("member"), "", "", "local")
-        # A new sign-in must not discard older sessions before the 30-day limit.
+        # A new sign-in must not discard older sessions before the 90-day limit.
         fresh = self.open_accounts()
         self.assertEqual(fresh.session(third)["user"], "member")
         self.now += 1
@@ -539,7 +539,7 @@ class AccountTests(AccountFixture):
         self.assertEqual(a.counts("2000-01-01", "2100-01-01"), before)
         report = a.registration_report(1)
         self.assertEqual(report["unrecorded"], 0)
-        self.assertEqual(report["countries"][1], {"country":"Japan", "count":1, "github":0, "backfilled":1})
+        self.assertEqual(report["countries"][1], {"country":"Japan", "count":1, "github":0, "backfilled":1, "linked":0, "starred":0})
         row, signup = report["records"]
         self.assertEqual((row["name"], row["source"], row["city"]), ("returning", "login", "Tokyo"))
         self.assertEqual(row["ip"], geo.call_args.args[0])
@@ -560,14 +560,16 @@ class AccountTests(AccountFixture):
             db.execute("DROP TABLE registration_origins")
         a = self.open_accounts()
         a.post("login", self.credentials("legacy"), "", "", "192.0.2.4")
-        self.assertEqual(a.registration_report(), {"total": 1, "unrecorded": 1, "countries": []})
+        self.assertEqual(a.registration_report(), {"total": 1, "unrecorded": 1, "countries": [],
+                                                   "starCheck": {"state":"due", "checkedAt":None}})
         with patch.object(a.regions, "places", return_value=("日本", "東京都", "東京")):
             a.post("register", self.registration("newuser"), "", "", "192.0.2.5")
         a.post("login", self.credentials("newuser"), "", "", "192.0.2.6")
         with self.assertRaises(DiscoveryError):
             a.post("register", self.registration("newuser"), "", "", "192.0.2.7")
         self.assertEqual(self.open_accounts().registration_report(), {
-            "total": 2, "unrecorded": 1, "countries": [{"country": "日本", "count": 1, "github": 0, "backfilled": 0}]})
+            "total": 2, "unrecorded": 1, "starCheck": {"state":"due", "checkedAt":None},
+            "countries": [{"country": "日本", "count": 1, "github": 0, "backfilled": 0, "linked": 0, "starred": 0}]})
         with a._db(write=True) as db:
             for i in range(20):
                 uid = db.execute("INSERT INTO members VALUES(NULL,?,X'00',X'00',1)", ("test"+str(i),)).lastrowid
@@ -575,7 +577,7 @@ class AccountTests(AccountFixture):
         self.assertEqual(len(a.registration_report(1)["records"]), 20)
         report = a.registration_report(2)
         self.assertEqual(report["pages"], 2)
-        self.assertEqual(report["countries"][0], {"country": "", "count": 20, "github": 0, "backfilled": 0})
+        self.assertEqual(report["countries"][0], {"country": "", "count": 20, "github": 0, "backfilled": 0, "linked": 0, "starred": 0})
         self.assertEqual(len(report["records"]), 1)
         row = report["records"][0]
         self.assertEqual((row["name"], row["ip"], row["city"], row["method"]),
@@ -701,6 +703,10 @@ class AccountTests(AccountFixture):
                 conn.close()
 
         body = self.registration("sample")
+        status, _, guest_cookie = call("feedback/mine", {})
+        self.assertEqual(status, 200)
+        self.assertTrue(guest_cookie.startswith("__Host-atlas-feedback="))
+        self.assertIn("Max-Age=2592000;", guest_cookie)
         for extra in [{"Origin":None}, {"Origin":"https://example.org"}, {"X-Atlas-Client":None},
                       {"Sec-Fetch-Site":"same-site"}, {"X-Forwarded-Proto":"http"}]:
             self.assertEqual(call("register", body, **extra)[0], 403)
@@ -721,7 +727,7 @@ class AccountTests(AccountFixture):
         self.assertEqual(status, 200)
         self.assertEqual(result["user"], "sample")
         self.assertTrue(cookie.startswith("__Host-atlas="))
-        for attribute in ("HttpOnly", "Secure", "Path=/", "SameSite=Strict", "Max-Age=2592000"):
+        for attribute in ("HttpOnly", "Secure", "Path=/", "SameSite=Strict", "Max-Age=7776000"):
             self.assertIn(attribute, cookie)
         self.assertFalse("Domain=" in cookie or "password" in result or "role" in result)
         self.assertNotIn(body["contact"], json.dumps(result))
@@ -753,7 +759,7 @@ class AccountTests(AccountFixture):
         status, logged_in, cookie = call("login", self.credentials("sample"))
         self.assertEqual(status, 200)
         self.assertEqual(logged_in["accountKey"], result["accountKey"])
-        self.assertIn("Max-Age=2592000", cookie)
+        self.assertIn("Max-Age=7776000", cookie)
 
 
 class AccountUpgradeTests(AccountFixture):

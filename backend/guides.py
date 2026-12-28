@@ -12,7 +12,8 @@ SECTIONS = (
     ("steps", r"start here|get(?:ting)? started|quick\s*start|first steps|how to (?:use|run|start)|usage|try it|tutorial|^start in |try online|快速|上手|入门|开始使用|用法|如何使用|操作步骤|使用方法|使用指南|操作指南"),
     ("features", r"features?|what (?:it|you)|highlights?|capabilities|how it works|功能|亮点|特性|工作原理|如何工作|能做什么"),
     ("intro", r"overview|introduction|^about|what is|^why |简介|概述|介绍|是什么"),
-    ("skip", r"install|building|build from|development|release|what.s new|example|screenshots?|faq|^api\b|^docs|^demos?|安装|编译|截图|示例|常见问题|开发环境|版本更新"),
+    ("examples", r"use cases?|examples?|what (?:can|to) (?:you )?(?:make|build)|things to try|applications|示例|应用场景|使用场景|可以做什么|适合谁"),
+    ("skip", r"install|building|build from|development|implementation|internals|architecture|release|what.s new|screenshots?|faq|^api\b|^docs|^demos?|安装|编译|截图|示例|常见问题|开发环境|版本更新"),
 )
 ACTION = re.compile(
     r"\b(open|press|pick|select|choose|click|type|start|launch|create|draw|drag|play|load|add|save|upload|drop|connect|adjust|tap|enter|use|try|export|edit|set|run|switch|change)\b"
@@ -22,6 +23,7 @@ EXPLAINS = re.compile(
     r"\b(is|lets?|makes?|enables?|offers?|provides?|can|creates?|helps?|turns?|supports?|renders?|builds?|writes?|compiles?|allows?|converts?|paints?|get planned|analy[sz]es?|detects?|takes?|records?|transforms?)\b"
     r"|是|用来|能|帮助|可以|支持|用于|提供|通过|生成|实现|将|把|基于", re.I)
 NOISE = re.compile(
+    r"\b(?:state machine|heavily commented|internal implementation|class hierarchy)\b|\w+\.\w+\(\)|状态机|内部实现|源代码注释|"
     r"^(/|▶|see |watch |the documentation|you do not need|the script offers|blocked into|builds before|four highlights|the engine, the kit)|## |\b(?:documentation index|more details|pull request)\b|"
     r"https?://|www\.|\S+@\S+|shields\.io|^\W*(?:npm|pnpm|npx|yarn|pip3?|brew|sudo|git|cargo|docker|curl|wget|bash|cd|make|from|const|let|var|function)\s"
     r"|[{}<>\\|]|[;]\s*$|!\[|\]\(|\b(docs?|readme|install(?:ation)?|sponsor|discord|newsletter|donate|patreon|changelog|contributors?|roadmap|badge|license|copyright|github stars?|api[-_ ]?key)\b"
@@ -86,7 +88,7 @@ def _key(text):
 
 def extract_guide(markdown, subtitle=""):
     """Select complete sentences in source order. Never invent steps to fill gaps."""
-    pools = {k: [] for k in ("intro", "other", "features", "steps", "requirements")}
+    pools = {k: [] for k in ("intro", "other", "features", "steps", "requirements", "examples")}
     markdown = markdown or ""
     for section, paragraph in _blocks(markdown):
         if not paragraph or len(paragraph) > 4000:
@@ -102,11 +104,13 @@ def extract_guide(markdown, subtitle=""):
                 continue
             if s.count("·") > 1 or (section == "steps" and not ACTION.search(s[:50])):
                 continue
+            if section == "examples" and not (EXPLAINS.search(s) or ACTION.search(s)):
+                continue
             if section in ("other", "intro") and not EXPLAINS.search(s):
                 continue
             if len(pools[section]) < 24:
                 pools[section].append(s)
-            if section in ("requirements", "steps", "features"):
+            if section in ("requirements", "steps"):
                 break
 
     seen = {_key(subtitle)}
@@ -125,10 +129,12 @@ def extract_guide(markdown, subtitle=""):
         return chosen
 
     pools["other"] = [s for s in pools["other"] if re.match(r"^.{1,44}\b(is (?:an?|the)|lets you|helps you)\b", s, re.I)]
-    overview = take(("intro", "other", "features"), 1)
-    steps = take(("steps",), 3)
-    features = take(("features",) if steps else ("features", "intro"), 1 if steps else 2)
-    limits = take(("requirements",), 1)
+    overview = take(("intro", "other", "features", "examples"), 1)
+    steps = take(("steps",), 4)
+    # Prefer a concrete use over renderer internals or a second marketing slogan.
+    features = take(("examples",), 1)
+    features += take(("features", "examples", "intro"), 3 - len(features))
+    limits = take(("requirements",), 2)
     return {"watch": overview[0] if overview else "", "steps": steps, "learn": "",
             "guide": {"mode": "readme", "readmeSha256": hashlib.sha256(markdown.strip().encode()).hexdigest(),
                       "features": features, "requirements": limits}}
@@ -141,16 +147,30 @@ def load_guides(path):
 def display_project(project, guides):
     """Only apply reviewed notes to the corresponding repository and README revision."""
     if project.get("origin") != "github-discovery":
+        note = guides.get("seedOverviews", {}).get(project["id"])
+        if note and note["repo"].casefold() == project.get("repo", "").casefold():
+            return dict(project, overview=note["overview"])
         return project
     p = dict(project)
     record = guides.get("projects", {}).get(p["id"])
     guide = p.get("guide", {})
     if (record and p.get("repo", "").casefold() == ("https://github.com/" + record["repository"]).casefold()
-            and guide.get("readmeSha256", record["readmeSha256"]) == record["readmeSha256"]):
+            and (guide.get("readmeSha256") == record["readmeSha256"]
+                 or ("readmeSha256" not in guide and not record.get("reviewedAt")))):
         if p["subtitle"] != record["subtitle"]:
             p["subtitleOriginal"] = p.get("subtitleOriginal", p["subtitle"])
         p.update({key: record[key] for key in ("subtitle", "steps", "watch", "learn")})
-        p["guide"] = {"mode": "edited", "reviewedAt": guides["reviewedAt"]}
+        p["guide"] = {"mode": "edited", "reviewedAt": record.get("reviewedAt", guides["reviewedAt"])}
+        for key in ("features", "requirements"):
+            if record.get(key):
+                p["guide"][key] = list(record[key])
+        if record.get("reviewedAt"):
+            # Preserve the upstream revision for the independently reviewed language editions.
+            p["guide"]["readmeSha256"] = record["readmeSha256"]
+            raw = {"watch": project.get("watch"), "steps": project.get("steps"),
+                   "features": guide.get("features"), "requirements": guide.get("requirements")}
+            if any(raw.values()):
+                p["guide"]["originals"] = {key: value for key, value in raw.items() if value}
         # Old imports may reference the wrong path. Keep original rows, IDs and sources intact.
         fixes = record.get("imageCorrections", {})
         if fixes:

@@ -263,6 +263,8 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(sum(h.get("projects", 0) for h in summary["hourly"]), 1)
         self.assertEqual(sum(h.get("engaged", 0) for h in summary["hourly"]), 1)
         self.assertEqual(summary["totals"]["newStars"], 0)
+        self.assertEqual(summary["starReminder"], dict(total=0, pending=0, skipped=0, unconfirmed=0,
+                                                       shown=0, clicked=0, starred=0, checkedAt=None, delayed=False))
         self.assertTrue(summary["returnStartedAt"].endswith("+08:00"))
         for row in (summary["totals"], summary["hourly"][-1], summary["daily"][-1]):
             self.assertEqual((row["returning"], row["trackedVisitors"]), (0, 1))
@@ -282,6 +284,8 @@ class HttpTests(unittest.TestCase):
         code, denied = self.request("GET", path, headers=member)
         self.assertEqual((code, denied["error"]["code"]), (403, "management_required"))
         self.assertNotIn("accounts", denied)
+        self.assertNotIn("starReminder", denied)
+        self.assertNotIn("starReminder", self.request("GET", "/api/discovery/status", headers=member)[1])
         self.assertNotIn("accounts", self.request("GET", "/api/discovery/status", headers=member)[1])
         for days in (1, 7, 30):
             code, current = self.request("GET", path + "?days=" + str(days), headers=owner)

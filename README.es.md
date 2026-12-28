@@ -21,7 +21,9 @@ España y América Latina comparten [una edición en español](https://gitsteam.
 
 Al registrarte se guardan una vez la IP y el país y la ciudad estimados. En cuentas anteriores sin esos datos se usa el primer inicio de sesión posterior. La ubicación es aproximada.
 
-Si autorizas la sincronización con GitHub, tus nuevas estrellas también se envían a los repositorios originales durante un máximo de 15 días. El permiso `public_repo` también permite leer y modificar código público. Puedes desactivar la sincronización en tu cuenta. Quitar una estrella en GitSteam solo afecta a GitSteam.
+Si autorizas la sincronización con GitHub, tus nuevas estrellas también se envían a los repositorios originales durante un máximo de 90 días. El permiso `public_repo` también permite leer y modificar código público. Puedes desactivar la sincronización en tu cuenta. Quitar una estrella en GitSteam solo afecta a GitSteam.
+
+La invitación para darle una estrella a GitSteam solo se aplica a GitHub. Si te registraste con GitHub y no aceptaste la invitación, podrías recibir un recordatorio más al pulsar un enlace de descarga, dar una estrella a otro proyecto o visitar un repositorio. Si la sincronización está desactivada, el botón abre el repositorio. Para guardar GitSteam en Mis estrellas, pulsa la estrella de su ficha.
 
 ## Probar en tu equipo
 

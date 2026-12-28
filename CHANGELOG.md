@@ -1,5 +1,23 @@
 # GitSteam 更新日志 · Changelog
 
+## 2026-12-28
+
+### 浏览与 Star
+
+- 从项目详情返回列表时，会回到刚才浏览的位置。补充了 55 个项目的介绍和体验建议。
+- 新登录有效期为 90 天，新授权的 GitHub Star 同步最长 90 天。已有登录和授权仍按原日期到期。退出登录或关闭同步会停止本次登录的同步。
+- 在邀请弹窗里支持 GitSteam 只会尝试给 GitHub 仓库点星，不会把 GitSteam 加进「我的 Star」。未开启同步时，可前往 GitHub 自行点星。选择「暂时不用」或按 Esc 只关闭弹窗。项目卡片和详情页的收藏方式不变。
+- 用 GitHub 注册且上次未接受邀请的用户，点击下载文件、给其他项目点 Star 或前往仓库后，可能会再收到一次邀请。三种操作共用一次提醒，下载和跳转照常进行。
+- 站主可在流量看板查看定向提醒的显示、点击和新增 Star，并按注册地区查看 GitSteam 仓库的点星情况。
+
+### English
+
+- Returning from a project restores your place in the list. We expanded descriptions and tips for 55 projects.
+- New sessions last 90 days. Newly authorized GitHub Star sync lasts up to 90 days. Existing sessions and grants keep their original expiration dates. Signing out or disabling sync stops it for that session.
+- Accepting an invitation to star GitSteam on GitHub leaves My Stars unchanged. With sync off, the button opens GitHub so you can star the repository yourself. “Not now” and Escape simply dismiss the dialog. Project cards and detail pages still save your stars.
+- If you signed up with GitHub and didn’t accept the invitation, you may see one more reminder after clicking a download link, starring another project or visiting a repository. The three actions share a single reminder across devices.
+- The owner dashboard shows displays, clicks and new GitHub stars for targeted invitations, plus GitSteam star counts by signup region.
+
 ## 2026-12-27
 
 ### 浏览与下载

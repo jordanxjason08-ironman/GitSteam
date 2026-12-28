@@ -12,7 +12,7 @@ except ImportError:
     AESGCM = None  # Optional for self-hosted instances without Star sync.
 
 
-WINDOW = 15 * 86400
+WINDOW = 90 * 86400
 
 
 @dataclass(frozen=True, repr=False)

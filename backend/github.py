@@ -78,6 +78,30 @@ class GitHubClient:
             return result, 'rel="next"' in response.headers.get("link", "")
         return result
 
+    def star_events(self, full_name, project, page):
+        rows, more = self._api("/repos/%s/events?per_page=100&page=%d" %
+                               (parse_repository(full_name), page), paginated=True)
+        stars, times = [], []
+        try:
+            for row in rows:
+                stamp = int(datetime.strptime(row["created_at"], "%Y-%m-%dT%H:%M:%SZ")
+                            .replace(tzinfo=timezone.utc).timestamp())
+                if row["repo"]["id"] != int(project.removeprefix("gh-repo-")):
+                    raise ValueError()
+                times.append(stamp)
+                if (row["type"] == "WatchEvent" and row["public"] is True and
+                        row["payload"]["action"] == "started"):
+                    uid = row["actor"]["id"]
+                    if type(uid) is not int or uid <= 0:
+                        raise ValueError()
+                    stars.append((uid, stamp))
+            if more and not rows:
+                raise ValueError()
+        except (KeyError, TypeError, ValueError, OverflowError):
+            raise DiscoveryError("invalid_star_events", "GitHub 活动的仓库或时间信息不完整。",
+                                 "已保留上次核对结果，稍后会自动重试。", status=502) from None
+        return stars, more, min(times, default=0)
+
     def release_page(self, full_name, page):
         return self._api("/repos/%s/releases?per_page=25&page=%d" %
                          (parse_repository(full_name), page), paginated=True)

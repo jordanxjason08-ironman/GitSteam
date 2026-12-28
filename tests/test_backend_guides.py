@@ -71,6 +71,40 @@ Open our sponsorship page to help support us.
         self.assertNotIn("sponsor", json.dumps(item))
         self.assertNotIn("terminal", json.dumps(item))
 
+    def test_guide_prioritizes_uses_and_keeps_code_internals_out_of_features(self):
+        doc = """# Canvas
+Canvas is an editor for interactive drawings.
+## Features
+Sketch.draw() calls the Drawer state machine.
+The renderer is heavily commented for people extending it.
+Record an animation and export the result.
+## Use cases
+Use drum beats to change the radius of a circle.
+## Internals
+This engine can reference the shared buffer.
+"""
+        result = extract_guide(doc)
+        self.assertEqual(result["guide"]["features"], [
+            "Use drum beats to change the radius of a circle.",
+            "Record an animation and export the result."])
+        self.assertEqual(result["steps"], [])
+
+    def test_detail_notes_match_the_seed_and_the_reviewed_upstream_revision(self):
+        notes = load_guides(Path(__file__).resolve().parents[1] / "src/project-guides.json")
+        seed = {"id": "kurocat", "repo": notes["seedOverviews"]["kurocat"]["repo"]}
+        self.assertTrue(display_project(seed, notes)["overview"])
+        self.assertNotIn("overview", display_project(dict(seed, repo="https://example.org"), notes))
+        raw = self.sample("The tool draws circles.", project_id=1245060445, repo="eaviles/Ollin")
+        sha = notes["projects"][raw["id"]]["readmeSha256"]
+        raw["guide"]["readmeSha256"] = sha
+        shown = display_project(raw, notes)
+        self.assertEqual(shown["guide"]["readmeSha256"], sha)
+        self.assertEqual(shown["guide"]["originals"]["watch"], raw["watch"])
+        self.assertIn("HelloCircle", " ".join(shown["steps"]))
+        self.assertTrue(shown["guide"]["requirements"])
+        for guide in ({}, {"readmeSha256": "changed", "mode": "readme"}):
+            self.assertNotEqual(display_project(dict(raw, guide=guide), notes)["guide"]["mode"], "edited")
+
     def test_chinese_document_has_no_invented_steps_or_repeated_intro(self):
         intro = "把一段录音转换为可以拖动的波形。"
         doc = "# 录音板\n" + intro + "\n## 使用方法\n1. 上传一段录音。\n2. 拖动标记选择片段。\n## 限制\n只支持单声道文件。"

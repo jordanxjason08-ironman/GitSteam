@@ -30,7 +30,8 @@ def catalog_fixture():
     for key, note in guides["projects"].items():
         projects.append(dict(note, id=key, name=note["repository"].split("/")[1],
                              repo="https://github.com/" + note["repository"],
-                             guide={"mode": "edited", "reviewedAt": guides["reviewedAt"]}))
+                             guide={"mode": "edited", "reviewedAt": note.get("reviewedAt", guides["reviewedAt"]),
+                                    "readmeSha256": note["readmeSha256"] if note.get("reviewedAt") else None}))
     return {"projects": projects, "repositories": {}, "candidates": [{"id": "unpublished"}]}
 
 

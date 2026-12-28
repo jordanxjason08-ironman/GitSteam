@@ -11,7 +11,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from .accounts import Accounts, LIFETIME
+from .accounts import Accounts, DAY, LIFETIME
 from .github_account import CALLBACK, FLOW_TTL, GitHubAccess
 from .errors import DiscoveryError
 from . import seo
@@ -24,6 +24,7 @@ def _traffic_report(traffic, accounts, days):
     first = max(summary["from"], summary["startedAt"][:10])
     summary["accounts"], registrations, history = accounts.counts(first, summary["to"], timeline=True)
     summary["accountStartedAt"] = history["startedAt"]
+    summary["starReminder"] = accounts.reminder_report()
     observed = {(row["date"], row["hour"]): row for row in summary["hourly"]}
     start, end = summary["hourlyStartedAt"][:13], summary["asOf"][:13]
     summary["hourly"] = []
@@ -224,9 +225,9 @@ class AtlasHandler(SimpleHTTPRequestHandler):
                 <title data-en="Sign in with GitHub · GitSteam">GitHub 登录 · GitSteam</title><link rel="stylesheet" href="/account.css?v=20261222-rail1">
                 <body class="github-callback"><main><h1>GitSteam</h1>
                 <p id="github-result" role="status" data-en="Checking GitHub authorization…">正在确认 GitHub 授权…</p><a href="/" data-en="Back to GitSteam">返回 GitSteam</a></main>
-                <script src="/locales.js?v=20261222-rail1" defer></script>
+                <script src="/locales.js?v=20261228-usage1" defer></script>
                 <script src="/i18n.js?v=20261219-manage1" defer></script>
-                <script src="/account.js?v=20261227-owner1" defer></script></body></html>""".encode()
+                <script src="/account.js?v=20261228-usage1" defer></script></body></html>""".encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(page)))
@@ -250,6 +251,7 @@ class AtlasHandler(SimpleHTTPRequestHandler):
         action = path[len("/api/account/"):]
         lifetime = LIFETIME
         if action in ("feedback", "feedback/mine"):
+            lifetime = 30 * DAY
             guest = self._read_cookie(name + "-feedback") if not stamp else ""
             new_guest = not stamp and not guest
             if new_guest:
@@ -433,6 +435,12 @@ class AtlasHandler(SimpleHTTPRequestHandler):
                 return self._record_traffic()
             self._require_management()
             data = self._read_json()
+            if path == "/api/discovery/registrations/stars":
+                if data or urlsplit(self.path).query:
+                    raise DiscoveryError("unexpected_fields", "点星核对只用于 GitSteam 仓库，无需填写参数。",
+                                         "请收起注册地区后重新打开。")
+                return self._json(200, self.server.accounts.check_registration_stars(
+                    self._read_cookie("__Host-atlas")))
             if path == "/api/discovery/feedback/reply":
                 return self._json(200, self.server.accounts.reply_feedback(data))
             if path == "/api/discovery/settings":

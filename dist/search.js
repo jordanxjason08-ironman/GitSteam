@@ -140,7 +140,7 @@
       [project.subtitleOriginal, 74],
       [project.searchZh, 58],
       [Array.isArray(project.searchTerms) ? project.searchTerms.join(' ') : '', 75],
-      [[project.watch, project.learn, ...(project.steps || [])].join(' '), 48],
+      [[project.overview, project.watch, project.learn, ...(project.steps || [])].join(' '), 48],
       [[...(project.guide?.features || []), ...(project.guide?.requirements || [])].join(' '), 48],
       [Object.values(project.guide?.originals || {}).flat().join(' '), 46],
       [project.category, 45]

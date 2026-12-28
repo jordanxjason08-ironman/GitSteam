@@ -45,6 +45,15 @@ html[data-variant="gallery"] .updates-message.is-error{background:#382522;color:
   .return-stat button span:last-of-type{flex-basis:100%}
   .return-stat small{margin:0}
 }
+.reminder-results{border-top:1px solid var(--line);padding:15px 0 8px}
+.reminder-results dl{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:14px 0 10px;gap:12px 16px}
+.reminder-results dt{color:var(--muted);font-size:14px;line-height:1.5}
+.reminder-results dd{margin:2px 0 0;font-size:1.5rem;font-weight:650;line-height:1.3}
+.reminder-results dl div:nth-child(3) dd{color:var(--accent-strong)}
+#site-traffic .reminder-results p{font-size:13px;line-height:1.65;margin:0;max-width:80ch}
+#site-traffic .reminder-results details p{margin-bottom:8px}
+#site-traffic .reminder-results summary{padding:11px 0;font-size:14px}
+@media(max-width:760px){.reminder-results dl{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .traffic-accounts{border-top:1px solid var(--line);padding-top:13px}
 .traffic-accounts button{flex-direction:row;align-items:center;gap:4px;flex-wrap:wrap;justify-content:flex-start}
 .traffic-accounts button strong{margin:0 0 0 6px;font-size:1.1rem}
@@ -249,21 +258,41 @@ html[data-variant="gallery"] .updates-message.is-error{background:#382522;color:
 #site-traffic .signup-locations{margin:-6px 0 12px;font-variant-numeric:tabular-nums}
 #site-traffic .signup-locations summary{font-size:15px;font-weight:600;padding:10px 0}
 #site-traffic .signup-locations p{max-width:none;margin-bottom:6px}
-.signup-locations table{border-spacing:0;width:100%;max-width:740px;font-size:14px;color:var(--text)}
+.signup-star-overview{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 14px;font-size:14px;line-height:1.65;margin:4px 0 12px}
+.signup-star-overview>span+span{font-size:13px;color:var(--muted)}
+.signup-star-totals span{white-space:nowrap}
+.signup-star-totals{display:flex;flex-wrap:wrap;gap:3px 16px}
+.signup-star-counts{display:inline-flex;gap:12px;align-items:baseline}
+.signup-star-counts>span{white-space:nowrap}
+.signup-star-counts>span+span{color:var(--muted)}
+.signup-locations .signup-later{display:none}
+.signup-locations table{border-spacing:0;width:100%;max-width:900px;font-size:14px;color:var(--text)}
 .signup-locations th,.signup-locations td{text-align:right;padding:7px 5px;font-weight:400;border-bottom:1px solid var(--line)}
 .signup-locations th:first-child{text-align:left;padding-left:0;overflow-wrap:anywhere}
 .signup-locations thead th{font-size:13px;color:var(--muted);background:var(--side);position:sticky;top:0}
 .signup-locations strong,.signup-locations code{color:var(--text)}
 .signup-locations td strong{color:var(--accent-strong)}
 .signup-locations ul{padding:0;margin:0;list-style:none;max-height:420px;overflow:auto;scrollbar-width:thin}
-.signup-locations li{display:grid;grid-template-columns:1.2fr 1fr 1.4fr;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.signup-locations li{display:grid;grid-template-columns:1.3fr .8fr 1fr 1.4fr;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
 .signup-locations li span,.signup-locations li strong{color:var(--text);font-size:14px}
+.signup-locations li .signup-star-status strong{color:var(--accent-strong)}
 .signup-locations .traffic-controls button{color:var(--accent-strong);padding-inline:6px}
 .signup-locations .traffic-controls button:disabled{cursor:default}
 @media(max-width:720px){
-  .signup-locations li{grid-template-columns:1fr;gap:4px}
-  .signup-locations thead th{font-size:12px}
+  .signup-locations li{grid-template-columns:1fr auto;gap:4px 8px}
+  .signup-locations li>:nth-child(n+3){grid-column:1/-1}
+  .signup-locations li .signup-star-status{align-self:start}
+  .signup-locations thead th{font-size:12px;text-wrap:balance}
   .signup-locations th,.signup-locations td{padding-inline:3px}
+  .signup-star-overview{gap:4px 10px}
+  .signup-star-overview>span+span{order:1}
+  .signup-star-totals{order:2;flex-basis:100%;column-gap:12px;font-size:13px}
+  .signup-star-counts{flex-direction:column;align-items:flex-end;gap:3px;font-size:13px}
+  .signup-locations .signup-extra{display:none}
+  .signup-locations .signup-later{display:block;font-size:12px;white-space:nowrap;color:var(--muted)}
+  .signup-locations th:first-child{width:25%}
+  .signup-locations th:nth-child(5){width:23%}
+  .signup-locations th:nth-child(4){width:19%}
 }
 
 .score-breakdown summary{font-size:14px;color:var(--accent);cursor:pointer;width:fit-content;padding:6px 0}

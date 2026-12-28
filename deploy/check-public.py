@@ -89,7 +89,8 @@ def main():
     code, public, _ = request("/api/discovery/status")
     assert code == 200 and set(public) == {"catalogVersion"}, "Public polling must only expose catalogVersion"
     for path, data in [("/manage", None), ("/api/discovery/traffic", None), ("/api/discovery/feedback", None),
-                       ("/api/discovery/registrations", None), ("/api/discovery/registrations?page=1", None), ("/api/discovery/management", None), ("/api/discovery/candidates", None),
+                       ("/api/discovery/registrations", None), ("/api/discovery/registrations?page=1", None),
+                       ("/api/discovery/registrations/stars", {}), ("/api/discovery/management", None), ("/api/discovery/candidates", None),
                        ("/api/discovery/reviews", None), ("/api/discovery/reviews", {}),
                        ("/api/discovery/run", {"repositories": ["flowith-ai/vibe-puppet"]}),
                        ("/api/discovery/featured", {"pins": []}), ("/api/discovery/settings", {"threshold": 0})]:
@@ -141,8 +142,11 @@ def main():
         assert code == 200 and len(metrics["daily"]) == 7, "Owner traffic unavailable"
         code, locations, headers = request("/api/discovery/registrations", authenticated=True)
         assert code == 200 and "no-store" in headers.get("Cache-Control", "")
-        assert set(locations) == {"total", "unrecorded", "countries"}
-        assert all(set(row) == {"country", "count", "github", "backfilled"}
+        assert set(locations) == {"total", "unrecorded", "countries", "starCheck"}
+        assert set(locations["starCheck"]) == {"state", "checkedAt"}
+        assert all(set(row) == {"country", "count", "github", "backfilled", "linked", "starred"}
+                   and 0 <= row["linked"] <= row["count"]
+                   and (row["starred"] is None or 0 <= row["starred"] <= row["linked"])
                    and 0 <= row["github"] <= row["count"] and 0 <= row["backfilled"] <= row["count"]
                    for row in locations["countries"])
         assert locations["total"] == locations["unrecorded"] + sum(row["count"] for row in locations["countries"])

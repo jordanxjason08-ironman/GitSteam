@@ -43,7 +43,8 @@ test('English covers the offline seed without moving projects, changing media UR
 test('the reviewed English project guides match the same repositories and keep original descriptions', () => {
   for (const [id, record] of Object.entries(reviewed.projects)) {
     const {repository, subtitle, watch, steps, learn, entry} = record;
-    const guide = {mode: 'edited', reviewedAt: reviewed.reviewedAt, entry: structuredClone(entry)};
+    const guide = {mode: 'edited', reviewedAt: record.reviewedAt || reviewed.reviewedAt, entry: structuredClone(entry),
+      features: structuredClone(record.features), requirements: structuredClone(record.requirements)};
     const project = {id, repo: 'https://github.com/' + repository, subtitle, watch, steps, learn, guide,
       subtitleOriginal: 'Repository description', tags: ['创作工具', 'creative-coding']};
     localize([project]);

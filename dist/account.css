@@ -137,5 +137,12 @@
 }
 #account-dialog[data-support] #account-note{margin-top:8px;font-size:15px}
 #account-dialog[data-support] #account-submit{margin-top:24px;min-height:46px}
+#support-stars:not([hidden]){
+  display:flex;align-items:center;justify-content:center;gap:6px;
+  margin:12px 0 0;color:var(--muted);font-size:14px;line-height:1.5;
+}
+#support-stars svg{width:16px;height:16px;fill:var(--favorite);stroke:var(--favorite);stroke-width:1.5}
+#support-count{color:var(--text);font-variant-numeric:tabular-nums}
+#account-dialog[data-support] #support-stars:not([hidden]) + #account-submit{margin-top:16px}
 #account-dialog[data-support] #account-switch{margin:6px auto 0;color:var(--muted);border-radius:6px}
 #account-dialog[data-support] #account-switch:hover{color:var(--text)}

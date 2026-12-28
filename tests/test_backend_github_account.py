@@ -103,7 +103,7 @@ class GitHubTests(unittest.TestCase):
         self.assertNotEqual(cookie, args[1])
         self.assertEqual(self.a.session(cookie), state)
         self.assertTrue(state["github"]["connected"])
-        self.assertEqual(state["github"]["syncUntil"], self.now + 15 * DAY)
+        self.assertEqual(state["github"]["syncUntil"], self.now + 90 * DAY)
         self.assert_exchange("sync", self.sync_secret, self.sync_access, state)
         self.assert_private(state, self.refresh, cookie)
         return state, cookie
@@ -202,13 +202,17 @@ class GitHubTests(unittest.TestCase):
         self.assertEqual(call("/api/discovery/management", token)[0], 200)
         self.assertEqual(call("/api/discovery/reviews", token)[0], 200)
         self.assertEqual(call("/api/discovery/status")[0], 200)
+        check = "/api/discovery/registrations/stars"
+        self.assertEqual(call(check, token, "POST")[0], 400)
+        self.assertEqual(call(check, token, "POST", {"X-Atlas-Client": ""})[0], 403)
+        self.assertEqual(self.a.check_registration_stars(token)["starCheck"]["state"], "authorize")
         for invalid in ("", other, token+"; __Host-atlas="+token, secrets.token_urlsafe(32)):
             for path in ("/manage", "/api/discovery/management", "/api/discovery/candidates", "/api/discovery/reviews",
                          "/api/discovery/feedback", "/api/discovery/traffic", "/api/discovery/registrations"):
                 status, body = call(path, invalid)
                 self.assertEqual(status, 403)
                 self.assertNotIn(b"Owner dashboard", body)
-            for route in ("settings", "featured", "reviews", "run", "feedback/reply", "candidates/cat/publish"):
+            for route in ("settings", "featured", "reviews", "run", "registrations/stars", "feedback/reply", "candidates/cat/publish"):
                 self.assertEqual(call("/api/discovery/"+route, invalid, "POST")[0], 403)
         self.assertEqual(self.catalog.status()["settings"]["threshold"], 70)
         self.assertEqual(call("/api/discovery/settings", token, "POST")[0], 200)
@@ -227,6 +231,92 @@ class GitHubTests(unittest.TestCase):
         self.now += 400 * DAY
         self.assertEqual(call("/manage", new_token)[0], 403)
         self.assertEqual(call("/api/discovery/settings", new_token, "POST")[0], 403)
+
+    @requires_crypto
+    def test_signup_stars_match_current_github_link_not_signup_method_or_favorites(self):
+        local = self.register_local()
+        _, token = self.auth(uid=456)
+        self.a.owner_github_id = "456"
+        self.connect((self.a.session(token), token), uid=456)
+        _, other = self.auth(uid=789, login="renamed")
+        with self.a._db(write=True) as db:
+            member = db.execute("SELECT member FROM login_ids").fetchone()[0]
+            db.execute("INSERT INTO github_links VALUES(?, 777, 'linked')", (member,))
+            db.execute("INSERT INTO favorites VALUES(?, 'cat')", (member,))
+            uid = db.execute("INSERT INTO members VALUES(NULL,?,X'00',X'00',1)", ("unlinked",)).lastrowid
+            self.a._record_registration(db, uid, "local", "192.0.2.90")
+            db.execute("UPDATE registration_origins SET country='Japan' WHERE method='local'")
+        self.http.request.reset_mock()
+        with self.assertRaises(DiscoveryError):
+            self.a.check_registration_stars(other)
+        self.http.request.assert_not_called()
+        before = self.a.registration_report(1)
+        self.assertEqual([r["gitsteamStar"] for r in before["records"]].count("unknown"), 3)
+        self.assertIsNone(before["countries"][0]["starred"])
+        ids = list(range(1, 100)) + [789, 777]
+        self.http.request.side_effect = [
+            response(200, id=1498647252, private=False, stargazers_count=101),
+            Response(200, {"link": '<https://example.org/>; rel="next"'},
+                     json.dumps([{"id": n} for n in ids[:100]]).encode(), ""),
+            Response(200, {}, b'[{"id":777}]', "")]
+        with concurrent.futures.ThreadPoolExecutor(2) as pool:
+            report, again = pool.map(self.a.check_registration_stars, [token, token])
+        self.assertEqual(report, again)
+        self.assertEqual(report["starCheck"]["state"], "fresh")
+        self.assertNotIn("records", report)
+        self.assertNotIn("github_id", json.dumps(report))
+        self.assertNotIn("192.0.2.", json.dumps(report))
+        self.assertEqual(self.http.request.call_count, 3)
+        for call in self.http.request.call_args_list:
+            self.assertTrue(call.args[0].startswith(API + "/repos/jordanxjason08-ironman/gitsteam"))
+            self.assertEqual(call.kwargs["method"], "GET")
+            self.assertFalse(call.kwargs["allow_redirects"])
+        self.assertEqual([(r["country"], r["github"], r["linked"], r["starred"]) for r in report["countries"]],
+                         [("", 2, 2, 1), ("Japan", 0, 1, 1)])
+        page = self.a.registration_report(1)
+        self.assertEqual([r["gitsteamStar"] for r in page["records"]], ["unlinked", "yes", "no", "yes"])
+        self.assertNotIn("github_id", json.dumps(page))
+        self.assertEqual(self.a.session(local[1])["favorites"], ["cat"])
+        self.now += 301
+        self.http.request.side_effect = [response(200, id=1498647252, private=False, stargazers_count=2),
+                                         Response(200, {}, b'[{"id":456}]', "")]
+        failed = self.a.check_registration_stars(token)
+        self.assertEqual(failed["starCheck"]["state"], "failed")
+        self.assertEqual(failed["countries"], report["countries"])
+        self.assertEqual(self.a.check_registration_stars(token), failed)
+        self.now += 61
+        self.http.request.side_effect = [response(200, id=1498647252, private=False, stargazers_count=0)]
+        self.assertEqual(sum(r["starred"] for r in self.a.check_registration_stars(token)["countries"]), 0)
+        self.now += DAY
+        self.assertIsNone(self.a.registration_report()["countries"][0]["starred"])
+
+    @requires_crypto
+    def test_signup_star_lookup_rotates_owner_grant_without_a_star_write(self):
+        _, token = self.login_with_sync()
+        self.a.owner_github_id = "345"
+        self.now += 550
+        self.http.request.reset_mock()
+        self.sync_responses()
+        calls = list(self.http.request.side_effect)
+        self.http.request.side_effect = calls + [
+            response(200, id=1498647252, private=False, stargazers_count=1),
+            Response(200, {}, b'[{"id":345}]', "")]
+        self.assertEqual(self.a.check_registration_stars(token)["countries"][0]["starred"], 1)
+        self.assertEqual([c.kwargs["method"] for c in self.http.request.call_args_list], ["POST","GET","GET","GET"])
+        self.assertEqual(self.a.session(token)["favorites"], [])
+
+    def test_signup_star_lookup_requires_a_complete_roster_from_the_right_repository(self):
+        meta = response(200, id=1498647252, private=False, stargazers_count=2)
+        for replies in ([response(200, id=42, private=False, stargazers_count=0)],
+                        [meta, response(403)], [meta, response(429)],
+                        [meta, Response(200, {}, b'[{"id":9},{"id":9}]', "")],
+                        [meta, Response(200, {}, b'[{"id":true},{"id":2}]', "")],
+                        [meta, Response(200, {"link": 'rel="next"'}, b'[{"id":1},{"id":2}]', "")],
+                        [meta, Response(200, {}, b'garbled', "")]):
+            self.http.request.side_effect = replies
+            with self.assertRaises(DiscoveryError):
+                self.gh.repository_stars("jordanxjason08-ironman/gitsteam", "gh-repo-1498647252",
+                                          self.access, lambda: True)
 
     def test_management_hint_only_for_configured_numeric_identity(self):
         import os
@@ -258,7 +348,7 @@ class GitHubTests(unittest.TestCase):
             state, _ = self.a.finish_github(*args, registration_ip="192.0.2.30")
         self.assertNotIn("192.0.2.30", json.dumps(state))
         report = self.a.registration_report(1)
-        self.assertEqual(report["countries"], [{"country":"South Korea", "count":1, "github":1, "backfilled":1}])
+        self.assertEqual(report["countries"], [{"country":"South Korea", "count":1, "github":1, "backfilled":1, "linked":1, "starred":None}])
         row = report["records"][0]
         self.assertEqual((row["source"], row["ip"], row["city"]), ("login", "192.0.2.30", "Seoul"))
         self.now += 60
@@ -377,6 +467,9 @@ class GitHubTests(unittest.TestCase):
         self.http.request.assert_not_called()
         before = self.a.registration_report(1)
         linked = self.login_with_sync(local)
+        self.assertEqual(before["records"][0]["gitsteamStar"], "unlinked")
+        before["countries"][0].update(linked=1, starred=None)
+        before["records"][0]["gitsteamStar"] = "unknown"
         self.assertEqual(self.a.registration_report(1), before)
         self.assertTrue(linked[0]["github"]["connected"])
         self.assertFalse(linked[0]["github"]["only"])
@@ -496,6 +589,38 @@ class GitHubTests(unittest.TestCase):
         self.assertEqual(len(self.grants()), 1)
         self.assertEqual(self.a.counts("1970-01-01", "2100-01-01")[0]["registrations"], 1)
 
+    def assert_expired_session_rejects_star(self, who, project="cat"):
+        self.assertIsNone(self.a.session(who[1])["user"])
+        with self.assertRaises(DiscoveryError) as caught:
+            self.action(who, project=project)
+        self.assertEqual((caught.exception.code, caught.exception.status), ("session_expired", 401))
+
+    @requires_crypto
+    def test_upgrade_preserves_old_login_and_grant_deadlines_without_reviving_sessions(self):
+        # Recreate the previous v2 layout and its original fixed authorization.
+        with patch.object(star_grants, "WINDOW", 15 * DAY):
+            old = self.connect(self.auth())
+        with self.a._db(write=True) as db:
+            db.execute("DROP TABLE session_deadlines")
+        self.restart()
+        self.assertEqual(self.a.session(old[1])["github"]["syncUntil"], self.now + 15 * DAY)
+        self.now += 15 * DAY
+        self.assertFalse(self.a.session(old[1])["github"]["connected"])
+        self.assertEqual(self.action(old)[0]["sync"], "expired")
+        linked = self.connect(old)
+        self.assertEqual(linked[0]["github"]["syncUntil"], self.now + 15 * DAY)
+        self.now += 15 * DAY
+        self.restart()
+        self.assert_expired_session_rejects_star(old)
+        fresh = self.login_with_sync()
+        self.assertEqual(len(self.grants()), 1)
+        self.now += 31 * DAY
+        self.restart()
+        self.assertTrue(self.a.session(fresh[1])["github"]["connected"])
+        with self.a._db() as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM session_deadlines").fetchone()[0], 1)
+            self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(), [])
+
     @requires_crypto
     def test_sync_lifetime_and_logout_isolated_by_session(self):
         state, cookie = self.auth()
@@ -510,16 +635,17 @@ class GitHubTests(unittest.TestCase):
         self.http.request.reset_mock()
         self.now += 601
         self.assertTrue(self.a.session(second[1])["github"]["connected"])
-        self.now += 15 * DAY - 601
-        self.assertFalse(self.a.session(second[1])["github"]["connected"])
-        self.assertEqual(self.action(second)[0]["sync"], "expired")
+        self.now += 90 * DAY - 602
+        self.assertTrue(self.a.session(second[1])["github"]["connected"])
+        self.now += 1
+        self.assert_expired_session_rejects_star(second)
         self.http.request.assert_not_called()
 
     @requires_crypto
     def test_sync_deadline_bounded_by_remaining_login_and_upstream_lifetimes(self):
         who = self.auth()
-        login_end = self.now + 30 * DAY
-        self.now += 28 * DAY
+        login_end = self.now + 90 * DAY
+        self.now += 88 * DAY
         state, cookie = self.connect(who)
         self.assertEqual(state["github"]["syncUntil"], login_end)
         self.assertEqual(self.grants()[0]["expires"], login_end)
@@ -550,16 +676,15 @@ class GitHubTests(unittest.TestCase):
         self.http.request.assert_not_called()
 
         long = self.connect(self.auth(), expires_in=None, **no_refresh)
-        end = self.now + 15 * DAY
+        end = self.now + 90 * DAY
         self.assertEqual(long[0]["github"]["syncUntil"], end)
-        self.now += 14 * DAY
+        self.now += 89 * DAY
         self.http.request.reset_mock()
         self.http.request.side_effect = [response(204)]
         self.assertEqual(self.action(long)[0]["sync"], "synced")
         self.assertEqual(self.http.request.call_args.args, (API + "/user/starred/studio/cat",))
         self.now = end
-        self.assertFalse(self.a.session(long[1])["github"]["connected"])
-        self.assertEqual(self.action(long, project="dog")[0]["sync"], "expired")
+        self.assert_expired_session_rejects_star(long, project="dog")
         self.http.request.assert_called_once()
 
     @requires_crypto
@@ -586,10 +711,10 @@ class GitHubTests(unittest.TestCase):
     @requires_crypto
     def test_restart_refresh_rotation_only_on_explicit_star_and_no_deadline_extension(self):
         who = self.connect(self.auth(), expires_in=28800)
-        end = self.now + 15 * DAY
+        end = self.now + 90 * DAY
         self.assertEqual(who[0]["github"]["syncUntil"], end)
         current = self.refresh
-        for elapsed, project in ((28801, "cat"), (14 * DAY, "dog")):
+        for elapsed, project in ((28801, "cat"), (89 * DAY, "dog")):
             self.now += elapsed
             self.http.request.reset_mock()
             self.restart()
@@ -625,8 +750,7 @@ class GitHubTests(unittest.TestCase):
             current = renewed["refresh_token"]
         self.now = end
         self.http.request.reset_mock()
-        self.action(who, "favorite", project="cat", saved=False)
-        self.assertEqual(self.action(who)[0]["sync"], "expired")
+        self.assert_expired_session_rejects_star(who)
         self.http.request.assert_not_called()
 
     @requires_crypto
@@ -917,6 +1041,240 @@ class GitHubTests(unittest.TestCase):
         self.assertEqual(self.a.session(who[1]), who[0])
         self.assertFalse(self.grants())
 
+    def publish_gitsteam(self):
+        project = "gh-repo-1498647252"
+        self.catalog.store.upsert_result(
+            {"id": project, "discoveredAt": "2026-12-16"},
+            {"fullName": "jordanxjason08-ironman/GitSteam"}, {"decision": "published"})
+        self.catalog.store.publish(project)
+        return project
+
+    def reminder(self, who):
+        self.publish_gitsteam()
+        with self.a._db(write=True) as db:
+            db.execute("UPDATE star_invites SET last_seen=NULL")
+            db.execute("INSERT INTO star_reminders(member) SELECT member FROM github_links WHERE github_id=345")
+        state, cookie = self.action(who, "star-invite", githubReminder=True)
+        self.assertIsNone(cookie)
+        self.assertNotIn("reminderReceipt", self.a.session(who[1]))
+        return state["reminderReceipt"]
+
+    def test_reminder_receipt_rejects_wrong_session_unknown_events_and_late_reports(self):
+        who = self.auth()
+        receipt = self.reminder(who)
+        other_session = self.auth()
+        other = self.auth(uid=346)
+        for person, evidence in [(who, "0" * 64), (other, receipt), (other_session, receipt)]:
+            with self.assertRaises(DiscoveryError) as error:
+                self.action(person, "star-event", receipt=evidence, event="shown")
+            self.assertEqual((error.exception.status, error.exception.field), (403, "receipt"))
+        with self.assertRaises(DiscoveryError) as error:
+            self.action(who, "star-event", receipt=receipt, event="starred")
+        self.assertEqual((error.exception.field, error.exception.code), ("event", "invalid_reminder_event"))
+        with self.assertRaises(DiscoveryError):
+            self.action(who, "star-event", receipt=receipt, event="shown", member=100)
+        with self.assertRaises(DiscoveryError):
+            self.a.post("star-event", {"receipt":receipt, "event":"shown"}, "", "", "local")
+        self.now += DAY + 1
+        with self.assertRaises(DiscoveryError) as error:
+            self.action(who, "star-event", receipt=receipt, event="clicked")
+        self.assertEqual(error.exception.status, 403)
+        self.assertEqual(self.a.reminder_report()["unconfirmed"], 1)
+
+    def test_reminder_observations_deduplicate_and_match_only_post_display_github_activity(self):
+        who = self.auth()
+        receipt = self.reminder(who)
+        self.assertIsNone(self.a.reminder_since())
+        self.assertEqual(self.a.confirm_reminders({345:self.now+1}, self.now+2), 0)
+        self.assertEqual(self.a.reminder_report()["shown"], 0)
+        self.now += 10
+        def send(event):
+            return self.action(who, "star-event", receipt=receipt, event=event)
+        self.assertEqual(send("clicked"), ({"recorded": True}, None))
+        first = self.now
+        self.now += 5
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+            self.assertTrue(all(list(pool.map(send, ["clicked","shown"]*4))))
+        self.action(who, "favorite", project="gh-repo-1498647252", saved=True)
+        self.restart()
+        self.assertEqual(self.a.reminder_since(), first)
+        self.assertEqual(self.a.confirm_reminders({345:first-1, 999:self.now}, self.now), 0)
+        self.assertEqual(self.a.confirm_reminders({345:first}, self.now), 0)
+        self.assertEqual(self.a.confirm_reminders({345:self.now+2}, self.now), 0)
+        with self.a._db(write=True) as db:
+            db.execute("UPDATE github_links SET github_id=999 WHERE github_id=345")
+        self.assertEqual(self.a.confirm_reminders({999:self.now}, self.now), 0)
+        with self.a._db(write=True) as db:
+            db.execute("UPDATE github_links SET github_id=345 WHERE github_id=999")
+        self.assertEqual(self.a.confirm_reminders({345:first+1}, self.now), 1)
+        self.assertEqual(self.a.confirm_reminders({345:first+2}, self.now), 0)
+        self.assertIsNone(self.a.reminder_since())
+        report = self.a.reminder_report()
+        self.assertTrue(report.pop("checkedAt").endswith("+08:00"))
+        self.assertEqual(report, dict(total=1, shown=1, clicked=1, starred=1, unconfirmed=0,
+                                      skipped=0, pending=0, delayed=False))
+        self.assertFalse(self.action(who, "star-invite", githubReminder=True)[0]["starInvite"])
+
+    @requires_crypto
+    def test_invitation_only_stars_github_even_with_concurrent_clicks_and_regular_save_still_works(self):
+        project = self.publish_gitsteam()
+        who = self.login_with_sync()
+        self.assertTrue(self.action(who, "star-invite", afterSync=True)[0]["starInvite"])
+        self.http.request.reset_mock()
+        self.http.request.side_effect = [response(404), response(204), response(204)]
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(lambda _: self.action(who, "github/support")[0], range(2)))
+        for result in results:
+            self.assertEqual((result["sync"], result["favorites"], result["github"]["synced"]), ("synced", [], []))
+        calls = self.http.request.call_args_list
+        self.assertEqual([c.kwargs["method"] for c in calls], ["GET", "PUT", "GET"])
+        for call in calls:
+            self.assertEqual(call.args[0].lower(), API + "/user/starred/jordanxjason08-ironman/gitsteam")
+        self.restart()
+        self.assertEqual(self.a.session(who[1])["favorites"], [])
+        with self.a._db() as db:
+            for table in ("favorites", "github_sent", "star_members"):
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM " + table).fetchone()[0], 0, table)
+        self.assertFalse(self.action(who, "star-invite")[0]["starInvite"])
+        # Saving from a card still adds GitSteam locally, even after GitHub already has the Star.
+        self.http.request.side_effect = [response(204)]
+        saved = self.action(who, project=project)[0]
+        self.assertEqual(saved["favorites"], [project])
+        self.assertEqual(saved["github"]["synced"], [project])
+
+    @requires_crypto
+    def test_support_cannot_target_a_different_repo_or_write_without_authorization(self):
+        who = self.connect(self.auth())
+        self.http.request.reset_mock()
+        with self.assertRaisesRegex(DiscoveryError, "不在公开目录"):
+            self.action(who, "github/support")
+        self.publish_gitsteam()
+        for data in ({"project": "cat"}, {"saved": True}, {"repo": "studio/dog"}):
+            with self.assertRaisesRegex(DiscoveryError, "不支持"):
+                self.action(who, "github/support", **data)
+        with patch.object(self.a, "repository", return_value="studio/dog"):
+            with self.assertRaisesRegex(DiscoveryError, "不在公开目录"):
+                self.action(who, "github/support")
+        for token, context in (("", ""), (who[1], ""), (who[1], "other")):
+            with self.assertRaisesRegex(DiscoveryError, "登录已过期"):
+                self.a.post("github/support", {}, token, context, "local")
+        self.action(who, "github/disconnect")
+        result = self.action(who, "github/support")[0]
+        self.assertEqual((result["sync"], result["favorites"]), ("expired", []))
+        self.http.request.assert_not_called()
+
+    @requires_crypto
+    def test_support_failed_or_uncertain_never_falls_back_to_local_favorites(self):
+        self.publish_gitsteam()
+        who = self.connect(self.auth())
+        self.action(who, "favorite", project="dog", saved=True)
+        for replies, expected in (([response(403)], "blocked"),
+                                  ([response(404), response(502), response(502)], "unknown"),
+                                  ([response(401)], "expired")):
+            self.http.request.side_effect = replies
+            result = self.action(who, "github/support")[0]
+            self.assertEqual((result["sync"], result["favorites"]), (expected, ["dog"]))
+            self.assertEqual(self.a.session(who[1])["favorites"], ["dog"])
+
+    @requires_crypto
+    def test_support_preserves_existing_favorite_and_records_only_new_github_stars(self):
+        who = self.connect(self.auth())
+        receipt = self.reminder(who)
+        self.action(who, "star-event", receipt=receipt, event="shown")
+        project = "gh-repo-1498647252"
+        self.action(who, "favorite", project=project, saved=True)
+        self.http.request.side_effect = [response(204), response(404), response(204)]
+        for count in (0, 1):
+            result = self.action(who, "github/support")[0]
+            self.assertEqual((result["sync"], result["favorites"]), ("synced", [project]))
+            self.assertEqual(result["github"]["synced"], [project])
+            self.assertEqual(self.a.reminder_report()["starred"], count)
+
+    @requires_crypto
+    def test_sync_confirmation_requires_new_gitsteam_star_after_visible_reminder(self):
+        who = self.connect(self.auth())
+        receipt = self.reminder(who)
+        self.action(who, "star-event", receipt=receipt, event="shown")
+        project = "gh-repo-1498647252"
+        self.http.request.side_effect = [response(404), response(204), response(204)]
+        self.assertEqual(self.action(who, project="cat")[0]["sync"], "synced")
+        self.assertEqual(self.action(who, project=project)[0]["sync"], "synced")
+        self.assertEqual(self.a.reminder_report()["starred"], 0)
+        self.action(who, "favorite", project=project, saved=False)
+        self.http.request.side_effect = [response(404), response(204)]
+        self.assertEqual(self.action(who, project=project)[0]["sync"], "synced")
+        self.assertEqual(self.a.reminder_report()["starred"], 1)
+        self.action(who, "favorite", project=project, saved=False)
+        self.assertEqual(self.a.reminder_report()["starred"], 1)
+
+    def test_usage_claim_requires_previous_invite_and_is_once_per_member_across_sessions(self):
+        self.publish_gitsteam()
+        first = self.auth()
+        second = self.auth()
+        self.http.request.reset_mock()
+        self.assertFalse(self.action(first, "star-usage")[0]["starInvite"])
+        self.now += 3600
+        self.assertTrue(self.action(first, "star-invite", githubReminder=True)[0]["starInvite"])
+        visit = self.action(second, "star-invite", githubReminder=True)[0]
+        self.assertTrue(visit["usageInvite"])
+        self.assertFalse(visit["starInvite"])
+        for action in ("star-usage", "star-intent"):
+            for token, context in (("", ""), (first[1], ""), (first[1], second[0]["context"])):
+                with self.assertRaisesRegex(DiscoveryError, "登录已过期"):
+                    self.a.post(action, {}, token, context, "local")
+            with self.assertRaisesRegex(DiscoveryError, "不支持"):
+                self.action(first, action, project="cat")
+        with patch.object(self.a, "repository", return_value="studio/dog"):
+            self.assertFalse(self.action(first, "star-usage")[0]["starInvite"])
+
+        def claim(who):
+            return self.action(who, "star-usage")[0]["starInvite"]
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+            self.assertEqual(sum(pool.map(claim, [first, second] * 2)), 1)
+        self.restart()
+        self.assertFalse(claim(second))
+        self.assertNotIn("usageInvite", self.action(first, "star-invite", githubReminder=True)[0])
+        self.assertEqual(self.a.session(first[1])["favorites"], [])
+        self.assertEqual(self.a.reminder_report()["total"], 0)
+        self.http.request.assert_not_called()
+
+    def test_usage_rechecks_old_accounts_known_choices_stars_and_signup_type(self):
+        project = self.publish_gitsteam()
+        owner, saved, external, opened, clicked, starred, pending, old = [self.auth(i) for i in range(100, 108)]
+        local = self.register_local()
+        linked = self.auth(108, session=local[1], context=local[0]["context"], data={"password": self.password})
+        self.a.owner_github_id = "100"
+        self.http.request.reset_mock()
+        with self.a._db(write=True) as db:
+            db.execute("UPDATE star_invites SET last_seen=NULL")
+            db.execute("INSERT INTO star_reminders SELECT member, ? FROM github_links WHERE github_id IN (104,105)",
+                       (self.now,))
+            db.execute("INSERT INTO star_reminders(member) SELECT member FROM github_links WHERE github_id=106")
+            db.execute("""INSERT INTO star_reminder_results(member,shown,clicked,starred)
+                          SELECT member, ?, CASE WHEN github_id=104 THEN ? END, CASE WHEN github_id=105 THEN ? END
+                          FROM github_links WHERE github_id IN (104,105)""", (self.now,) * 3)
+        self.a._repo_stars = (self.now, frozenset([102]))
+        self.action(saved, "favorite", project=project, saved=True)
+        self.action(opened, "star-intent")
+        for who in (owner, saved, external, opened, clicked, starred, pending, linked):
+            self.assertFalse(self.action(who, "star-usage")[0]["starInvite"])
+        self.assertTrue(self.action(old, "star-usage")[0]["starInvite"])
+        self.assertTrue(self.action(pending, "star-invite", githubReminder=True)[0]["githubReminder"])
+        self.assertEqual(self.a.session(opened[1])["favorites"], [])
+        self.http.request.assert_not_called()
+
+    @requires_crypto
+    def test_initial_consent_closes_usage_invite_even_if_github_declines(self):
+        self.publish_gitsteam()
+        who = self.login_with_sync()
+        self.assertTrue(self.action(who, "star-invite", afterSync=True)[0]["starInvite"])
+        self.http.request.side_effect = [response(403)]
+        self.assertEqual(self.action(who, "github/support")[0]["sync"], "blocked")
+        self.restart()
+        self.assertFalse(self.action(who, "star-usage")[0]["starInvite"])
+        self.assertEqual(self.a.session(who[1])["favorites"], [])
+
     def test_github_reminder_is_opt_in_once_across_tabs_excludes_owner_and_later_stars(self):
         project = "gh-repo-1498647252"
         self.catalog.store.upsert_result(
@@ -943,14 +1301,14 @@ class GitHubTests(unittest.TestCase):
             self.assertEqual(sum(executor.map(check, [user] * 4)), 1)
         self.restart()
         self.assertFalse(check(user))
+        report = self.a.reminder_report()
+        self.assertEqual([report[k] for k in ("total", "pending", "unconfirmed", "skipped", "shown", "starred")],
+                         [3, 1, 1, 1, 0, 0])
         self.http.request.assert_not_called()
 
     @requires_crypto
     def test_star_invite_only_shortcuts_wait_for_active_sync_in_same_session(self):
-        self.catalog.store.upsert_result(
-            {"id": "gh-repo-1498647252", "discoveredAt": "2026-12-16"},
-            {"fullName": "jordanxjason08-ironman/GitSteam"}, {"decision": "published"})
-        self.catalog.store.publish("gh-repo-1498647252")
+        self.publish_gitsteam()
         plain = self.auth()
         linked = self.connect(self.auth())
         disconnected = self.connect(self.auth())
@@ -1075,7 +1433,7 @@ class GitHubTests(unittest.TestCase):
             self.assert_exchange("sync", self.sync_secret, self.sync_access, state)
             self.assertEqual(self.a.session(cookie), state)
             self.assertEqual((state["user"], state["favorites"]), (name, ["cat"]))
-            self.assertEqual(state["github"]["syncUntil"], self.now + 15 * DAY)
+            self.assertEqual(state["github"]["syncUntil"], self.now + 90 * DAY)
             self.assertEqual(state["github"]["synced"], [])
             with self.assertRaises(DiscoveryError):
                 self.a.finish_github(*request)
@@ -1378,6 +1736,8 @@ class GitHubTests(unittest.TestCase):
         row = self.a.registration_report(1)["records"][0]
         self.assertEqual((row["ip"], row["method"]), ("192.0.2.14", "github"))
         self.assertTrue(issued.startswith("__Host-atlas="))
+        self.assertIn("Max-Age=7776000", issued)
+        self.assertIn("Max-Age=600;", proof)
         self.assertIn("HttpOnly; SameSite=Strict; Secure", issued)
         session = issued.split(";")[0].split("=", 1)[1]
         self.assertEqual(self.a.session(session), json.loads(body))
@@ -1404,7 +1764,7 @@ class GitHubTests(unittest.TestCase):
         status, body, auth = call("finish", data, cookie.split(";")[0])
         self.assertEqual(status, 200)
         info = self.a.registration_report(1)
-        self.assertEqual(info["countries"], [{"country": "", "github": 1, "count": 1, "backfilled": 0}])
+        self.assertEqual(info["countries"], [{"country": "", "github": 1, "count": 1, "backfilled": 0, "linked": 1, "starred": None}])
         self.assertEqual(info["records"][0]["ip"], "192.0.2.14")
         self.assertNotIn(b"192.0.2.14", body)
         self.assertIn("__Host-atlas=", auth)

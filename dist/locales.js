@@ -404,7 +404,7 @@ window.ATLAS_LOCALES = {
       "The catalog is incomplete. Your previous projects are still available. Try again later.": "一覧が不完全です。前の一覧を表示しています。後で再試行してください。",
       "The catalog contains incomplete or duplicate projects. Your projects are unchanged. Reload the catalog.": "重複または不足があります。前の一覧を保持しました。再読み込みしてください。",
       "The catalog is missing featured projects. Your previous catalog is still available. Reload it to try again.": "おすすめがありません。前の一覧を表示しています。再読み込みしてください。",
-      "Sync lasts up to 15 days. Turn it off anytime. GitHub’s public_repo permission also allows read and write access to code in public repositories.": "同期は最長15日間で、いつでも停止できます。GitHubのpublic_repo権限には公開リポジトリのコードの読み書きも含まれます。",
+      "Sync lasts up to 90 days. Turn it off anytime. GitHub’s public_repo permission also allows read and write access to code in public repositories.": "同期は最長90日間で、いつでも停止できます。GitHubのpublic_repo権限には公開リポジトリのコードの読み書きも含まれます。",
       "New Stars sync to the original repositories on GitHub. ": "新しいStarはGitHubの元のリポジトリにも同期されます。",
       "We couldn’t confirm the result. Check your connection and refresh the page before trying again.": "結果を確認できません。接続を確認し、ページを更新してから再試行してください。",
       "GitHub authorization didn’t finish. Return to GitSteam to check your account and try again.": "GitHub認証が完了しませんでした。GitSteamでアカウントを確認して再試行してください。",
@@ -434,8 +434,16 @@ window.ATLAS_LOCALES = {
       "Link GitHub to sign in with it. Star sync requires separate authorization.": "連携するとGitHubでログインできます。Star同期には別途許可が必要です。",
       "Would you star GitSteam?": "GitSteamにStarを付けませんか？",
       "Your support keeps us going.": "応援が励みになります。",
+      "Was GitSteam helpful?": "GitSteamは役に立ちましたか？",
+      "If you found a great project here, give us a star on GitHub!": "いいプロジェクトが見つかったら、GitHubのStarで応援してください。",
+      "supportStar": "GitHub でのスター数は {0} 件です",
+      "supportStars": "GitHub でのスター数は {0} 件です",
       "Yes, star on GitHub": "GitHubでStar",
-      "Yes, star on GitSteam": "GitSteamでStar",
+      "Contacting GitHub…": "GitHubに接続中…",
+      "GitSteam is starred on GitHub. Thank you!": "GitHubでGitSteamにStarが付いています。応援ありがとうございます！",
+      "GitHub declined the request. Open the GitSteam repository on GitHub to star it manually.": "GitHubがリクエストを拒否しました。GitHubでGitSteamのリポジトリを開いてStarを付けてください。",
+      "Couldn’t renew GitHub access. Please star GitSteam on GitHub later.": "GitHubの認証を更新できませんでした。後ほどGitHubでGitSteamにStarを付けてください。",
+      "Couldn’t confirm the Star. Check the GitSteam repository on GitHub.": "Starを確認できませんでした。GitHubでGitSteamのリポジトリをご確認ください。",
       "Not now": "今はしない",
       "Turn on GitHub Star sync": "GitHub Star同期をオンにする",
       "Signed in with GitHub": "GitHubでログインしました",
@@ -524,7 +532,7 @@ window.ATLAS_LOCALES = {
       "Too many requests. Try again later.": "リクエストが多すぎます。後でお試しください。",
       "We couldn’t confirm the result. Refresh the page to check your account before trying again.": "結果が不明です。更新してアカウントをご確認ください。",
       "Keep your GitSteam account and all your Stars.": "アカウントとStarを引き継げます。",
-      "See your stars on any device. You’ll stay signed in for 30 days.": "どの端末からもStarを確認できます。ログインは30日間有効です。",
+      "See your stars on any device. You’ll stay signed in for 90 days.": "どの端末からもStarを確認できます。ログインは90日間有効です。",
       "New here? Sign up": "初めての方は新規登録",
       "Check your phone number or email before signing up. You’ll use it to sign in. Password recovery isn’t available yet.": "ログイン用の電話番号かメールをご確認ください。パスワードの再発行はできません。",
       "Create account": "アカウントを作成",
@@ -571,7 +579,7 @@ window.ATLAS_LOCALES = {
       "summary": "GitSteam · 全{0}件",
       "saveName": "「{0}」をアカウントに保存すると、どの端末でも開けます。",
       "syncUntil": "新しいStarは現地時間{1}までGitHub @{0}に同期されます。解除はGitSteamのみです。ログアウトや同期停止はこのセッションのみ有効です。GitHubでも許可を取り消せます。",
-      "syncTerms": "@{0}と連携中。同期はオフです。最長15日間、新しいStarを同期し必要時に許可を更新します。ログアウトか同期停止で終了します。過去のStarは個別に同期できます。public_repo権限は公開コードの読み書きを含みます。",
+      "syncTerms": "@{0}と連携中。同期はオフです。最長90日間、新しいStarを同期し必要時に許可を更新します。ログアウトか同期停止で終了します。過去のStarは個別に同期できます。public_repo権限は公開コードの読み書きを含みます。",
       "syncUnavailable": "@{0}と連携中。同期できないためStarはGitSteamのみに保存されます。",
       "savedName": "ログインしました。「{0}」はマイStarで確認できます。",
       " demo": "件のデモ",
@@ -1152,8 +1160,11 @@ window.ATLAS_LOCALES = {
         "repo": "https://github.com/eaviles/Ollin",
         "tag": "リアルタイム映像",
         "subtitle": "Apple端末でSwiftとMetalを使って映像を制作。音やiPhoneのセンサーにも反応します。",
-        "watch": "コードを変えた直後の映像や音との同期を見てみましょう。",
-        "steps": [],
+        "watch": "映像の円は中心を動かさず、時間に合わせて半径だけを変えています。音の強さで半径を変えれば、音楽に反応する映像になります。",
+        "steps": [
+          "動画で円が広がって縮む様子を見てみましょう。",
+          "MacでHelloCircleを開き、線の色を.blackから.redに変えて実行します。次に半径の振れ幅を変えて比べます。"
+        ],
         "revision": "2c1d3632fedf7d4dd6a44e26807f25b760345c080f5d58f1e2444b2df4cad6ed"
       },
       "gh-repo-1498647252": {
@@ -1163,6 +1174,94 @@ window.ATLAS_LOCALES = {
         "watch": "特集を選び、気になる作品のデモを開いてみましょう。",
         "steps": [],
         "revision": "368d9d4bfa457c2b53a1bb5f72742e2e00a1cdb9e11aa2b5d4734a9611b528a4"
+      },
+      "gh-repo-1444262544": {
+        "repo": "https://github.com/syydaniel/awesome-code-animation",
+        "tag": "アニメーション",
+        "subtitle": "数式の解説や音楽映像など、作りたい映像の作風からコードで動かすツールを探せます。",
+        "watch": "同じ動きでも、図形を描く方法や映像の出力手順はツールごとに異なります。",
+        "steps": [
+          "目指す作風に近い作例を選びます。",
+          "リンク先で対応言語と書き出し方法を確認します。"
+        ],
+        "revision": "bc8f16c42bd7bd730d2fd636cb80fd660947b669b10e6d14dacc343f6abc0d41"
+      },
+      "gh-repo-16519400": {
+        "repo": "https://github.com/ossia/libossia",
+        "tag": "音と映像",
+        "subtitle": "複数の制作ソフトでパラメーターを共有し、音や映像を連動させるライブラリです。",
+        "watch": "例えば音楽ソフトのつまみで、別のソフトの照明を調整できます。",
+        "steps": [
+          "公式サンプルで明るさの値と範囲を決めます。",
+          "受信側をつなぎ、値を動かして変化を確かめます。"
+        ],
+        "revision": "ea58714aa532a00c5e242d9f4d633943f5ad2f94890ca61da58b1d60ce7a3d12"
+      },
+      "gh-repo-1497566839": {
+        "repo": "https://github.com/beacon-ai-labs/dsh-explore",
+        "tag": "作品集",
+        "subtitle": "DeepSeek Harnessで対話型のAI作品を検索し、動きを試せます。",
+        "watch": "銀河を進む視点の動きと、影のパズルでの操作への反応を見比べてみましょう。",
+        "steps": [
+          "DeepSeek Harnessでプラグインを有効にします。",
+          "題材を検索し、作例を開いて操作してみます。"
+        ],
+        "revision": "a876ae3293f467359eeeb3456303fdb61a14a6892d2724ee82748dd3a78e3914"
+      },
+      "gh-repo-1453991718": {
+        "repo": "https://github.com/Hayato1031/asobi",
+        "tag": "生成アート",
+        "subtitle": "Rubyの数値や配列でSVGの模様やループアニメーションを描けます。",
+        "watch": "一本の線を回転させながら複製すると、扇の骨のような模様ができます。",
+        "steps": [
+          "ブラウザで作例を実行します。",
+          "複製数と回転角を順に変えて比べます。"
+        ],
+        "revision": "c80089a8c65758dc234d808e1e44cecebd468f20c5dadff25adaba0450cb674f"
+      },
+      "gh-repo-1415614792": {
+        "repo": "https://github.com/alexanderalber/penumbra",
+        "tag": "リアルタイム映像",
+        "subtitle": "カメラや音声の入力と映像効果をノードでつなぐ制作環境です。",
+        "watch": "人の位置に合わせて投影する模様を動かすとき、追跡結果を段階ごとに確認できます。",
+        "steps": [
+          "作例を開き、出力から入力まで接続をたどります。",
+          "効果を一つ変え、中間画像と出力を見比べます。"
+        ],
+        "revision": "bc80b145a80d10db79dd9e423a4c5efc4fa601570fb7681ff366f0866c6eb663"
+      },
+      "gh-repo-1502028518": {
+        "repo": "https://github.com/lewodro/fieldwork",
+        "tag": "3D風景",
+        "subtitle": "ブラウザで島や草原、水面を作り、モデルや高さマップを書き出せます。",
+        "watch": "同じシードから高さと粗さを変え、地形や草の揺れを見比べてみましょう。",
+        "steps": [
+          "島のプリセットを選び、シードを控えます。",
+          "地形の値を一つずつ変え、必要な形式で出力します。"
+        ],
+        "revision": "e5bccc19b60c1a27e5b51507fe0a06c8504a6d714e457955c7a9109184fdad2b"
+      },
+      "gh-repo-1391835152": {
+        "repo": "https://github.com/motionvideohq/motionvideo.xyz",
+        "tag": "映像制作",
+        "subtitle": "動画と制作に使ったプロンプトを並べて、文字や場面の動きを学べます。",
+        "watch": "文字の登場や静止、跳ね返りのタイミングと指示文を照らし合わせます。",
+        "steps": [
+          "文字が動く短い動画を選びます。",
+          "再生しながら、指示文で動きの順番を確かめます。"
+        ],
+        "revision": "fe059e34b60d71450fee8befa87f6e34325fe0cb23436435a9da60ee7bbc0475"
+      },
+      "gh-repo-1503097259": {
+        "repo": "https://github.com/jordanxjason08-ironman/Hackathon",
+        "tag": "イベント",
+        "subtitle": "中国国内と世界のオンラインハッカソンを検索し、申込と提出の期限を確認できます。",
+        "watch": "参加できるかどうかと、制作に使える時間を別々に確認できます。",
+        "steps": [
+          "地域やオンライン開催で絞り込みます。",
+          "主催者の案内で二つの期限とタイムゾーンを確認します。"
+        ],
+        "revision": "ea5b96471184ef3b9be4c0da98982b6dbae887fade728454f1dbe63c35e3583d"
       }
     }
   },
@@ -1540,7 +1639,7 @@ window.ATLAS_LOCALES = {
       "The catalog is incomplete. Your previous projects are still available. Try again later.": "목록이 불완전해요. 이전 목록을 표시해요. 나중에 다시 시도하세요.",
       "The catalog contains incomplete or duplicate projects. Your projects are unchanged. Reload the catalog.": "목록에 중복이나 누락이 있어요. 이전 목록을 유지했어요. 다시 불러오세요.",
       "The catalog is missing featured projects. Your previous catalog is still available. Reload it to try again.": "추천 정보가 없어요. 이전 목록을 표시해요. 다시 불러오세요.",
-      "Sync lasts up to 15 days. Turn it off anytime. GitHub’s public_repo permission also allows read and write access to code in public repositories.": "동기화는 최대 15일간 유지되며 언제든 끌 수 있어요. GitHub public_repo 권한에는 공개 저장소 코드 읽기와 쓰기도 포함돼요.",
+      "Sync lasts up to 90 days. Turn it off anytime. GitHub’s public_repo permission also allows read and write access to code in public repositories.": "동기화는 최대 90일간 유지되며 언제든 끌 수 있어요. GitHub public_repo 권한에는 공개 저장소 코드 읽기와 쓰기도 포함돼요.",
       "New Stars sync to the original repositories on GitHub. ": "새 Star는 GitHub 원본 저장소에도 동기화돼요. ",
       "We couldn’t confirm the result. Check your connection and refresh the page before trying again.": "결과를 확인할 수 없어요. 연결을 확인하고 새로고침한 뒤 다시 시도하세요.",
       "GitHub authorization didn’t finish. Return to GitSteam to check your account and try again.": "GitHub 인증이 끝나지 않았어요. GitSteam에서 계정을 확인하고 다시 시도하세요.",
@@ -1570,8 +1669,16 @@ window.ATLAS_LOCALES = {
       "Link GitHub to sign in with it. Star sync requires separate authorization.": "연결하면 GitHub로 로그인할 수 있어요. Star 동기화는 별도 승인이 필요해요.",
       "Would you star GitSteam?": "GitSteam에 Star를 남겨 주실래요?",
       "Your support keeps us going.": "여러분의 응원이 큰 힘이 돼요.",
+      "Was GitSteam helpful?": "GitSteam이 도움이 됐나요?",
+      "If you found a great project here, give us a star on GitHub!": "마음에 드는 프로젝트를 찾았다면 GitHub에서 GitSteam에 Star를 남겨 주세요.",
+      "supportStar": "GitHub 스타 {0}개",
+      "supportStars": "GitHub 스타 {0}개",
       "Yes, star on GitHub": "GitHub에서 Star",
-      "Yes, star on GitSteam": "GitSteam에서 Star",
+      "Contacting GitHub…": "GitHub에 연결 중…",
+      "GitSteam is starred on GitHub. Thank you!": "GitHub에서 GitSteam에 Star를 눌렀어요. 감사합니다!",
+      "GitHub declined the request. Open the GitSteam repository on GitHub to star it manually.": "GitHub에서 요청을 거부했어요. GitHub에서 GitSteam 저장소를 열고 직접 Star를 눌러 주세요.",
+      "Couldn’t renew GitHub access. Please star GitSteam on GitHub later.": "GitHub 인증을 갱신하지 못했어요. 나중에 GitHub에서 GitSteam에 Star를 눌러 주세요.",
+      "Couldn’t confirm the Star. Check the GitSteam repository on GitHub.": "Star 여부를 확인하지 못했어요. GitHub에서 GitSteam 저장소를 확인해 주세요.",
       "Not now": "다음에",
       "Turn on GitHub Star sync": "GitHub Star 동기화 켜기",
       "Signed in with GitHub": "GitHub로 로그인했어요",
@@ -1660,7 +1767,7 @@ window.ATLAS_LOCALES = {
       "Too many requests. Try again later.": "요청이 너무 많아요. 나중에 다시 시도하세요.",
       "We couldn’t confirm the result. Refresh the page to check your account before trying again.": "결과를 확인하지 못했어요. 새로고침 후 계정을 확인하세요.",
       "Keep your GitSteam account and all your Stars.": "기존 계정과 Star를 그대로 사용하세요.",
-      "See your stars on any device. You’ll stay signed in for 30 days.": "모든 기기에서 Star를 확인하세요. 로그인은 30일간 유지돼요.",
+      "See your stars on any device. You’ll stay signed in for 90 days.": "모든 기기에서 Star를 확인하세요. 로그인은 90일간 유지돼요.",
       "New here? Sign up": "처음이신가요? 가입하기",
       "Check your phone number or email before signing up. You’ll use it to sign in. Password recovery isn’t available yet.": "로그인할 전화번호나 이메일을 확인하세요. 아직 비밀번호 찾기를 지원하지 않아요.",
       "Create account": "계정 만들기",
@@ -1707,7 +1814,7 @@ window.ATLAS_LOCALES = {
       "summary": "GitSteam · 프로젝트 {0}개",
       "saveName": "‘{0}’을 계정에 저장하면 모든 기기에서 볼 수 있어요.",
       "syncUntil": "현지 시간 {1}까지 GitHub @{0}에 새 Star를 동기화해요. 취소는 GitSteam에만 적용돼요. 로그아웃과 동기화 중지는 이 세션에만 적용돼요. GitHub에서도 권한을 취소할 수 있어요.",
-      "syncTerms": "@{0} 연결됨. 동기화는 꺼져 있어요. 최대 15일간 새 Star를 동기화하며 필요시 권한을 갱신해요. 로그아웃하거나 동기화를 끄면 종료돼요. 이전 Star는 개별 동기화할 수 있어요. public_repo는 공개 코드 읽기 및 쓰기 권한을 포함해요.",
+      "syncTerms": "@{0} 연결됨. 동기화는 꺼져 있어요. 최대 90일간 새 Star를 동기화하며 필요시 권한을 갱신해요. 로그아웃하거나 동기화를 끄면 종료돼요. 이전 Star는 개별 동기화할 수 있어요. public_repo는 공개 코드 읽기 및 쓰기 권한을 포함해요.",
       "syncUnavailable": "@{0} 연결됨. 동기화를 지원하지 않아 Star는 GitSteam에만 저장돼요.",
       "savedName": "로그인했어요. ‘{0}’은 내 Star에서 확인하세요.",
       " demo": "개 데모",
@@ -2288,8 +2395,11 @@ window.ATLAS_LOCALES = {
         "repo": "https://github.com/eaviles/Ollin",
         "tag": "실시간 그래픽",
         "subtitle": "Apple 기기에서 Swift와 Metal로 영상을 만들어요. 소리와 iPhone 센서에도 반응해요.",
-        "watch": "코드 수정 직후의 화면과 소리의 동기화를 확인하세요.",
-        "steps": [],
+        "watch": "원은 중심을 고정한 채 시간에 따라 반지름이 커졌다 작아집니다. 소리의 세기를 반지름에 연결하면 음악에 반응하는 화면을 만들 수 있습니다.",
+        "steps": [
+          "영상에서 원이 커졌다가 줄어드는 한 주기를 관찰합니다.",
+          "Mac에서 HelloCircle 예제의 선 색상을 .black에서 .red로 바꿔 실행하고 반지름의 변화 폭을 조정합니다."
+        ],
         "revision": "2c1d3632fedf7d4dd6a44e26807f25b760345c080f5d58f1e2444b2df4cad6ed"
       },
       "gh-repo-1498647252": {
@@ -2299,6 +2409,94 @@ window.ATLAS_LOCALES = {
         "watch": "기획전을 골라 관심 있는 작품의 데모를 열어 보세요.",
         "steps": [],
         "revision": "368d9d4bfa457c2b53a1bb5f72742e2e00a1cdb9e11aa2b5d4734a9611b528a4"
+      },
+      "gh-repo-1444262544": {
+        "repo": "https://github.com/syydaniel/awesome-code-animation",
+        "tag": "애니메이션",
+        "subtitle": "수식 설명부터 음악 영상까지 원하는 스타일에 맞는 코드 애니메이션 도구를 찾아보세요.",
+        "watch": "같은 동작도 도구마다 그리는 방식과 내보내기 방법이 다릅니다.",
+        "steps": [
+          "원하는 스타일의 예시를 선택합니다.",
+          "연결된 프로젝트에서 언어와 출력 방식을 확인합니다."
+        ],
+        "revision": "bc8f16c42bd7bd730d2fd636cb80fd660947b669b10e6d14dacc343f6abc0d41"
+      },
+      "gh-repo-16519400": {
+        "repo": "https://github.com/ossia/libossia",
+        "tag": "시청각 도구",
+        "subtitle": "여러 창작 프로그램의 매개변수를 연결해 소리와 화면을 함께 제어하는 라이브러리입니다.",
+        "watch": "음악 프로그램의 다이얼로 다른 프로그램에 있는 조명의 밝기를 바꿀 수 있습니다.",
+        "steps": [
+          "공식 예제에서 밝기 값의 범위를 정합니다.",
+          "수신 측을 연결하고 값을 바꿔 결과를 확인합니다."
+        ],
+        "revision": "ea58714aa532a00c5e242d9f4d633943f5ad2f94890ca61da58b1d60ce7a3d12"
+      },
+      "gh-repo-1497566839": {
+        "repo": "https://github.com/beacon-ai-labs/dsh-explore",
+        "tag": "작품 탐색",
+        "subtitle": "DeepSeek Harness에서 상호작용하는 AI 작품을 찾아 체험할 수 있습니다.",
+        "watch": "은하 속을 이동하는 카메라와 그림자 퍼즐에서 조작에 따라 달라지는 화면을 비교해 보세요.",
+        "steps": [
+          "DeepSeek Harness에서 플러그인을 활성화합니다.",
+          "장면을 검색하고 예시를 열어 직접 조작합니다."
+        ],
+        "revision": "a876ae3293f467359eeeb3456303fdb61a14a6892d2724ee82748dd3a78e3914"
+      },
+      "gh-repo-1453991718": {
+        "repo": "https://github.com/Hayato1031/asobi",
+        "tag": "생성 예술",
+        "subtitle": "Ruby의 숫자와 배열로 SVG 패턴과 반복 애니메이션을 만듭니다.",
+        "watch": "선 하나를 회전하며 복제하면 부채살 같은 무늬를 그릴 수 있습니다.",
+        "steps": [
+          "브라우저에서 예제를 실행합니다.",
+          "복제 수와 회전 각도를 차례로 바꿔 봅니다."
+        ],
+        "revision": "c80089a8c65758dc234d808e1e44cecebd468f20c5dadff25adaba0450cb674f"
+      },
+      "gh-repo-1415614792": {
+        "repo": "https://github.com/alexanderalber/penumbra",
+        "tag": "실시간 영상",
+        "subtitle": "카메라와 오디오 입력을 시각 효과에 연결하는 노드 기반 제작 도구입니다.",
+        "watch": "관객에 맞춰 무늬를 움직일 때 위치 추적 결과를 단계별로 확인할 수 있습니다.",
+        "steps": [
+          "예제에서 출력부터 입력까지 연결을 따라갑니다.",
+          "효과 하나를 바꾸고 중간 이미지와 결과를 비교합니다."
+        ],
+        "revision": "bc80b145a80d10db79dd9e423a4c5efc4fa601570fb7681ff366f0866c6eb663"
+      },
+      "gh-repo-1502028518": {
+        "repo": "https://github.com/lewodro/fieldwork",
+        "tag": "3D 풍경",
+        "subtitle": "브라우저에서 섬과 초원, 수면을 만들고 모델이나 높이 맵을 내보낼 수 있습니다.",
+        "watch": "같은 시드에서 높이와 거칠기를 바꿔 지형과 풀의 움직임을 비교해 보세요.",
+        "steps": [
+          "섬 프리셋을 선택하고 시드를 기록합니다.",
+          "값을 하나씩 조절하고 필요한 형식으로 내보냅니다."
+        ],
+        "revision": "e5bccc19b60c1a27e5b51507fe0a06c8504a6d714e457955c7a9109184fdad2b"
+      },
+      "gh-repo-1391835152": {
+        "repo": "https://github.com/motionvideohq/motionvideo.xyz",
+        "tag": "영상 제작",
+        "subtitle": "완성된 영상과 프롬프트를 함께 보며 자막과 장면 전환을 만드는 방법을 살펴봅니다.",
+        "watch": "글자가 나타나고 멈추고 튀어 오르는 순간에 어떤 지시가 쓰였는지 확인할 수 있습니다.",
+        "steps": [
+          "글자가 움직이는 짧은 영상을 선택합니다.",
+          "재생하면서 프롬프트에 적힌 동작 순서를 비교합니다."
+        ],
+        "revision": "fe059e34b60d71450fee8befa87f6e34325fe0cb23436435a9da60ee7bbc0475"
+      },
+      "gh-repo-1503097259": {
+        "repo": "https://github.com/jordanxjason08-ironman/Hackathon",
+        "tag": "행사",
+        "subtitle": "중국 내 해커톤과 전 세계 온라인 해커톤의 등록 및 제출 일정을 찾아봅니다.",
+        "watch": "신청할 수 있는지 확인한 뒤 실제로 작업할 시간을 계산해 보세요.",
+        "steps": [
+          "지역 또는 온라인 참가 여부로 필터링합니다.",
+          "주최 측 페이지에서 두 마감일과 시간대를 확인합니다."
+        ],
+        "revision": "ea5b96471184ef3b9be4c0da98982b6dbae887fade728454f1dbe63c35e3583d"
       }
     }
   },
@@ -2681,7 +2879,7 @@ window.ATLAS_LOCALES = {
       "The catalog is incomplete. Your previous projects are still available. Try again later.": "El catálogo está incompleto. Aún tienes acceso a los proyectos anteriores. Inténtalo más tarde.",
       "The catalog contains incomplete or duplicate projects. Your projects are unchanged. Reload the catalog.": "Hay proyectos incompletos o duplicados. Tus proyectos siguen igual. Vuelve a cargar el catálogo.",
       "The catalog is missing featured projects. Your previous catalog is still available. Reload it to try again.": "Faltan los destacados. El catálogo anterior sigue disponible. Vuelve a cargarlo.",
-      "Sync lasts up to 15 days. Turn it off anytime. GitHub’s public_repo permission also allows read and write access to code in public repositories.": "La sincronización dura hasta 15 días. Puedes desactivarla cuando quieras. El permiso public_repo de GitHub también permite leer y modificar código en repositorios públicos.",
+      "Sync lasts up to 90 days. Turn it off anytime. GitHub’s public_repo permission also allows read and write access to code in public repositories.": "La sincronización dura hasta 90 días. Puedes desactivarla cuando quieras. El permiso public_repo de GitHub también permite leer y modificar código en repositorios públicos.",
       "New Stars sync to the original repositories on GitHub. ": "Las nuevas estrellas se sincronizan con los repositorios originales en GitHub. ",
       "We couldn’t confirm the result. Check your connection and refresh the page before trying again.": "No pudimos confirmar el resultado. Verifica tu conexión y actualiza la página antes de repetir la acción.",
       "GitHub authorization didn’t finish. Return to GitSteam to check your account and try again.": "La autorización de GitHub no se completó. Vuelve a GitSteam, revisa tu cuenta e inténtalo de nuevo.",
@@ -2711,8 +2909,16 @@ window.ATLAS_LOCALES = {
       "Link GitHub to sign in with it. Star sync requires separate authorization.": "Vincula GitHub para iniciar sesión. Sincronizar estrellas requiere otra autorización.",
       "Would you star GitSteam?": "¿Le das una estrella a GitSteam?",
       "Your support keeps us going.": "Tu apoyo nos ayuda a seguir.",
+      "Was GitSteam helpful?": "¿Te ha servido GitSteam?",
+      "If you found a great project here, give us a star on GitHub!": "Si encontraste un buen proyecto aquí, ¡danos una estrella en GitHub!",
+      "supportStar": "{0} estrella en GitHub",
+      "supportStars": "{0} estrellas en GitHub",
       "Yes, star on GitHub": "Sí, en GitHub",
-      "Yes, star on GitSteam": "Sí, en GitSteam",
+      "Contacting GitHub…": "Conectando con GitHub…",
+      "GitSteam is starred on GitHub. Thank you!": "GitSteam tiene tu estrella en GitHub. ¡Gracias!",
+      "GitHub declined the request. Open the GitSteam repository on GitHub to star it manually.": "GitHub rechazó la solicitud. Abre el repositorio de GitSteam en GitHub para darle una estrella.",
+      "Couldn’t renew GitHub access. Please star GitSteam on GitHub later.": "No se pudo renovar el acceso a GitHub. Dale una estrella a GitSteam en GitHub más tarde.",
+      "Couldn’t confirm the Star. Check the GitSteam repository on GitHub.": "No se pudo confirmar la estrella. Compruébalo en el repositorio de GitSteam en GitHub.",
       "Not now": "Ahora no",
       "Turn on GitHub Star sync": "Activar sincronización con GitHub",
       "Signed in with GitHub": "Sesión iniciada con GitHub",
@@ -2801,7 +3007,7 @@ window.ATLAS_LOCALES = {
       "Too many requests. Try again later.": "Demasiadas solicitudes. Inténtalo más tarde.",
       "We couldn’t confirm the result. Refresh the page to check your account before trying again.": "No pudimos confirmar el resultado. Actualiza la página y revisa tu cuenta antes de reintentar.",
       "Keep your GitSteam account and all your Stars.": "Conserva tu cuenta de GitSteam y todas tus estrellas.",
-      "See your stars on any device. You’ll stay signed in for 30 days.": "Accede a tus estrellas en cualquier dispositivo. La sesión durará 30 días.",
+      "See your stars on any device. You’ll stay signed in for 90 days.": "Accede a tus estrellas en cualquier dispositivo. La sesión durará 90 días.",
       "New here? Sign up": "¿Primera vez? Crea tu cuenta",
       "Check your phone number or email before signing up. You’ll use it to sign in. Password recovery isn’t available yet.": "Comprueba tu teléfono o correo. Lo necesitarás para entrar y todavía no es posible recuperar la contraseña.",
       "Create account": "Crear cuenta",
@@ -2848,7 +3054,7 @@ window.ATLAS_LOCALES = {
       "summary": "GitSteam · {0} proyectos",
       "saveName": "Guarda «{0}» en tu cuenta para abrirlo desde cualquier dispositivo.",
       "syncUntil": "Las nuevas estrellas se sincronizan con GitHub @{0} hasta el {1} (hora local). Quitarlas solo afecta a GitSteam. Cerrar sesión o desactivar la sincronización solo afecta a esta sesión. También puedes retirar el permiso en GitHub.",
-      "syncTerms": "Cuenta vinculada a @{0}. Sincronización desactivada. Al activarla, sincronizaremos estrellas nuevas hasta 15 días y renovaremos el permiso cuando haga falta. Termina al cerrar sesión o desactivarla. Puedes sincronizar las anteriores una a una. El permiso public_repo permite leer y modificar código público.",
+      "syncTerms": "Cuenta vinculada a @{0}. Sincronización desactivada. Al activarla, sincronizaremos estrellas nuevas hasta 90 días y renovaremos el permiso cuando haga falta. Termina al cerrar sesión o desactivarla. Puedes sincronizar las anteriores una a una. El permiso public_repo permite leer y modificar código público.",
       "syncUnavailable": "Cuenta vinculada a @{0}. Sin sincronización, las estrellas se guardan solo en GitSteam.",
       "savedName": "Sesión iniciada. Encontrarás «{0}» en Mis estrellas.",
       " demo": " demo",
@@ -3429,8 +3635,11 @@ window.ATLAS_LOCALES = {
         "repo": "https://github.com/eaviles/Ollin",
         "tag": "Gráficos en tiempo real",
         "subtitle": "Crea visuales con Swift y Metal en dispositivos Apple que responden al sonido o a los sensores del iPhone.",
-        "watch": "Fíjate en la sincronización con el audio y en los cambios al editar el código.",
-        "steps": [],
+        "watch": "El centro del círculo permanece fijo y el radio crece y disminuye con el tiempo. Si lo vinculas al volumen, la figura reaccionará a la música.",
+        "steps": [
+          "Observa un ciclo completo de la animación.",
+          "Abre HelloCircle en un Mac, cambia el trazo de .black a .red y ejecuta el ejemplo. Después ajusta la amplitud del radio."
+        ],
         "revision": "2c1d3632fedf7d4dd6a44e26807f25b760345c080f5d58f1e2444b2df4cad6ed"
       },
       "gh-repo-1498647252": {
@@ -3440,6 +3649,94 @@ window.ATLAS_LOCALES = {
         "watch": "Prueba a buscar por uso, abre una demo y consulta los enlaces del autor.",
         "steps": [],
         "revision": "368d9d4bfa457c2b53a1bb5f72742e2e00a1cdb9e11aa2b5d4734a9611b528a4"
+      },
+      "gh-repo-1444262544": {
+        "repo": "https://github.com/syydaniel/awesome-code-animation",
+        "tag": "Animación",
+        "subtitle": "Busca herramientas de animación con código según el estilo del vídeo que quieres crear.",
+        "watch": "Compara ejemplos de explicaciones matemáticas y títulos que aparecen al ritmo de la música.",
+        "steps": [
+          "Elige un ejemplo con el estilo que buscas.",
+          "Abre los proyectos enlazados y comprueba los lenguajes y formatos de salida."
+        ],
+        "revision": "bc8f16c42bd7bd730d2fd636cb80fd660947b669b10e6d14dacc343f6abc0d41"
+      },
+      "gh-repo-16519400": {
+        "repo": "https://github.com/ossia/libossia",
+        "tag": "Audiovisual",
+        "subtitle": "Conecta parámetros de distintas aplicaciones para controlar el sonido o la imagen desde otro programa.",
+        "watch": "Un mando de una aplicación de música puede regular la intensidad de una luz en una escena 3D.",
+        "steps": [
+          "Define el intervalo de brillo en un ejemplo oficial.",
+          "Conecta el receptor y prueba varios valores."
+        ],
+        "revision": "ea58714aa532a00c5e242d9f4d633943f5ad2f94890ca61da58b1d60ce7a3d12"
+      },
+      "gh-repo-1497566839": {
+        "repo": "https://github.com/beacon-ai-labs/dsh-explore",
+        "tag": "Galería interactiva",
+        "subtitle": "Busca y prueba obras interactivas de IA en DeepSeek Harness.",
+        "watch": "Compara el movimiento de la cámara en un viaje galáctico con la respuesta de un rompecabezas de sombras.",
+        "steps": [
+          "Activa el complemento en DeepSeek Harness.",
+          "Busca una escena y explora el ejemplo."
+        ],
+        "revision": "a876ae3293f467359eeeb3456303fdb61a14a6892d2724ee82748dd3a78e3914"
+      },
+      "gh-repo-1453991718": {
+        "repo": "https://github.com/Hayato1031/asobi",
+        "tag": "Arte generativo",
+        "subtitle": "Dibuja patrones SVG y animaciones en bucle con números y matrices de Ruby.",
+        "watch": "Al girar y repetir una línea puedes dibujar las varillas de un abanico.",
+        "steps": [
+          "Ejecuta un ejemplo en el navegador.",
+          "Cambia por separado el número de copias y el ángulo."
+        ],
+        "revision": "c80089a8c65758dc234d808e1e44cecebd468f20c5dadff25adaba0450cb674f"
+      },
+      "gh-repo-1415614792": {
+        "repo": "https://github.com/alexanderalber/penumbra",
+        "tag": "Vídeo en directo",
+        "subtitle": "Conecta cámaras, sonido y efectos mediante nodos para crear imágenes en directo.",
+        "watch": "Para que una proyección siga al público puedes comprobar la posición detectada en cada etapa.",
+        "steps": [
+          "Abre un ejemplo y sigue las conexiones desde la salida hasta la entrada.",
+          "Ajusta un efecto y compara la imagen intermedia con el resultado."
+        ],
+        "revision": "bc80b145a80d10db79dd9e423a4c5efc4fa601570fb7681ff366f0866c6eb663"
+      },
+      "gh-repo-1502028518": {
+        "repo": "https://github.com/lewodro/fieldwork",
+        "tag": "Paisajes 3D",
+        "subtitle": "Modela islas, hierba y agua en el navegador y exporta modelos o mapas de altura.",
+        "watch": "Mantén la misma semilla y cambia la altura y la rugosidad para comparar colinas y crestas.",
+        "steps": [
+          "Elige una isla y anota la semilla.",
+          "Ajusta un valor cada vez y exporta los datos necesarios."
+        ],
+        "revision": "e5bccc19b60c1a27e5b51507fe0a06c8504a6d714e457955c7a9109184fdad2b"
+      },
+      "gh-repo-1391835152": {
+        "repo": "https://github.com/motionvideohq/motionvideo.xyz",
+        "tag": "Creación de vídeo",
+        "subtitle": "Estudia vídeos junto con las instrucciones que guiaron la animación de textos y transiciones.",
+        "watch": "Compara el momento en que aparece un título, la pausa y el rebote con lo que pide el texto.",
+        "steps": [
+          "Elige un vídeo corto con texto animado.",
+          "Reprodúcelo y compara el orden de las acciones con las instrucciones."
+        ],
+        "revision": "fe059e34b60d71450fee8befa87f6e34325fe0cb23436435a9da60ee7bbc0475"
+      },
+      "gh-repo-1503097259": {
+        "repo": "https://github.com/jordanxjason08-ironman/Hackathon",
+        "tag": "Eventos",
+        "subtitle": "Busca hackatones en China y en línea en todo el mundo y compara los plazos de inscripción y entrega.",
+        "watch": "Comprueba si todavía puedes inscribirte y cuánto tiempo le queda a tu equipo para crear una demo.",
+        "steps": [
+          "Filtra por ubicación o participación en línea.",
+          "Confirma las dos fechas y la zona horaria con el organizador."
+        ],
+        "revision": "ea5b96471184ef3b9be4c0da98982b6dbae887fade728454f1dbe63c35e3583d"
       }
     }
   }

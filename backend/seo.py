@@ -93,8 +93,8 @@ def _llms(origin, projects, topics):
         f"- [热度榜和新作榜]({origin}/zh/charts)",
         f"- [Latest projects]({origin}/en/latest) · [最新项目]({origin}/zh/latest)", "",
         "Charts cover this collection only. They use cumulative GitHub stars and repository creation dates.",
-        "Signing in with GitHub or linking it enables Star sync for up to 15 days after GitHub authorization. Password sign-in alone keeps sync off.",
-        "榜单只比较已收录项目，按 GitHub 累计 Star 或仓库创建时间排序。用 GitHub 登录或关联并授权后，默认开启最长 15 天的 Star 同步。点 Star 时才会尝试同步到原仓库，结果以提示为准。",
+        "Signing in with GitHub or linking it enables Star sync for up to 90 days after GitHub authorization. Password sign-in alone keeps sync off.",
+        "榜单只比较已收录项目，按 GitHub 累计 Star 或仓库创建时间排序。用 GitHub 登录或关联并授权后，默认开启最长 90 天的 Star 同步。点 Star 时才会尝试同步到原仓库，结果以提示为准。",
         "For licensing and setup, consult the author's repository linked on each project page.",
         "使用条件和许可请核对各项目所链接的原始仓库。", "",
     ]
@@ -173,13 +173,13 @@ def _copy(project, lang):
     note = edition.get("projects", {}).get(project["id"])
     guide = project.get("guide") or {}
     if (note and note["repo"].lower() == project.get("repo", "").lower()
-            and (not note.get("revision") or note["revision"] == (guide.get("reviewedAt") or guide.get("readmeSha256")))):
+            and (not note.get("revision") or note["revision"] == (guide.get("readmeSha256") or guide.get("reviewedAt")))):
         return note
     # Match the identity and review guard in project-en.js. Do not show old
     # instructions after the upstream README has changed.
     note = _static_data("project-en.js", "notes").get(project["id"])
     if note and ("repository" not in note or (
-            guide.get("mode") == "edited" and guide.get("reviewedAt") == "2026-12-12" and
+            guide.get("mode") == "edited" and guide.get("reviewedAt") == note.get("reviewedAt", "2026-12-12") and
             project.get("repo", "").lower() == "https://github.com/" + note["repository"].lower())):
         return note
     original = guide.get("originals") or {}
@@ -223,8 +223,15 @@ def _detail(project, repo, lang):
         facts.append((words.get("Checked ", "Checked ") if en else "数据核对 ") + date)
     if facts:
         body.append("<p>" + " · ".join(facts) + "</p>")
+    if copy.get("overview"):
+        body.append(heading("What it does", "能做什么") + "<p>" + escape(copy["overview"]) + "</p>")
     if copy.get("watch"):
         body.append((heading("Overview", "项目看点")) + "<p>" + escape(copy["watch"]) + "</p>")
+    guide = copy.get("guide", copy)
+    for key, label, zh in (("features", "Key features", "主要功能"),
+                           ("requirements", "Requirements and limitations", "使用条件与限制")):
+        if guide.get(key):
+            body.append(heading(label, zh) + "".join("<p>" + escape(s) + "</p>" for s in guide[key]))
     if copy.get("steps"):
         body.append(heading("Getting started", "怎么上手"))
         body.append("<ol>" + "".join("<li>" + escape(step) + "</li>" for step in copy["steps"]) + "</ol>")
