@@ -60,6 +60,20 @@ class LocalizationTests(unittest.TestCase):
         self.assertEqual(project, original)
         self.assertEqual(self.http.calls, [])
 
+    def test_mixed_copy_and_ordered_steps_keep_originals(self):
+        self.localizer.close()
+        self.curated.write_text(json.dumps({"entries": {"工具 · An app": "小工具",
+                                                       "2. Open a session.": "2. 打开会话。"}}))
+        self.localizer = self.open()
+        project = self.project("工具 · An app", "演示")
+        project.update(steps=["2. Open a session.", "3.14 版本可用。"], guide={"mode": "readme"})
+        shown = self.localizer.project(project)
+        self.assertEqual(shown["subtitle"], "小工具")
+        self.assertEqual(shown["subtitleOriginal"], project["subtitle"])
+        self.assertEqual(shown["steps"], ["打开会话。", "3.14 版本可用。"])
+        self.assertEqual(shown["guide"]["originals"]["steps"], project["steps"])
+        self.assertEqual(self.localizer.status()["pending"], 0)
+
     def test_seed_data_is_untouched_even_if_it_contains_english(self):
         project = self.project()
         project.pop("origin")

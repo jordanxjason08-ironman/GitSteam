@@ -200,6 +200,7 @@
     "Skills for Real Engineers. Straight from my .agents directory.": "一套来自作者日常开发环境的 AI 编程技能，帮助开发者与 AI 对齐需求、协作开发。",
     "Autonomous Hacking Agent for Red Team": "面向红队安全评估的自动化智能体。",
     "Each plugin is a standalone directory at the repository root with its own .cursor-plugin/plugin.json manifest.": "每个插件在仓库根目录下都有独立文件夹，插件信息写在各自的 .cursor-plugin/plugin.json 文件中。",
-    "Agent skills that turn a request into 2D game art: characters, moves, maps, and whole games you can play in the browser.": "描述想要的游戏，AI 可以据此绘制角色、动作和地图，或生成一款能在浏览器里玩的 2D 游戏。"
+    "Agent skills that turn a request into 2D game art: characters, moves, maps, and whole games you can play in the browser.": "描述想要的游戏，AI 可以据此绘制角色、动作和地图，或生成一款能在浏览器里玩的 2D 游戏。",
+    "跨 AI 桌宠：跟着你用的 AI 换形象、跟着 AI 的工作状态做动作 · A desktop pet that turns into whichever AI you're using": "桌面宠物会随你使用的 AI 切换形象，并用动作显示 AI 的工作状态。"
   }
 }

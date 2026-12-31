@@ -6,6 +6,12 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = async file => JSON.parse(await fs.readFile(path.join(root, file), 'utf8'));
 const copy = await read('src/project-copy.json');
+const {seedOverviews, demoTitles} = await read('src/project-guides.json');
+function captioned(items, titles) {
+  if (!titles) return items;
+  return items.map(item => Object.hasOwn(titles, item.title)
+    ? {...item, titleOriginal:item.title, title:titles[item.title]} : item);
+}
 const inventories = await read('src/media-inventory.json');
 if (copy.length !== 16 || new Set(copy.map(p=>p.id)).size !== 16) throw Error('必须恰好保留16个不同项目。');
 const grouped = new Map(inventories.map(p=>[p.id,p]));
@@ -58,7 +64,11 @@ const projects = copy.map(p=>{
   const sourceSeen=new Set();
   const sources=(inventory.sources||[]).filter(s=>{if(!s.url||sourceSeen.has(s.url))return false;sourceSeen.add(s.url);return true;}).map(s=>({url:publicUrl(s.url),title:(s.title||'官方来源').replace('GitHub connector核对','官方媒体文件说明')}));
   if(!sources.length)sources.push({url:p.readme,title:'GitHub README'});
-  return {...p,media,featuredId:featured?.id||null,sources,liveDemos:(inventory.liveDemos||[]).map(d=>({url:publicUrl(d.url),title:d.title||'官方体验',embeddable:d.embeddable===true}))};
+  const demos=(inventory.liveDemos||[]).map(d=>({url:publicUrl(d.url),title:d.title||'官方体验',embeddable:d.embeddable===true}));
+  const note=seedOverviews[p.id];
+  const reviewed=note?.repo.toLowerCase()===p.repo.toLowerCase();
+  return {...p,media:reviewed?captioned(media,note.mediaTitles):media,featuredId:featured?.id||null,sources,
+    liveDemos:reviewed?captioned(demos,demoTitles):demos};
 });
 const payload=JSON.stringify(projects).replace(/</g,'\\u003c').replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029');
 await fs.writeFile(path.join(root,'dist/projects.js'),`window.ATLAS_PROJECTS = ${payload};\n`);

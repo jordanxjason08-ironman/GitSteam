@@ -144,12 +144,26 @@ def load_guides(path):
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
 
 
+def _captioned(items, titles):
+    return [
+        dict(item, title=titles[item["title"]], titleOriginal=item["title"])
+        if item.get("title") in titles else item
+        for item in items
+    ]
+
+
 def display_project(project, guides):
     """Only apply reviewed notes to the corresponding repository and README revision."""
     if project.get("origin") != "github-discovery":
         note = guides.get("seedOverviews", {}).get(project["id"])
         if note and note["repo"].casefold() == project.get("repo", "").casefold():
-            return dict(project, overview=note["overview"])
+            result = dict(project, overview=note["overview"])
+            titles = note.get("mediaTitles")
+            if titles and project.get("media"):
+                result["media"] = _captioned(project["media"], titles)
+            if project.get("liveDemos"):
+                result["liveDemos"] = _captioned(project["liveDemos"], guides.get("demoTitles", {}))
+            return result
         return project
     p = dict(project)
     record = guides.get("projects", {}).get(p["id"])
@@ -198,5 +212,5 @@ def display_project(project, guides):
             continue
         if not any(d["url"] == url for d in demos):
             demos.append(demo)
-    p["liveDemos"] = demos
+    p["liveDemos"] = _captioned(demos, guides.get("demoTitles", {}))
     return p

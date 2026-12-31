@@ -89,6 +89,20 @@ This engine can reference the shared buffer.
             "Record an animation and export the result."])
         self.assertEqual(result["steps"], [])
 
+    def test_seed_captions_require_both_repo_and_exact_text(self):
+        notes = load_guides(Path(__file__).resolve().parents[1] / "src/project-guides.json")
+        note = notes["seedOverviews"]["earshot"]
+        title = "Interface · a key pressed on a mechanical keyboard"
+        raw = {"id": "earshot", "repo": note["repo"],
+               "media": [{"id": "one", "title": title}, {"id": "two", "title": title+"!"}]}
+        before = copy.deepcopy(raw)
+        shown = display_project(raw, notes)
+        self.assertEqual(shown["media"][0]["title"], "界面交互 · 机械键盘按键")
+        self.assertEqual(shown["media"][0]["titleOriginal"], title)
+        self.assertEqual(shown["media"][1], raw["media"][1])
+        self.assertEqual(display_project(dict(raw, repo="different"), notes)["media"], raw["media"])
+        self.assertEqual(raw, before)
+
     def test_detail_notes_match_the_seed_and_the_reviewed_upstream_revision(self):
         notes = load_guides(Path(__file__).resolve().parents[1] / "src/project-guides.json")
         seed = {"id": "kurocat", "repo": notes["seedOverviews"]["kurocat"]["repo"]}

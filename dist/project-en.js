@@ -1186,13 +1186,16 @@
     if (project.tags?.length && !copy?.tags) project.tags = [label(project.tags[0]), ...project.tags.slice(1)];
     if (guide.entry) guide.entry.title = caption(guide.entry.title, 'Open project');
     for (const source of project.sources || []) source.title = caption(source.title, 'Project source');
-    for (const demo of project.liveDemos || []) demo.title = caption(demo.title, 'Open demo');
+    for (const demo of project.liveDemos || []) {
+      demo.title = caption(demo.titleOriginal || demo.title, 'Open demo');
+      delete demo.titleOriginal;
+    }
     for (const item of project.media || []) {
       item.searchZh ??= [item.title, item.displayNote].filter(Boolean).join(' ');
       const source = item.titleOriginal || item.title;
       item.title = caption(source, 'Official media');
-      if (source === item.title) delete item.titleOriginal;
-      else if (item.title === 'Official media') item.titleOriginal = source;
+      if (item.title === 'Official media' && source !== item.title) item.titleOriginal = source;
+      else delete item.titleOriginal;
       if (item.displayNote) item.displayNote = label(item.displayNote);
     }
     const evaluation = project.evaluation;

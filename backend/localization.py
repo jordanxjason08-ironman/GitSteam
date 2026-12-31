@@ -81,11 +81,11 @@ class ChineseLocalizer:
 
     def _lookup(self, text, priority=10):
         source = normalized(text)
-        if not source or not needs_translation(source):
-            return text, "native"
         with self.lock:
             if source in self.cache:
                 return self.cache[source]
+            if not source or not needs_translation(source):
+                return text, "native"
             if len(source) <= 2000:
                 with self.connection:
                     self.connection.execute("INSERT INTO translations(source,priority) VALUES (?,?) "
@@ -117,6 +117,9 @@ class ChineseLocalizer:
                 pairs = [self._lookup(value, 1 if key == "watch" else 2) for value in values]
                 pending += sum(source == "pending" for _, source in pairs)
                 texts = [text for text, _ in pairs]
+                if key == "steps":
+                    # The ordered list supplies numbering even when only some steps were extracted.
+                    texts = [re.sub(r"^\s*\d{1,3}[.)、]\s+(?=\S)", "", text) for text in texts]
                 if texts != values:
                     originals[key] = raw
                     obj[key] = texts if isinstance(raw, list) else texts[0]
