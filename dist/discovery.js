@@ -20,6 +20,7 @@
     mail:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/>',
     settings:'<path d="M4 6h5m4 0h7M4 18h9m4 0h3M4 12h1m4 0h11"/><circle cx="11" cy="6" r="2"/><circle cx="7" cy="12" r="2"/><circle cx="15" cy="18" r="2"/>',
     grid:'<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>',
+    rising:'<path d="m3 17 6-6 4 4 8-9m-7 0h7v7"/>',
     chart:'<path d="M5 20V10m7 10V4m7 16v-7"/>',
     clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
     star:'<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9Z"/>',
@@ -347,16 +348,44 @@
   const grid = (list,eager=false)=>'<div class="recommend-grid">'+cards(list,eager)+'</div>';
   const heading = (title,description='',tail='')=>'<div class="section-heading"><div><h2>'+esc(title)+'</h2>'+(description?'<p>'+esc(description)+'</p>':'')+'</div>'+tail+'</div>';
   const pageTitle = (title,description,action='')=>'<div class="discovery-title"><div><h1>'+esc(title)+'</h1><p>'+esc(description)+'</p></div>'+action+'</div>';
+  const risingTitle = tr('飙升榜','Rising');
+  const risingSummary = tr('按近一天 GitHub Star 增量排序','By daily GitHub star gain');
+  function risingEmpty() {
+    const state = window.ATLAS_CATALOG?.state;
+    if (state?.ready===false && state.catalogVersion==null) return tr('正在读取榜单…','Loading charts…');
+    if (state?.catalogError) return tr('暂时无法读取最新榜单，请稍后刷新。','Charts are unavailable. Reload the page later.');
+    return tr('暂时没有可核实的增长。下次核对 Star 后会再更新。','No verified gains yet. Check back after the next star count.');
+  }
+  function rising() {
+    const now = Date.now();
+    return projects.filter(p=>{
+      const signal = repositories[p.id]?.rising;
+      if (!Number.isSafeInteger(signal?.gain) || signal.gain<=0) return false;
+      const age = now-Date.parse(signal.checkedAt);
+      return age >= -60000 && age < (signal.source==='trending' ? 24 : 12)*3600000;
+    }).sort((a,b)=>repositories[b.id].rising.gain-repositories[a.id].rising.gain);
+  }
+  const gainLabel = p => '+'+repositories[p.id].rising.gain.toLocaleString(tr('zh-CN','en-US'));
+  function gainSource(signal) {
+    const at = new Intl.DateTimeFormat(tr('zh-CN','en-US'),{timeZone:'Asia/Shanghai',month:'2-digit',day:'2-digit',
+      hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(signal.checkedAt));
+    const period = signal.source==='trending' ? 'GitHub Trending'
+      : Math.round((Date.parse(signal.checkedAt)-Date.parse(signal.since))/3600000)+' h';
+    return '<small class="gain-source">'+esc(period+' · '+at)+'</small>';
+  }
   function chartRow(p,i,mode) {
-    return '<li><span class="rank-number">'+String(i+1).padStart(2,'0')+'</span><a class="rank-project" href="'+projectLink(p.id)+'">'+art(p)+'<span><strong>'+esc(p.name)+'</strong><small>'+esc(p.subtitle)+'</small></span></a><span class="rank-value">'+(mode==='new'?esc(shortDate(repositories[p.id]?.createdAt)):mode==='editor'?'':esc(stars(repositories[p.id]?.stars)))+'</span>'+saveButton(p)+'</li>';
+    return '<li><span class="rank-number">'+String(i+1).padStart(2,'0')+'</span><a class="rank-project" href="'+projectLink(p.id)+'">'+art(p)+'<span><strong>'+esc(p.name)+'</strong><small>'+esc(p.subtitle)+'</small></span></a><span class="rank-value">'+(mode==='new'?esc(shortDate(repositories[p.id]?.createdAt)):mode==='editor'?'':mode==='rising'?gainLabel(p):esc(stars(repositories[p.id]?.stars)))+'</span>'+saveButton(p)+'</li>';
   }
   function charts() {
     const data=[
+      {title:risingTitle,subtitle:risingSummary,tone:'rose',items:rising().slice(0,3),mode:'rising',link:'#charts/rising',action:tr('查看完整飙升榜','See all rising projects'),icon:'rising'},
       {title:tr('热度榜',"Most starred"),subtitle:tr('按 GitHub 累计 Star',"By total GitHub stars"),tone:'apricot',items:hot().slice(0,3),mode:'hot',link:'#charts/hot',action:tr('查看完整热度榜',"See the full chart"),icon:'chart'},
       {title:tr('新作榜',"Newest"),subtitle:tr('按仓库创建时间',"By repository creation date"),tone:'blue',items:latest().slice(0,3),mode:'new',link:'#charts/new',action:tr('查看完整新作榜',"See all new projects"),icon:'clock'},
       {title:tr('灵感推荐',"Top picks"),subtitle:tr('看实际演示，也看能借鉴的做法',"Demos with ideas you can reuse"),tone:'iris',items:editorPicks(),mode:'editor',link:sectionLink('topics'),action:tr('探索更多创意专题',"Explore topics"),icon:'spark'}
     ];
-    return '<div class="chart-grid">'+data.map(c=>'<section class="chart-card chart-'+c.tone+'"><div class="chart-title"><div><h3>'+c.title+'</h3><p>'+c.subtitle+'</p></div>'+icon(c.icon)+'</div><ol>'+c.items.map((p,i)=>chartRow(p,i,c.mode)).join('')+'</ol><a class="chart-more" href="'+c.link+'">'+c.action+icon('chevron')+'</a></section>').join('')+'</div>';
+    return '<div class="chart-grid">'+data.map(c=>'<section class="chart-card chart-'+c.tone+'"><div class="chart-title"><div><h3>'+c.title+'</h3><p>'+c.subtitle+'</p></div>'+icon(c.icon)+'</div>'+
+      (c.mode==='rising'&&!c.items.length?'<p class="rising-empty">'+risingEmpty()+'</p>':'<ol>'+c.items.map((p,i)=>chartRow(p,i,c.mode)).join('')+'</ol>')+
+      '<a class="chart-more" href="'+c.link+'">'+c.action+icon('chevron')+'</a></section>').join('')+'</div>';
   }
   function topicCards() {
     return '<div class="topic-grid">'+topics.map(t=>'<a class="topic-tile topic-'+t.tone+'" href="'+sectionLink('topic/'+t.id)+'"><span class="topic-mosaic">'+topicProjects(t).slice(0,3).map(p=>art(p)).join('')+'</span><strong>'+t.name+'</strong><span class="topic-description">'+t.description+'</span><span class="topic-count">'+count(topicProjects(t).length)+icon('chevron')+'</span></a>').join('')+'</div>';
@@ -581,14 +610,31 @@
       filterSection(curated(),true);
   }
   function ranking(mode) {
-    const isNew=mode==='new', list=isNew?latest():hot();
+    const isNew=mode==='new', isRising=mode==='rising', list=isRising?rising():isNew?latest():hot();
+    const tabs={rising:risingTitle,hot:tr('热度榜','Most starred'),new:tr('新作榜','Newest')};
+    const title=isRising?risingTitle:isNew?tabs.new:tabs.hot;
+    const subtitle=isRising?risingSummary:tr('在当前 '+projects.length+' 个项目中，'+(isNew?'按 GitHub 仓库创建时间排列。':'按 GitHub 累计 Star 排列。'),
+      count(projects.length)+(isNew?' sorted by repository creation date.':' sorted by total GitHub stars.'), isNew?'rankNew':'rankHot', projects.length);
     const lastCheck=list.reduce((last,p)=>{
       const repo=repositories[p.id];
       const stamp=repo?.starsCheckedAt||repo?.checkedAt;
       return Date.parse(stamp)>(Date.parse(last)||0)?stamp:last;
     },snapshot.checkedAt);
-    return pageTitle(isNew?tr('新作榜',"Newest"):tr('热度榜',"Most starred"),tr('在当前 '+projects.length+' 个项目中，'+(isNew?'按 GitHub 仓库创建时间排列。':'按 GitHub 累计 Star 排列。'),
-      count(projects.length)+(isNew?' sorted by repository creation date.':' sorted by total GitHub stars.'), isNew?'rankNew':'rankHot', projects.length))+'<div class="ranking-tabs"><a href="#charts/hot" '+(!isNew?'aria-current="page"':'')+'>'+tr('热度榜',"Most starred")+'</a><a href="#charts/new" '+(isNew?'aria-current="page"':'')+'>'+tr('新作榜',"Newest")+'</a></div><p class="snapshot-note">'+tr('最近有资料更新于 ',"Last catalog update on ")+esc(date(lastCheck))+tr(' · 各项目核对日期见详情，不代表 GitHub 全站排行或本周涨幅。'," · See each project for its last check. Rankings cover this catalog only and show totals, not weekly growth.")+'</p><div class="ranking-table"><div class="ranking-table-head"><span>'+tr('排名 / 项目',"Rank / Project")+'</span><span>'+tr('创意方向',"Topic")+'</span><span>'+(isNew?tr('仓库创建时间','Created'):'GitHub Star')+'</span><span>Star</span></div>'+list.map((p,i)=>'<div class="ranking-table-row"><span class="table-project"><span class="rank-number">'+String(i+1).padStart(2,'0')+'</span><a href="'+projectLink(p.id)+'">'+art(p)+'<span><strong>'+esc(p.name)+'</strong><small>'+esc(p.subtitle)+'</small></span></a></span><span class="table-topic">'+esc(p.tags[0])+'</span><span class="table-value">'+(isNew?esc(date(repositories[p.id]?.createdAt)):icon('star')+esc((repositories[p.id]?.stars??tr('待更新',"Pending")).toLocaleString(tr('zh-CN','en-US'))))+'</span>'+saveButton(p)+'</div>').join('')+'</div>';
+    const note=isRising ? tr('只统计已收录项目。优先比较相隔约一天的 Star 数，数据不足时采用 GitHub Trending 日榜增量。时间为北京时间。',
+      'Listed projects only. We compare counts about a day apart or use GitHub Trending daily gains when history is missing. Times are UTC+8.')
+      : tr('最近有资料更新于 ',"Last catalog update on ")+esc(date(lastCheck))+tr(' · 各项目核对日期见详情，不代表 GitHub 全站排行或本周涨幅。'," · See each project for its last check. Rankings cover this catalog only and show totals, not weekly growth.");
+    const heading=pageTitle(title,subtitle)+'<div class="ranking-tabs">'+Object.entries(tabs).map(([key,label])=>
+      '<a href="#charts/'+key+'" '+(mode===key?'aria-current="page"':'')+'>'+label+'</a>').join('')+'</div><p class="snapshot-note">'+note+'</p>';
+    if(isRising&&!list.length)return heading+'<p class="rising-empty">'+risingEmpty()+'</p>';
+    const column=isRising?tr('Star 增量','Star gain'):isNew?tr('仓库创建时间','Created'):'GitHub Star';
+    return heading+'<div class="ranking-table"><div class="ranking-table-head"><span>'+tr('排名 / 项目',"Rank / Project")+'</span><span>'+tr('创意方向',"Topic")+'</span><span>'+column+'</span><span>Star</span></div>'+
+      list.map((p,i)=>{
+        const repo=repositories[p.id];
+        const value=isRising?gainLabel(p):isNew?esc(date(repo?.createdAt)):icon('star')+esc((repo?.stars??tr('待更新',"Pending")).toLocaleString(tr('zh-CN','en-US')));
+        return '<div class="ranking-table-row"><span class="table-project"><span class="rank-number">'+String(i+1).padStart(2,'0')+'</span><a href="'+projectLink(p.id)+'">'+art(p)+
+          '<span><strong>'+esc(p.name)+'</strong><small>'+esc(p.subtitle)+'</small>'+(isRising?gainSource(repo.rising):'')+'</span></a></span><span class="table-topic">'+esc(p.tags[0])+
+          '</span><span class="table-value">'+value+'</span>'+saveButton(p)+'</div>';
+      }).join('')+'</div>';
   }
   const empty=(title,description)=>'<div class="discovery-empty">'+icon('folder')+'<h2>'+esc(title)+'</h2><p>'+esc(description)+'</p><a class="button button-primary" href="#discover">'+tr('返回发现页',"Back to Discover")+'</a></div>';
   function activateNav(route) {
@@ -616,7 +662,7 @@
     if(route==='updates')window.ATLAS_UPDATES.render(node);
     else if(route==='feedback')window.ATLAS_FEEDBACK.render(node);
     else if(route==='discover')node.innerHTML=home(restore);
-    else if(route==='charts')node.innerHTML=pageTitle(tr('灵感排行榜',"Charts"),tr('看热门、新项目和有具体演示的创意。',"Explore popular projects, new releases and selected demos."))+charts()+'<p class="snapshot-note">'+tr('榜单只比较已收录项目。灵感推荐包含原有精选与自动评分通过的项目；各项目详情可查看收录理由。',"Charts cover this collection only. Top picks include curated projects and projects selected by score. Open a project to see why it was included.")+'</p>';
+    else if(route==='charts')node.innerHTML=pageTitle(tr('灵感排行榜',"Charts"),tr('看哪些项目最近涨得快、最受欢迎，或刚刚发布。','Explore rising, popular and newly created projects.'))+charts()+'<p class="snapshot-note">'+tr('榜单只比较 GitSteam 已收录的项目。','Charts cover projects listed on GitSteam only.')+'</p>';
     else if(route.startsWith('charts/'))node.innerHTML=ranking(route.split('/')[1]);
     else if(route==='latest')node.innerHTML=pageTitle(tr('最新项目',"Latest projects"),tr('按 GitHub 仓库创建时间排列，发现这批项目中的新面孔。',"Browse the newest GitHub repositories in this collection."))+grid(latest(),true);
     else if(route==='topics')node.innerHTML=pageTitle(tr('灵感专题',"Topics"),tr('从一个方向，找到一组可以一起思考的创意。',"Find related projects and explore different takes on the same idea."),'<a class="section-link" href="#all">'+icon('filters')+tr('筛选全部项目','Filter all projects')+'</a>')+topicCards();
@@ -781,6 +827,8 @@
     window.addEventListener('atlas:catalog-ready',()=>{
       // Failed or offline requests do not emit catalog-updated. Only replace our own pending view.
       if(target?.querySelector('.feature[aria-busy]'))render(target,'discover');
+      const emptyChart=target?.querySelector('.rising-empty');
+      if(emptyChart)emptyChart.textContent=risingEmpty();
     });
     window.addEventListener('atlas:catalog-updated',()=>{
       // Refresh only the metadata, keeping the currently playing demo in place.

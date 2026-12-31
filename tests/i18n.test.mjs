@@ -81,7 +81,7 @@ test('English discovery renders the offline seed, charts, topics and guest pages
   for (const file of ['projects.js','repository-snapshot.js','project-en.js','search.js','discovery.js']) vm.runInContext(read(file),ctx);
   assert.ok(window.ATLAS_SEARCH.search(window.ATLAS_PROJECTS,'桌宠').some(p=>p.id==='kurocat'));
   const node={querySelector:()=>null};
-  for (const route of ['discover','all','topics','topic/learning','latest','charts','charts/hot','charts/new','saved','search']){
+  for (const route of ['discover','all','topics','topic/learning','latest','charts','charts/rising','charts/hot','charts/new','saved','search']){
     window.ATLAS_DISCOVERY.render(node,route);
     assert.ok(node.innerHTML.length>30,route);
     assert.doesNotMatch(node.innerHTML,/\p{Script=Han}|undefined/u,route);
@@ -134,7 +134,7 @@ test('Japanese, Korean and Spanish discovery, local search, routes and stale cop
       }
     }
     const node={querySelector:()=>null};
-    for (const route of ['discover','all','topics','topic/learning','latest','charts','charts/hot','saved','search']){
+    for (const route of ['discover','all','topics','topic/learning','latest','charts','charts/rising','charts/hot','saved','search']){
       window.ATLAS_DISCOVERY.render(node,route);
       assert.doesNotMatch(node.innerHTML,/undefined|\{\d+\}/);
       if(route==='discover'){

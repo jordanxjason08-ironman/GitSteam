@@ -90,11 +90,11 @@ def _llms(origin, projects, topics):
         f"- [English catalog]({origin}/en/)",
         f"- [中文目录]({origin}/zh/)",
         f"- [Charts]({origin}/en/charts)",
-        f"- [热度榜和新作榜]({origin}/zh/charts)",
+        f"- [飙升榜、热度榜和新作榜]({origin}/zh/charts)",
         f"- [Latest projects]({origin}/en/latest) · [最新项目]({origin}/zh/latest)", "",
-        "Charts cover this collection only. They use cumulative GitHub stars and repository creation dates.",
+        "Charts cover this collection only. They use daily star gains, cumulative GitHub stars and repository creation dates.",
         "Signing in with GitHub or linking it enables Star sync for up to 90 days after GitHub authorization. Password sign-in alone keeps sync off.",
-        "榜单只比较已收录项目，按 GitHub 累计 Star 或仓库创建时间排序。用 GitHub 登录或关联并授权后，默认开启最长 90 天的 Star 同步。点 Star 时才会尝试同步到原仓库，结果以提示为准。",
+        "榜单只比较已收录项目，按近一天 Star 增量、累计 Star 或仓库创建时间排序。用 GitHub 登录或关联并授权后，默认开启最长 90 天的 Star 同步。点 Star 时才会尝试同步到原仓库，结果以提示为准。",
         "For licensing and setup, consult the author's repository linked on each project page.",
         "使用条件和许可请核对各项目所链接的原始仓库。", "",
     ]
@@ -264,9 +264,9 @@ def _listing(origin, projects, repositories, lang, section, topics, featured):
     topic = topics.get(section[6:]) if section and section.startswith("topic/") else None
     if section == "charts":
         heading = "GitHub project charts" if en else "GitHub 项目榜单"
-        description = ("Compare projects in GitSteam by cumulative GitHub stars and repository creation date. "
+        description = ("Compare projects in GitSteam by daily star gains, cumulative GitHub stars and repository creation date. "
                        "Each project has its own last check date." if en else
-                       "GitSteam 热度榜按 GitHub 累计 Star 排序，新作榜按仓库创建时间排序。榜单只比较已收录项目，各项目核对时间见详情。")
+                       "GitSteam 飙升榜按近一天 Star 增量排序，热度榜按 GitHub 累计 Star 排序，新作榜按仓库创建时间排序。榜单只比较已收录项目，各项目核对时间见详情。")
     elif section == "latest":
         heading = "Latest GitHub projects" if en else "GitHub 新作 · 最新创建的项目"
         description = ("See which GitHub repositories in the GitSteam catalog were created most recently. "
@@ -294,7 +294,7 @@ def _listing(origin, projects, repositories, lang, section, topics, featured):
             description = localized(topic["description"][1]) + " · " + words["count"].format(len(topic["keys"]))
         else:
             heading = localized(heading)
-            description = words[{"charts":"By total GitHub stars", "latest":"Browse the newest GitHub repositories in this collection.",
+            description = words[{"charts":"Explore rising, popular and newly created projects.", "latest":"Browse the newest GitHub repositories in this collection.",
                                  "topics":"Find related projects and explore different takes on the same idea."}.get(section, "intro")]
             description = LOCALES[lang].get("descriptions", {}).get(section, description)
     body = [f"<h1>{escape(heading)}</h1>", f"<p>{escape(description)}</p>"]
@@ -318,6 +318,8 @@ def _listing(origin, projects, repositories, lang, section, topics, featured):
             repo = repositories.get(key, {})
             if attr == "stars":
                 detail = str(repo["stars"]) + (words.get(" GitHub stars", " GitHub stars") if en else " GitHub Star")
+            elif attr == "rising":
+                detail = "+" + str(repo["rising"]["gain"]) + " Star · " + _date(repo["rising"]["checkedAt"])
             elif attr == "createdAt":
                 detail = _date(repo["createdAt"])
             else:
@@ -329,6 +331,14 @@ def _listing(origin, projects, repositories, lang, section, topics, featured):
     if section in ("charts", "latest"):
         newest = sorted(projects, key=lambda k: _timestamp(repositories.get(k, {}).get("createdAt")), reverse=True)
         if section == "charts":
+            rising = [key for key in projects if repositories.get(key, {}).get("rising", {}).get("gain", 0) > 0]
+            if rising:
+                listing("Rising" if en else "飙升榜",
+                        rows(sorted(rising, key=lambda k: -repositories[k]["rising"]["gain"]), "rising"), True)
+            else:
+                body.append("<h2>" + escape(localized("Rising") if en else "飙升榜") + "</h2><p>" +
+                            escape(localized("No verified gains yet. Check back after the next star count.") if en else
+                                   "暂时没有可核实的增长。下次核对 Star 后会再更新。") + "</p>")
             hot = [key for key in projects if isinstance(repositories.get(key, {}).get("stars"), int)]
             listing("Most starred" if en else "热度榜", rows(sorted(hot, key=lambda k: -repositories[k]["stars"]), "stars"), True)
             dated = [key for key in newest if parse_iso(repositories.get(key, {}).get("createdAt"))]

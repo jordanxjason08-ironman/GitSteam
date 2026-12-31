@@ -34,6 +34,8 @@
 
   // Management requests and saved background jobs use the same server error codes.
   const errorMessages = {
+    trending_unavailable: 'GitHub Trending returned no verifiable daily gains. Retry the update later.',
+    trending_changed: 'Skipped a repository that was archived or could not be verified. Check its identity before resubmitting.',
     invalid_review: 'Refresh the list and select a project and review action.',
     review_missing: 'This project is not published. Refresh the list.',
     review_pinned: 'Unpin this project and save the homepage before archiving.',
@@ -187,7 +189,7 @@
     const errors = job && Array.isArray(job.errors) ? job.errors : [];
     const html = '<div class="update-schedule"><div><span class="update-label">' + t('自动发现', 'Discovery schedule') + '</span><strong>' + cadence +
       '</strong><span>' + t('下次：', 'Next run · ') + esc(next) + '</span></div><div><span class="update-label">' + t('筛选方式', 'Scoring') + '</span><strong>' + model +
-      '</strong><span>' + t('新项目全部进入候选，由你决定是否收录。', 'All new projects go to Candidates for your review.') + '</span></div></div>' +
+      '</strong><span>' + t('每次批量更新都会查找 GitHub 日榜飙升项目。新项目由你决定是否收录。', 'Every batch checks GitHub Trending. All new projects go to Candidates for your review.') + '</span></div></div>' +
       '<div class="job-summary"><div><h2>' + esc(job ? stateNames[job.state] || job.state : t('准备好发现新项目', 'Ready to find new projects')) + '</h2><p>' +
       esc(job ? (phaseNames[job.phase] || t('正在读取项目资料', 'Loading project details')) + (job.currentRepository ? ' · ' + job.currentRepository : '') : t('上次更新：', 'Last update · ') + date(status.lastRunAt)) +
       (job?.finishedAt ? ' · ' + date(job.finishedAt) + t('（北京时间）', ' · Beijing time') : '') + '</p></div>' +
@@ -196,6 +198,8 @@
       (job ? '<div class="update-counts"><span>' + t('已处理 ', 'Processed ') + '<strong>' + esc(job.done ?? counts.processed ?? 0) +
       '</strong> / ' + esc(job.total || counts.discovered || 0) + '</span>' + (counts.updated ? '<span>' + t('已更新 ', 'Refreshed ') + '<strong>' + esc(counts.updated) + '</strong></span>' : '') +
       '<span>' + t('进入候选 ', 'Candidates ') + '<strong>' + esc(counts.candidates || 0) + '</strong></span>' +
+      (job.trending ? '<span>' + t('其中飙升项目 ', 'From Trending ') + '<strong>' + esc(job.trending.candidates) + '</strong></span>' +
+        '<span>' + t('日榜已核对 ', 'Daily chart checked ') + '<strong>' + esc(job.trending.found) + '</strong></span>' : '') +
       (counts.failed ? '<span>' + t('待重试 ', 'To retry ') + '<strong>' + esc(counts.failed) + '</strong></span>' : '') + '</div>' : '') +
       (running(job) ? '<progress aria-label="' + t('项目采集进度', 'Project collection progress') + '" max="' + Math.max(1, job.total || 1) + '" value="' + (job.done || 0) + '"></progress>' : '') +
       projectList(t('已更新现有项目', 'Existing projects refreshed'), job?.updatedProjects) +
@@ -620,14 +624,21 @@
   function renderCandidates() {
     const node = $('#candidate-list');
     if (!node) return;
-    const visible = items.filter(item => candidateFilter === 'dismissed' ?
-      ['dismissed', 'rejected'].includes(item.status) : !['dismissed', 'rejected', 'published'].includes(item.status));
+    const visible = items.filter(item => {
+      if (candidateFilter === 'dismissed') return ['dismissed', 'rejected'].includes(item.status);
+      if (['dismissed', 'rejected', 'published'].includes(item.status)) return false;
+      return candidateFilter !== 'rising' || item.trending;
+    });
+    if (candidateFilter === 'rising') {
+      visible.sort((a,b) => b.trending.checkedAt.localeCompare(a.trending.checkedAt) || b.trending.gain - a.trending.gain);
+    }
     const count = $('#candidate-count');
     if (count) count.textContent = String(visible.length);
     if (!visible.length) {
       node.innerHTML = '<div class="candidate-empty"><h3>' + (candidateLoading ? t('正在读取候选项目', 'Loading candidates') :
+        candidateFilter === 'rising' ? t('暂无待判断的飙升项目', 'No rising projects to review') :
         candidateFilter === 'dismissed' ? t('还没有暂不收录的项目', 'No dismissed projects') : t('当前没有待判断项目', 'No projects to review')) + '</h3><p>' +
-        (candidateLoading ? t('已收录的项目仍可正常浏览。', 'You can still browse published projects.') : t('可以粘贴仓库地址，也可以等待下一次自动采集。', 'Paste a repository URL or wait for the next collection.')) + '</p></div>';
+        (candidateLoading ? t('已收录的项目仍可正常浏览。', 'You can still browse published projects.') : candidateFilter === 'rising' ? t('点击「立即更新」查找 GitHub 日榜项目。','Run an update to check GitHub Trending.') : t('可以粘贴仓库地址，也可以等待下一次自动采集。', 'Paste a repository URL or wait for the next collection.')) + '</p></div>';
       return;
     }
     const priority = api.state.status?.settings?.threshold ?? 70;
@@ -646,7 +657,8 @@
         (safe(image) ? '<img src="' + esc(safe(image)) + '" alt="' + esc(project.name) + t(' 官方展示', ' official preview') + '" loading="lazy">' : '') +
         '</div><div class="candidate-content"><div class="candidate-title"><h3>' + esc(project.name || repository.fullName) +
         '</h3><span class="candidate-score">' + (advice ? advice + ' · ' : '') + esc(evaluation.score == null ? t('待核对', 'Review pending') : evaluation.score + t(' 分', ' pts')) + '</span></div>' +
-        '<div class="candidate-stars">' + starCount(repository.stars) + (image ? '' : t(' · 暂无封面', ' · No cover')) + '</div>' +
+        '<div class="candidate-stars">' + starCount(repository.stars) +
+        (item.trending ? ' · ' + esc(date(item.trending.checkedAt)) + t(' 飙升日榜 +', ' Trending +') + starCount(item.trending.gain) : '') + (image ? '' : t(' · 暂无封面', ' · No cover')) + '</div>' +
         '<p>' + esc(project.subtitle || repository.description || t('官方简介尚未提供，请先查看仓库说明。', 'No official summary yet. Check the repository for details.')) + '</p>' +
         (reasons.length ? '<details class="score-breakdown"><summary>' + t('评分依据', 'Score breakdown') + '</summary><ul class="candidate-reasons">' +
           reasons.map(reason => '<li>' + esc(reason) + '</li>').join('') + '</ul></details>' : '') +
@@ -870,6 +882,7 @@
       '<section id="candidate-section" tabindex="-1" class="candidate-section"><div class="section-heading"><div><h2>' + t('候选项目 ', 'Candidates ') + '<span id="candidate-count">0</span></h2><p>' + t('无图且未超过 200 Star 的项目排在后面。点「收录到网站」才会公开。', 'Projects without covers rank lower unless they exceed 200 stars. Only projects you publish appear on the site.') + '</p></div>' +
       '<button type="button" class="button" data-candidates-refresh>' + t('刷新候选', 'Refresh candidates') + '</button></div><div class="category-tabs" role="toolbar" aria-label="' + t('候选状态', 'Candidate status') + '">' +
       '<button type="button" data-candidate-filter="candidate" aria-pressed="' + (candidateFilter === 'candidate') + '">' + t('待判断', 'Needs review') + '</button>' +
+      '<button type="button" data-candidate-filter="rising" aria-pressed="' + (candidateFilter === 'rising') + '">' + t('飙升项目', 'Rising') + '</button>' +
       '<button type="button" data-candidate-filter="dismissed" aria-pressed="' + (candidateFilter === 'dismissed') + '">' + t('暂不收录', 'Dismissed') + '</button></div><div id="candidate-list"></div></section></div>';
     mountReviews(node.querySelector('#review-panel'));
     window.ATLAS_TRAFFIC?.mount(node.querySelector('#site-traffic'));

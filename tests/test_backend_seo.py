@@ -224,6 +224,19 @@ class PublicDocumentTests(unittest.TestCase):
         self.assertIn("2026-12-01", document)
         self.assertIn("cumulative", document)
 
+    def test_daily_gains_are_in_the_public_chart_only_for_published_projects(self):
+        sample = {"checkedAt":"2026-12-30T12:00:00Z", "source":"trending", "gain":70}
+        catalog = {"projects": self.catalog["projects"][:2], "repositories": {
+            "g1-racer":{"stars":100, "rising":sample}, "kurocat":{"stars":120, "rising":dict(sample,gain=50)},
+            "pending":{"rising":dict(sample,gain=900)}}}
+        for lang, title in [("zh","飙升榜"),("en","Rising"),("ja","急上昇"),("ko","급상승"),("es","En alza")]:
+            document = html("/"+lang+"/charts",catalog)
+            chart = schema(document)["mainEntity"][0]
+            self.assertEqual(chart["name"], title)
+            self.assertEqual([item["name"] for item in chart["itemListElement"]], ["G1 Racer","KuroCat"])
+            self.assertIn("+70 Star", document)
+            self.assertNotIn("+900 Star", document)
+
     def test_latest_uses_creation_date_then_missing_values(self):
         catalog = {"projects": self.catalog["projects"][:3], "repositories": {
             "g1-racer": {"stars": 1, "createdAt": "2026-11-30T20:00:00Z"},

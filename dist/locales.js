@@ -10,7 +10,7 @@ window.ATLAS_LOCALES = {
       "如何找到值得试的 GitHub 项目？",
       "先按用途搜索，例如「桌宠」。打开一个项目，看看作者演示，再读上手步骤。GitSteam 的中、英、日、韩、西五个版本共用同一批项目。",
       "榜单怎么排？",
-      "热度榜按已收录仓库的累计 GitHub Star 数排序，新作榜按仓库创建时间排序。各仓库的数据核对时间可能不同。",
+      "飙升榜看近一天的 GitHub Star 增量，热度榜看累计 Star，新作榜看仓库创建时间。只比较已收录项目，各仓库核对时间可能不同。",
       "下载文件来自哪里？",
       "有可用安装包时，下载链接指向作者的 GitHub Releases。没有适用版本时，可查看原仓库的 README。使用或修改代码前请核对作者的许可条款。"
     ]
@@ -25,7 +25,7 @@ window.ATLAS_LOCALES = {
       "How can I find a GitHub project to try?",
       "Search by use, such as “desktop pet”. Open a project to watch the creator’s demo and check the setup steps. The Chinese, English, Japanese, Korean and Spanish editions share one catalog.",
       "How do the charts work?",
-      "The popularity chart uses total GitHub stars. The newest chart uses repository creation dates. Both cover only projects listed here, and each repository is checked separately.",
+      "Rising uses daily GitHub star gains, Most starred uses cumulative stars, and Newest uses creation dates. Charts cover listed projects only. Check times vary by repository.",
       "Where do downloads come from?",
       "Available downloads link to the creator’s GitHub Releases. If there is no matching build, check the original README. Review the repository license before using or changing code."
     ]
@@ -36,6 +36,16 @@ window.ATLAS_LOCALES = {
     "compact": "日本語",
     "region": "ja_JP",
     "messages": {
+      "Rising": "急上昇",
+      "By daily GitHub star gain": "直近約1日で増えた GitHub Star 順",
+      "Charts are unavailable. Reload the page later.": "現在ランキングを取得できません。後ほど再読み込みしてください。",
+      "Loading charts…": "ランキングを読み込み中…",
+      "No verified gains yet. Check back after the next star count.": "まだ増加を確認できません。次回の集計後にご覧ください。",
+      "See all rising projects": "急上昇をすべて見る",
+      "Listed projects only. We compare counts about a day apart or use GitHub Trending daily gains when history is missing. Times are UTC+8.": "掲載作品のみ。約1日おきの Star 数を比較し、履歴が足りない場合は GitHub Trending の日別増加数を使います。時刻は UTC+8 です。",
+      "Star gain": "増加数",
+      "Explore rising, popular and newly created projects.": "急上昇中の作品や人気作、新着をチェック。",
+      "Charts cover projects listed on GitSteam only.": "ランキングの対象は GitSteam 掲載作品のみです。",
       "No stable release found. Check All versions for pre-releases. ": "安定版が見つかりません。「すべてのバージョン」でプレリリースを確認できます。",
       "Latest stable": "最新の安定版",
       "All versions": "すべてのバージョン",
@@ -699,7 +709,7 @@ window.ATLAS_LOCALES = {
       "How can I find a GitHub project to try?": "気になる GitHub プロジェクトを探すには？",
       "Search by use, such as “desktop pet”. Open a project to watch the creator’s demo and check the setup steps. The Chinese, English, Japanese, Korean and Spanish editions share one catalog.": "「デスクトップマスコット」など、用途で検索できます。気になる作品を開き、作者のデモと導入手順を確認しましょう。日本語、韓国語、中国語、英語、スペイン語の各版で同じ作品を紹介しています。",
       "How do the charts work?": "ランキングの基準は？",
-      "The popularity chart uses total GitHub stars. The newest chart uses repository creation dates. Both cover only projects listed here, and each repository is checked separately.": "掲載作品のうち、人気順は GitHub の累計 Star 数、新着順はリポジトリの作成日で並べています。確認時点は作品によって異なります。",
+      "Rising uses daily GitHub star gains, Most starred uses cumulative stars, and Newest uses creation dates. Charts cover listed projects only. Check times vary by repository.": "急上昇は約1日の GitHub Star 増加数、人気順は累計 Star 数、新着順は作成日で並べます。掲載作品のみが対象で、確認日時は作品ごとに異なります。",
       "Where do downloads come from?": "ファイルの配布元は？",
       "Available downloads link to the creator’s GitHub Releases. If there is no matching build, check the original README. Review the repository license before using or changing code.": "配布ファイルがある場合は、作者の GitHub Releases へ案内します。対応版が見つからない場合は元の README を、コードを利用・変更する前にはライセンスをご確認ください。"
     },
@@ -1271,6 +1281,16 @@ window.ATLAS_LOCALES = {
     "compact": "한국어",
     "region": "ko_KR",
     "messages": {
+      "Rising": "급상승",
+      "By daily GitHub star gain": "최근 하루 GitHub Star 증가 순",
+      "Charts are unavailable. Reload the page later.": "최신 랭킹을 가져올 수 없습니다. 잠시 후 새로 고침하세요.",
+      "Loading charts…": "랭킹을 불러오는 중…",
+      "No verified gains yet. Check back after the next star count.": "아직 확인된 증가가 없습니다. 다음 집계 후 다시 확인해 주세요.",
+      "See all rising projects": "급상승 전체 보기",
+      "Listed projects only. We compare counts about a day apart or use GitHub Trending daily gains when history is missing. Times are UTC+8.": "등록된 프로젝트의 약 하루 간격 Star 수를 비교합니다. 기록이 부족하면 GitHub Trending 일간 증가량을 사용합니다. 시간은 UTC+8입니다.",
+      "Star gain": "증가량",
+      "Explore rising, popular and newly created projects.": "급상승, 인기, 신규 프로젝트를 살펴보세요.",
+      "Charts cover projects listed on GitSteam only.": "GitSteam에 등록된 프로젝트만 집계합니다.",
       "No stable release found. Check All versions for pre-releases. ": "안정판이 없습니다. 모든 버전에서 사전 출시 버전을 확인하세요. ",
       "Latest stable": "최신 안정판",
       "All versions": "모든 버전",
@@ -1934,7 +1954,7 @@ window.ATLAS_LOCALES = {
       "How can I find a GitHub project to try?": "어떤 GitHub 프로젝트를 써 볼지 어떻게 고르나요?",
       "Search by use, such as “desktop pet”. Open a project to watch the creator’s demo and check the setup steps. The Chinese, English, Japanese, Korean and Spanish editions share one catalog.": "“데스크톱 펫”처럼 용도로 검색해 보세요. 프로젝트를 열면 제작자의 데모와 시작 방법을 살펴볼 수 있어요. 한국어, 일본어, 중국어, 영어, 스페인어 버전 모두 같은 프로젝트를 소개합니다.",
       "How do the charts work?": "순위는 어떻게 정하나요?",
-      "The popularity chart uses total GitHub stars. The newest chart uses repository creation dates. Both cover only projects listed here, and each repository is checked separately.": "수록된 프로젝트 안에서 인기순은 GitHub 누적 Star 수로, 최신순은 저장소 생성일로 정합니다. 저장소별로 확인 시점이 다를 수 있어요.",
+      "Rising uses daily GitHub star gains, Most starred uses cumulative stars, and Newest uses creation dates. Charts cover listed projects only. Check times vary by repository.": "급상승은 하루 동안 늘어난 GitHub Star 수, 인기순은 누적 Star 수, 최신순은 생성일로 정합니다. 등록된 프로젝트만 집계하며 확인 시점은 다를 수 있습니다.",
       "Where do downloads come from?": "설치 파일은 어디에서 받나요?",
       "Available downloads link to the creator’s GitHub Releases. If there is no matching build, check the original README. Review the repository license before using or changing code.": "설치 파일이 있으면 제작자의 GitHub Releases로 연결됩니다. 맞는 버전이 없으면 원본 README를 살펴보세요. 코드를 사용하거나 수정하기 전에는 저장소의 라이선스를 확인하세요."
     },
@@ -2506,11 +2526,21 @@ window.ATLAS_LOCALES = {
     "compact": "ES",
     "region": "es_ES",
     "descriptions": {
-      "charts": "Compara los proyectos del catálogo de GitSteam por estrellas en GitHub o por fecha de creación. Cada ficha indica cuándo se revisaron los datos.",
+      "charts": "Compara los proyectos del catálogo de GitSteam por aumento diario de estrellas en GitHub, estrellas totales o fecha de creación.",
       "latest": "Descubre los repositorios de GitHub más recientes del catálogo. Consulta sus demos, guías y enlaces a las fuentes originales.",
       "topics": "Explora proyectos de GitHub por tema, desde programación creativa y aprendizaje interactivo hasta asistentes y agentes de IA."
     },
     "messages": {
+      "Rising": "En alza",
+      "By daily GitHub star gain": "Por aumento diario de estrellas en GitHub",
+      "Charts are unavailable. Reload the page later.": "No se pueden cargar las listas. Actualiza la página más tarde.",
+      "Loading charts…": "Cargando listas…",
+      "No verified gains yet. Check back after the next star count.": "Aún no hay aumentos verificados. Vuelve tras el próximo recuento.",
+      "See all rising projects": "Ver todos los proyectos en alza",
+      "Listed projects only. We compare counts about a day apart or use GitHub Trending daily gains when history is missing. Times are UTC+8.": "Solo proyectos del catálogo. Comparamos recuentos con un día de diferencia aproximadamente. Si faltan datos, usamos el aumento diario de GitHub Trending. Horario UTC+8.",
+      "Star gain": "Aumento",
+      "Explore rising, popular and newly created projects.": "Explora proyectos en alza, populares y recién creados.",
+      "Charts cover projects listed on GitSteam only.": "Las listas solo incluyen proyectos del catálogo de GitSteam.",
       "No stable release found. Check All versions for pre-releases. ": "No hay versión estable. Busca versiones preliminares en Todas las versiones. ",
       "Latest stable": "Última estable",
       "All versions": "Todas las versiones",
@@ -3174,7 +3204,7 @@ window.ATLAS_LOCALES = {
       "How can I find a GitHub project to try?": "¿Cómo encuentro un proyecto de GitHub para probar?",
       "Search by use, such as “desktop pet”. Open a project to watch the creator’s demo and check the setup steps. The Chinese, English, Japanese, Korean and Spanish editions share one catalog.": "Busca por uso, por ejemplo «mascota de escritorio». Abre la ficha para ver la demo del autor y los pasos de instalación. El catálogo es el mismo en español, chino, inglés, japonés y coreano.",
       "How do the charts work?": "¿Cómo se ordenan los proyectos?",
-      "The popularity chart uses total GitHub stars. The newest chart uses repository creation dates. Both cover only projects listed here, and each repository is checked separately.": "El ranking de popularidad usa el total de estrellas en GitHub. Las novedades se ordenan por fecha de creación del repositorio. Solo se incluyen proyectos del catálogo y cada repositorio se revisa por separado.",
+      "Rising uses daily GitHub star gains, Most starred uses cumulative stars, and Newest uses creation dates. Charts cover listed projects only. Check times vary by repository.": "En alza compara el aumento diario de estrellas en GitHub. Más populares usa el total y Novedades usa la fecha de creación. Se comparan solo proyectos del catálogo, revisados en distintos momentos.",
       "Where do downloads come from?": "¿De dónde vienen las descargas?",
       "Available downloads link to the creator’s GitHub Releases. If there is no matching build, check the original README. Review the repository license before using or changing code.": "Las descargas enlazan a GitHub Releases del autor. Si no hay una versión compatible, consulta el README original. Revisa la licencia del repositorio antes de usar o modificar el código."
     },

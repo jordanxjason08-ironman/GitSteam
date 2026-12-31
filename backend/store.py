@@ -138,6 +138,53 @@ class Store:
         with self.lock, self.connection:
             self._bump_version()
 
+    def record_trending(self, entries):
+        """Keep a dated observation for review, including already known repositories."""
+        with self.lock, self.connection:
+            published = {row[0] for row in self.connection.execute(
+                "SELECT github_id FROM projects WHERE status='published' AND github_id IS NOT NULL")}
+            for ident, signal in entries.items():
+                self.connection.execute("INSERT OR REPLACE INTO meta VALUES (?,?)",
+                                        ("trending:" + ident, _json(signal)))
+            # Keep historical evidence for the review queue, expire unused feed records.
+            self.connection.execute("""DELETE FROM meta WHERE key LIKE 'trending:%'
+                AND key NOT IN (SELECT 'trending:' || github_id FROM projects WHERE github_id IS NOT NULL)
+                AND json_extract(value,'$.checkedAt') < ?""", (iso(utcnow() - timedelta(days=1)),))
+            if published.intersection(entries):
+                self._bump_version()
+
+    def _remember_stars(self, key, previous, current):
+        # Called only inside the transaction replacing this exact published snapshot.
+        old = parse_iso(previous.get("starsCheckedAt") or previous.get("checkedAt"))
+        stamp = parse_iso(current.get("starsCheckedAt") or current.get("checkedAt"))
+        count = previous.get("stars")
+        if not stamp or not old or type(count) is not int or count < 0 or stamp <= old:
+            return
+        samples = self._get_meta("stars:" + key, {})
+        samples[iso(old)] = count
+        cutoff = iso(stamp - timedelta(hours=27))
+        samples = {t: samples[t] for t in sorted(samples)[-64:] if t >= cutoff}
+        self.connection.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", ("stars:" + key, _json(samples)))
+
+    @staticmethod
+    def _rising(row, repo, now):
+        end = parse_iso(repo.get("starsCheckedAt") or repo.get("checkedAt"))
+        if end and timedelta() <= now - end < timedelta(hours=12) and type(repo.get("stars")) is int:
+            samples = json.loads(row["samples"] or "{}")
+            target = end - timedelta(days=1)
+            if samples:
+                start = min(samples, key=lambda stamp: abs(target - parse_iso(stamp)))
+                if abs(target - parse_iso(start)) <= timedelta(hours=3):
+                    gain = repo["stars"] - samples[start]
+                    if gain > 0:
+                        return {"gain": gain, "since": start, "checkedAt": iso(end), "source": "snapshots"}
+                    return None
+        if row["trending"]:
+            signal = json.loads(row["trending"])
+            if timedelta() <= now - parse_iso(signal["checkedAt"]) < timedelta(days=1):
+                return signal
+        return None
+
     def star_targets(self):
         with self.lock:
             pins = set(self._get_meta("featuredPins", []))
@@ -152,12 +199,15 @@ class Store:
             for target, stars, checked_at in updates:
                 if type(stars) is not int or stars < 0:
                     raise ValueError("Invalid Star count")
-                repository = json.loads(target["repository_json"])
-                repository.update(stars=stars, starsCheckedAt=checked_at)
-                saved += self.connection.execute("""UPDATE projects SET repository_json=?
+                previous = json.loads(target["repository_json"])
+                repository = dict(previous, stars=stars, starsCheckedAt=checked_at)
+                changed = self.connection.execute("""UPDATE projects SET repository_json=?
                     WHERE id=? AND status='published' AND repo_key=? AND github_id IS ?
                       AND repository_json=?""", (_json(repository), target["id"], target["repo_key"],
                                                  target["github_id"], target["repository_json"])).rowcount
+                if changed:
+                    saved += 1
+                    self._remember_stars(target["id"], previous, repository)
             if saved:
                 self._bump_version()
             self.connection.execute("INSERT OR REPLACE INTO meta VALUES ('starRefresh',?)", (_json(progress),))
@@ -240,16 +290,26 @@ class Store:
 
     def catalog(self):
         with self.lock:
-            rows = self.connection.execute("SELECT * FROM projects WHERE status='published' ORDER BY is_seed DESC,rowid").fetchall()
+            rows = self.connection.execute("""SELECT p.*, s.value AS samples, t.value AS trending
+                FROM projects p LEFT JOIN meta s ON s.key='stars:' || p.id
+                LEFT JOIN meta t ON t.key='trending:' || p.github_id
+                WHERE p.status='published' ORDER BY p.is_seed DESC,p.rowid""").fetchall()
             reviews = self._reviews()
             projects = [json.loads(row["project_json"]) for row in rows]
             for project in projects:
                 if reviews.get(project["id"], {}).get("archivedAt"):
                     project["archived"] = True
+            repositories = {}
+            now = utcnow()
+            for row in rows:
+                repo = repositories[row["id"]] = json.loads(row["repository_json"])
+                signal = self._rising(row, repo, now)
+                if signal:
+                    repo["rising"] = signal
             return {"projects": projects,
                     "featuredIds": self.featured()["ids"],
-                    "repositories": {row["id"]: json.loads(row["repository_json"]) for row in rows},
-                    "checkedAt": max((json.loads(row["repository_json"]).get("checkedAt") or "" for row in rows), default="") or None,
+                    "repositories": repositories,
+                    "checkedAt": max((repo.get("checkedAt") or "" for repo in repositories.values()), default="") or None,
                     "catalogVersion": self._get_meta("catalogVersion", 1)}
 
     def _set_featured_queue(self, ids):
@@ -363,12 +423,16 @@ class Store:
 
     def candidates(self):
         with self.lock:
-            rows = self.connection.execute("""SELECT * FROM projects WHERE status!='published'
+            rows = self.connection.execute("""SELECT p.*, t.value AS trending FROM projects p
+                LEFT JOIN meta t ON t.key='trending:' || p.github_id WHERE p.status!='published'
                 ORDER BY CAST(json_extract(evaluation_json,'$.score') AS REAL) DESC,
                          repo_key COLLATE NOCASE""").fetchall()
             items = [{"id": row["id"], "project": json.loads(row["project_json"]),
                       "repository": json.loads(row["repository_json"]), "evaluation": json.loads(row["evaluation_json"]),
                       "status": row["status"]} for row in rows]
+            for row, item in zip(rows, items):
+                if row["trending"]:
+                    item["trending"] = json.loads(row["trending"])
             # Keep the existing score order within each tier, then prefer more stars on ties.
             items.sort(key=lambda item: (lower_priority(item["project"], item["repository"]),
                                          -(item["evaluation"].get("score") or 0),
@@ -391,6 +455,10 @@ class Store:
             if row:
                 project["id"] = row["id"]
                 project["discoveredAt"] = row["discovered_at"]
+                if status == "published":
+                    previous = json.loads(row["repository_json"])
+                    if row["github_id"] or (previous.get("createdAt") and previous["createdAt"] == repository.get("createdAt")):
+                        self._remember_stars(row["id"], previous, repository)
                 if row["is_seed"]:
                     project = json.loads(row["project_json"])
                 self.connection.execute("""UPDATE projects SET repo_key=?,github_id=COALESCE(?,github_id),
@@ -416,6 +484,10 @@ class Store:
                     progress["counts"]["skipped"] += 1
                 else:
                     progress["counts"]["candidates"] += 1
+                    if github_id and "trending" in progress:
+                        signal = self._get_meta("trending:" + github_id)
+                        if signal and signal["checkedAt"] == progress["trending"]["checkedAt"]:
+                            progress["trending"]["candidates"] += 1
                 if status != "published" and len(job.get("repositories") or []) == 1:
                     progress["submission"] = {"id": project["id"], "name": project["name"], "status": status}
                 progress["counts"]["processed"] += 1

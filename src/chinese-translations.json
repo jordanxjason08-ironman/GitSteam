@@ -194,6 +194,12 @@
     "Toaster hearing Daft Punk's \"Around the World\" from a blank window: the code types itself in as it finds the beat, the kick, the bass and the chords, over a pla": "Toaster 从空白窗口开始听 Daft Punk 的 Around the World，逐步识别节拍、底鼓、贝斯与和弦并写出代码。",
     "Toaster's library open on The Weeknd's \"After Hours\": the album cover drawn in characters beside the list of albums, the whole window in the cover's colours": "Toaster 曲库展示 The Weeknd 的 After Hours：字符画专辑封面旁排列专辑列表，整个窗口使用封面配色。",
     "The scenery's eleven scenes: the lake, the sea, the campfire, the snow, the city in the rain, the garden, the sharks, the festival, the koi pond, space, and the": "场景库中的湖泊、大海、篝火、雪景、雨中城市、花园、鲨鱼、节日、锦鲤池和太空等场景。",
-    "Toaster hearing Venjent's \"Calling for You\" and writing it out, from a blank window": "Toaster 从空白窗口开始听 Venjent 的 Calling for You，并实时写出代码。"
+    "Toaster hearing Venjent's \"Calling for You\" and writing it out, from a blank window": "Toaster 从空白窗口开始听 Venjent 的 Calling for You，并实时写出代码。",
+    "Cursor plugin specification and official plugins": "查看 Cursor 插件的编写规范，参考官方插件的目录结构和配置文件。",
+    "Agent skills that turn a request into 2D game art: characters, moves, maps, and now whole games you can play in the browser.": "用文字描述想法，让 AI 绘制 2D 游戏角色、动作和地图，还能生成可在浏览器里玩的游戏。",
+    "Skills for Real Engineers. Straight from my .agents directory.": "一套来自作者日常开发环境的 AI 编程技能，帮助开发者与 AI 对齐需求、协作开发。",
+    "Autonomous Hacking Agent for Red Team": "面向红队安全评估的自动化智能体。",
+    "Each plugin is a standalone directory at the repository root with its own .cursor-plugin/plugin.json manifest.": "每个插件在仓库根目录下都有独立文件夹，插件信息写在各自的 .cursor-plugin/plugin.json 文件中。",
+    "Agent skills that turn a request into 2D game art: characters, moves, maps, and whole games you can play in the browser.": "描述想要的游戏，AI 可以据此绘制角色、动作和地图，或生成一款能在浏览器里玩的 2D 游戏。"
   }
 }

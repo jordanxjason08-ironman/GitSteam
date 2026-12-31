@@ -13,7 +13,7 @@
 3. Pulsa **Descargar** para ver la última versión estable. En **Todas las versiones** puedes elegir una versión anterior o preliminar, consultar los archivos y descargar el código fuente de esa versión. Los archivos se descargan desde GitHub y requieren acceso a su servicio de descargas. No necesitas iniciar sesión.
 4. Guarda tus favoritos en **Mis estrellas**. Como visitante se guardan en este navegador. Con una cuenta de GitSteam puedes consultarlos en otros dispositivos.
 
-Las listas solo comparan proyectos del catálogo. El ranking usa el total de estrellas en GitHub y las novedades se ordenan por fecha de creación del repositorio. Cada ficha indica cuándo se verificó el número de estrellas. Si GitHub no responde, se conserva la última cifra confirmada.
+Las listas solo comparan proyectos del catálogo. En alza compara el aumento de estrellas en aproximadamente un día y usa GitHub Trending si faltan datos. La lista de popularidad usa el total de estrellas en GitHub y las novedades se ordenan por fecha de creación del repositorio. Cada ficha indica cuándo se verificó el número de estrellas. Si GitHub no responde, se conserva la última cifra confirmada.
 
 ## Idioma y cuenta
 

@@ -1,5 +1,17 @@
 # GitSteam 更新日志 · Changelog
 
+## 2026-12-31
+
+### 飙升榜与项目发现
+
+- 榜单新增「飙升榜」。按已收录项目近一天的 GitHub Star 增量排序，显示核对时间。优先比较两次记录，缺少可比记录时采用 GitHub Trending 日榜数据。中文页面保留项目原名。
+- 立即更新和定时采集都会查找飙升项目。默认每批 16 个名额中优先留 4 个给日榜。站主可在「候选项目 → 飙升项目」查看增量并决定是否收录。
+
+### English
+
+- The new Rising chart ranks listed projects by daily GitHub star gains. It shows when each count was checked and uses GitHub Trending daily data when comparable observations are unavailable.
+- Manual discovery and scheduled updates now check GitHub Trending. By default, four of the 16 slots go to rising projects when available. The owner can review them in Candidates → Rising before publication.
+
 ## 2026-12-28
 
 ### 浏览与 Star

@@ -248,6 +248,42 @@ class DiscoveryService:
         job["errors"].append(error)
         job["counts"]["failed"] += 1
 
+    def _discover(self, job, settings):
+        limit = settings["maxRepos"]
+        known = self.store.known_repositories()
+        ids = {ident for ident in known.values() if ident}
+        trends = []
+        try:
+            daily = self.github.trending()
+        except DiscoveryError as exc:
+            if exc.code in ("github_rate_limit", "github_token_invalid", "request_budget"):
+                raise
+            self._error(job, exc, "GitHub Trending")
+        else:
+            stamp = iso()
+            job["trending"] = {"checkedAt": stamp, "found": len(daily), "candidates": 0}
+            signals = {str(item["id"]): {"gain": item["gain"], "checkedAt": stamp, "source": "trending"}
+                       for item in daily}
+            self.store.record_trending(signals)
+            # Reserve one in four slots. Names alone are insufficient after a transfer.
+            for item in daily:
+                name, ident = item["full_name"], str(item["id"])
+                if name.lower() in known or ident in ids:
+                    continue
+                trends.append((name, None, item["id"]))
+                known[name.lower()] = ident
+                ids.add(ident)
+                if len(trends) >= (limit + 3) // 4:
+                    break
+        try:
+            items = self.github.search(settings["queries"], limit + 4, known=known)
+        except DiscoveryError as exc:
+            if not trends or exc.code in ("github_rate_limit", "github_token_invalid", "request_budget"):
+                raise
+            self._error(job, exc, "GitHub Search")
+            items = []
+        return trends + [(item["full_name"], item, None) for item in items]
+
     def execute(self, job_id):
         with self.lock:
             job = self.store.get_job(job_id)
@@ -264,22 +300,28 @@ class DiscoveryService:
                 # Spare results come from the same queries. Never collect more than the
                 # configured number of successful projects or substitute a pasted URL.
                 limit = settings["maxRepos"]
-                items = self.github.search(settings["queries"], limit + 4, known=self.store.known_repositories())
-                targets = [(item["full_name"], item) for item in items[:limit]]
+                items = self._discover(job, settings)
+                targets = items[:limit]
                 reserve = items[limit:limit + 4]
             else:
-                targets = [(name, None) for name in job["repositories"]]
+                targets = [(name, None, None) for name in job["repositories"]]
             job["total"] = len(targets)
             job["counts"]["discovered"] = len(targets)
             self.store.save_job(job)
             while job["done"] < len(targets):
-                full_name, metadata = targets[job["done"]]
+                full_name, metadata, expected_id = targets[job["done"]]
                 if self.stopped.is_set():
                     job.update(state="interrupted", phase="interrupted")
                     break
                 job.update(phase="collecting", currentRepository=full_name)
                 self.store.save_job(job)
                 try:
+                    if expected_id is not None:
+                        metadata = self.github.repository(full_name)
+                        if (metadata.get("id") != expected_id or metadata.get("archived")
+                                or metadata.get("private") is not False):
+                            raise DiscoveryError("trending_changed", "飙升项目已归档或仓库身份、公开状态无法确认。",
+                                                 "已跳过该项，请核对仓库后再提交。")
                     collected = self.github.collect(full_name, metadata=metadata)
                     job["phase"] = "scoring"
                     self.store.save_job(job)
@@ -296,15 +338,14 @@ class DiscoveryService:
                     # mark every pending target so progress remains truthful.
                     if isinstance(exc, DiscoveryError) and exc.code in ("github_rate_limit", "request_budget", "github_token_invalid"):
                         pending = targets[job["done"] + 1:]
-                        for pending_name, _ in pending:
+                        for pending_name, _, _ in pending:
                             self._error(job, DiscoveryError("batch_stopped", "为保留 GitHub 额度，这个仓库尚未请求。", "请在额度恢复后重新运行。", retry_at=exc.retry_at), pending_name)
                         job["done"] += len(pending)
                         job["done"] += 1
                         self.store.save_job(job)
                         break
                     if reserve:
-                        extra = reserve.pop(0)
-                        targets.append((extra["full_name"], extra))
+                        targets.append(reserve.pop(0))
                         job["total"] = job["counts"]["discovered"] = len(targets)
                     job["done"] += 1
                     self.store.save_job(job)

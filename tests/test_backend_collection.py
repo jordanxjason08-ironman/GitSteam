@@ -11,6 +11,36 @@ from test_backend_content import backend_module
 
 
 class CollectionTests(unittest.TestCase):
+    def test_daily_trending_requires_a_matching_heading_id_and_daily_gain(self):
+        from backend.github import GitHubClient, repository_snapshot
+        from backend.net import Response, SafeHttpClient
+        from backend.errors import DiscoveryError
+
+        def row(key, name, count):
+            data = json.dumps({"payload": {"record_id":key, "click_target":"REPOSITORY"}})
+            return f"""<article><h2><a href="/{name}" data-hydro-click='{data}'>Repo</a></h2>
+                <a>15,000</a><span>{count}</span></article>"""
+
+        html = (row(2, "org/new", "1 star today") + row(1, "org/top", "2,004 stars today")
+                + row(1, "org/renamed", "14 stars today") + row(3, "org/week", "5 stars this week")
+                + row(4, "invalid", "9 stars today") + row(True, "org/bad", "5 stars today"))
+        def transport(url, **kwargs):
+            self.assertEqual(url, "https://github.com/trending?since=daily")
+            self.assertNotIn("Authorization", kwargs["headers"])
+            return Response(200, {}, html.encode(), url)
+        client = GitHubClient(SafeHttpClient(transport=transport, resolver=lambda _: ["93.184.216.34"]),
+                              token="test", max_requests=2)
+        self.assertEqual(client.trending(), [{"id":1, "full_name":"org/top", "gain":2004},
+                                             {"id":2, "full_name":"org/new", "gain":1}])
+        html = "<article>missing markers</article>"
+        for reason in ("trending_unavailable", "request_budget"):
+            with self.assertRaises(DiscoveryError) as caught:
+                client.trending()
+            self.assertEqual(caught.exception.code, reason)
+        for bad in [False, None, -1]:
+            with self.assertRaises(DiscoveryError):
+                repository_snapshot({"full_name":"org/new", "stargazers_count":bad})
+
     def test_default_queries_include_ai_agents_and_desktop_pets_with_five_query_cap(self):
         config = backend_module(self, "config")
         service = backend_module(self, "service")

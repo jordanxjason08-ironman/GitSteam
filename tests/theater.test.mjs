@@ -33,6 +33,32 @@ function discovery(projects, en = false, env = {}) {
 
 const cached = (m,id) => ({...m,preview:'/previews/'+id.repeat(64)+'.webp',thumbnail:'/previews/'+id.repeat(64)+'-sm.webp'});
 
+test('rising compares fresh daily gains and leaves stale or unmeasured projects out', () => {
+  const checkedAt = new Date().toISOString();
+  const since = new Date(Date.now()-86400000).toISOString();
+  const repositories = {
+    small:{stars:1200,rising:{source:'trending',gain:1092,checkedAt}},
+    large:{stars:50000,rising:{source:'snapshots',gain:90,since,checkedAt}},
+    old:{stars:60000,rising:{source:'trending',gain:3000,checkedAt:since}},
+    flat:{stars:120000,rising:{source:'snapshots',gain:0,since,checkedAt}}
+  };
+  const {render,state} = discovery(Object.keys(repositories).map(key=>project(key,key+'App')),false,
+    {ATLAS_REPOSITORY_SNAPSHOT:{repositories}});
+  const full = render('charts/rising');
+  assert.match(full,/smallApp.*GitHub Trending.*\+1,092.*largeApp.*24 h.*\+90/s);
+  assert.doesNotMatch(full,/oldApp|flatApp/);
+  assert.match(render('charts'),/查看完整飙升榜/);
+  assert.match(render('charts/hot'),/flatApp.*oldApp.*largeApp.*smallApp/s);
+  delete repositories.small.rising;
+  delete repositories.large.rising;
+  assert.match(render('charts/rising'),/正在读取榜单/);
+  state.catalogVersion=3;
+  assert.match(render('charts'),/暂时没有可核实的增长/);
+  state.ready=true;
+  state.catalogError=new Error();
+  assert.match(render('charts/rising'),/暂时无法读取最新榜单/);
+});
+
 test('a new Star count refreshes the open detail without replacing the player and changes the hot ranking', () => {
   const handlers = {}, stats = {dataset:{project:cat.id}};
   const repositories = {

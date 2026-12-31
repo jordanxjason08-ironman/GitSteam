@@ -29,7 +29,7 @@ The repository contains the Python and JavaScript source, tests and curated star
 
 ## Interpreting and citing the catalog
 
-Popularity ranks listed repositories by total GitHub stars at their individual check times. Newest ranks by repository creation date.
+Rising ranks listed projects by daily GitHub star gains using recent observations or the GitHub Trending daily chart. Popularity ranks listed repositories by total GitHub stars at their individual check times. Newest ranks by repository creation date.
 
 Cite the language-specific project page for GitSteam’s guide. For code, release files, licensing or media, cite the original repository or creator’s page. Include an access date when quoting a chart.
 

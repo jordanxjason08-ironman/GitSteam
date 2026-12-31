@@ -39,6 +39,49 @@ class PublishedStarTests(unittest.TestCase):
             self.store.dismiss(pid)
         return pid
 
+    def test_rising_uses_nearest_daily_baseline_and_expires_with_no_new_observations(self):
+        from unittest.mock import patch
+        key = self.add()
+        def update(hours, count):
+            stamp = iso(self.now + timedelta(hours=hours))
+            self.store.save_star_batch([(self.store.star_targets()[0], count, stamp)], {})
+        def signal(hours):
+            with patch("backend.store.utcnow", return_value=self.now + timedelta(hours=hours)):
+                return self.store.catalog()["repositories"][key].get("rising")
+        update(0, 0)
+        update(6, 70)
+        self.assertIsNone(signal(6))
+        update(24, 95)
+        self.assertEqual(signal(24), {"source":"snapshots", "gain":95, "since":iso(self.now),
+                                      "checkedAt":iso(self.now+timedelta(hours=24))})
+        self.assertIsNone(signal(37))
+        update(30, 75)
+        self.assertEqual(signal(30)["gain"], 5)
+        self.assertNotIn(iso(self.now), self.store.get_meta("stars:" + key))
+        update(48, 94)
+        self.assertIsNone(signal(48))
+        update(54, 75)
+        self.assertIsNone(signal(54))
+
+    def test_trending_requires_identity_and_history_takes_precedence(self):
+        from unittest.mock import patch
+        self.add(1, "candidate")
+        self.add(2, "dismissed")
+        signal = {"gain":7, "checkedAt":iso(self.now), "source":"trending"}
+        self.store.record_trending({"1":signal, "2":signal})
+        self.assertEqual(self.store.catalog()["repositories"], {})
+        self.assertTrue(all(item["trending"] == signal for item in self.store.candidates()["items"]))
+        key = "gh-repo-1"
+        self.store.publish(key)
+        with patch("backend.store.utcnow", return_value=self.now):
+            self.assertEqual(self.store.catalog()["repositories"][key]["rising"], signal)
+            for hours, count in [(-24, 93), (0, 91)]:
+                self.store.save_star_batch([(self.store.star_targets()[0], count, iso(
+                    self.now+timedelta(hours=hours)))], {})
+            self.assertNotIn("rising",self.store.catalog()["repositories"][key])
+        with patch("backend.store.utcnow", return_value=self.now+timedelta(days=1)):
+            self.assertNotIn("rising",self.store.catalog()["repositories"][key])
+
     def test_reminders_use_repo_identity_pagination_and_background_backoff(self):
         accounts, web, stop = Mock(), Mock(), threading.Event()
         refresh = StarRefresher(self.store, self.config, clock=lambda:self.now, accounts=accounts)

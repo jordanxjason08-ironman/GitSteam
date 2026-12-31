@@ -21,6 +21,9 @@ class FakeGitHub:
     def begin_batch(self):
         pass
 
+    def trending(self):
+        return []
+
     def search(self, queries, max_repos, known=None, now=None):
         return []
 
@@ -100,6 +103,60 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(self.github.calls, ["studio/A"])
         self.assertEqual(result["counts"]["failed"], 16)
         self.assertEqual(len(self.service.candidates()["items"]), 16)
+
+    def test_manual_and_scheduled_trending_reserve_slots_and_require_review(self):
+        from backend.timeutil import parse_iso
+        def trend(name, gain):
+            return {"id":sum(map(ord, name)), "full_name":name, "gain":gain}
+        daily = [trend("org/"+letter, 100-i) for i,letter in enumerate("ABCDEFGH")]
+        self.github.trending = lambda: daily
+        self.github.repository = lambda name: dict(trend(name, 0), private=False)
+        def search(queries, limit, known):
+            self.assertIn("org/a", known)
+            return [{"full_name":"studio/"+chr(65+i)} for i in range(limit)]
+        self.github.search = search
+        job, _ = self.service.submit()
+        result = self.service.execute(job["id"])
+        self.assertEqual(result["trending"]["candidates"],4)
+        self.assertEqual(result["counts"]["candidates"],16)
+        self.assertEqual(len(self.service.catalog()["projects"]),1)
+        self.assertEqual(self.github.calls[:4],["org/A","org/B","org/C","org/D"])
+        candidates = [i for i in self.service.candidates()["items"] if i.get("trending")]
+        self.assertEqual(len(candidates),4)
+        promoted = candidates[0]["id"]
+        self.service.publish(promoted)
+        self.service.dismiss(candidates[1]["id"])
+        repo = self.service.catalog()["repositories"][promoted]
+        self.assertEqual(repo["rising"], candidates[0]["trending"])
+        self.github.search = lambda *args, **kwargs: []
+        self.assertTrue(self.service.check_schedule(parse_iso(self.service.status()["nextRunAt"])))
+        scheduled = self.service.execute(self.service.status()["activeJob"]["id"])
+        self.assertEqual(scheduled["trending"]["candidates"], 4)
+        self.assertEqual(self.github.calls[16:],["org/E","org/F","org/G","org/H"])
+        self.assertEqual(len(self.service.catalog()["projects"]),2)
+        job, _ = self.service.submit({"repositories":["manual/single"]})
+        self.assertNotIn("trending", self.service.execute(job["id"]))
+
+    def test_trending_outage_and_replaced_repo_fall_back_to_topics(self):
+        from backend.errors import DiscoveryError
+        def unavailable():
+            raise DiscoveryError("network_timeout","日榜超时","稍后重试")
+        self.github.trending = unavailable
+        self.github.search = lambda *args, **kwargs: [{"full_name":"topic/a"}]
+        self.service.update_settings({"maxRepos":1})
+        job,_ = self.service.submit()
+        result = self.service.execute(job["id"])
+        self.assertEqual(result["state"],"partial")
+        self.assertEqual(result["errors"][0]["repo"],"GitHub Trending")
+        self.assertEqual(self.github.calls,["topic/a"])
+        self.github.trending = lambda: [{"id":123, "full_name":"dev/renamed", "gain":23}]
+        self.github.repository = lambda _: {"id":456,"private":False}
+        self.github.search = lambda *args, **kwargs: [{"full_name":"topic/b"}]
+        job,_ = self.service.submit()
+        result = self.service.execute(job["id"])
+        self.assertEqual(result["errors"][0]["code"], "trending_changed")
+        self.assertEqual(result["trending"]["candidates"], 0)
+        self.assertEqual(self.github.calls, ["topic/a","topic/b"])
 
     def test_review_archive_protect_restore_and_30_day_cycle(self):
         from backend.errors import DiscoveryError

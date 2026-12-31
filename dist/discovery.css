@@ -258,8 +258,16 @@ body:not(.is-discover) .discovery-header{border-bottom:1px solid var(--line)}
 @media(hover:none){.card-cover>.save-button{opacity:1}}
 
 /* Charts, topics, and the integrated project player */
-.chart-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
-.chart-card{border-radius:14px;overflow:hidden;padding:22px 20px 8px;color:var(--text)}
+.chart-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.chart-card{display:flex;flex-direction:column;border-radius:14px;overflow:hidden;padding:22px 20px 8px;color:var(--text)}
+.chart-rose{background:#302127}
+.chart-rose .rank-value,.chart-rose .chart-title>svg{color:#ffad9d;font-weight:650}
+.chart-card ol,.chart-card .rising-empty{flex:1}
+.chart-card ol{align-content:start}
+.rank-project .art-fallback>span,.table-project .art-fallback>span{display:none}
+.rank-project .art-fallback>svg,.table-project .art-fallback>svg{width:21px;height:21px}
+.rising-empty{display:flex;align-items:center;justify-content:center;color:var(--muted);text-align:center;font-size:14px;padding:18px 0}
+.table-project .gain-source{font-variant-numeric:tabular-nums;color:var(--accent-strong)}
 .chart-apricot{background:#29231f}
 .chart-blue{background:#1d2639;color:#edf1fb}
 .chart-iris{background:#2a2534}
@@ -300,7 +308,7 @@ body:not(.is-discover) .discovery-header{border-bottom:1px solid var(--line)}
 .topic-count svg{width:15px;height:15px}
 .site-footer{display:flex;justify-content:space-between;flex-wrap:wrap;gap:9px;padding-top:25px;margin-top:42px;border-top:1px solid var(--line);color:var(--muted);font-size:11px;line-height:1.8}
 .snapshot-note{color:var(--muted);font-size:13px;line-height:1.7;margin:18px 0}
-.ranking-tabs{display:flex;gap:24px;border-bottom:1px solid var(--line);margin-bottom:18px}
+.ranking-tabs{display:flex;flex-wrap:wrap;gap:0 clamp(12px,3vw,24px);border-bottom:1px solid var(--line);margin-bottom:18px}
 .ranking-tabs>a{text-decoration:none;color:var(--muted);font-size:16px;min-height:49px;display:flex;align-items:center;border-bottom:3px solid transparent}
 .ranking-tabs>a[aria-current]{color:var(--accent);border-bottom-color:var(--accent);font-weight:650}
 .ranking-table-head,.ranking-table-row{display:grid;grid-template-columns:minmax(0,1fr) 135px 125px 44px;align-items:center;gap:15px}

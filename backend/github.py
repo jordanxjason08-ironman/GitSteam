@@ -1,6 +1,8 @@
 import base64
 import binascii
 import json
+import re
+from html.parser import HTMLParser
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from urllib.parse import quote, urlencode, urlsplit
@@ -16,6 +18,48 @@ def ensure_public_repository(metadata):
         raise DiscoveryError("repository_private", "这个仓库不是公开仓库，尚未采集。",
                              "请提交公开的 GitHub 仓库地址；私有资料不会收录或发送给模型。",
                              field="repositories", status=403)
+
+
+class DailyTrending(HTMLParser):
+    """Only trust a repository heading, its numeric ID and the daily count in the same row."""
+    def __init__(self):
+        super().__init__()
+        self.items = {}
+        self.in_article = self.heading = False
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "article":
+            self.in_article, self.heading = True, False
+            self.repo = self.gain = None
+        elif self.in_article and tag == "h2":
+            self.heading = True
+        elif self.heading and tag == "a":
+            attrs = dict(attrs)
+            path = attrs.get("href") or ""
+            if not re.fullmatch(r"/[^/]+/[^/]+", path):
+                return
+            try:
+                data = json.loads(attrs.get("data-hydro-click") or "{}")["payload"]
+                ident = data["record_id"]
+                if data["click_target"] == "REPOSITORY" and type(ident) is int and ident > 0:
+                    self.repo = (ident, parse_repository(path[1:]))
+            except (DiscoveryError, ValueError, TypeError, KeyError, RecursionError):
+                return
+
+    def handle_data(self, text):
+        if self.in_article:
+            match = re.fullmatch(r"([0-9]{1,9}|[0-9]{1,3}(?:,[0-9]{3}){1,2})\s+stars? today", text.strip())
+            if match:
+                self.gain = int(match[1].replace(",", ""))
+
+    def handle_endtag(self, tag):
+        if tag == "h2":
+            self.heading = False
+        elif tag == "article" and self.in_article:
+            self.in_article = self.heading = False
+            if self.repo and self.gain:
+                ident, name = self.repo
+                self.items.setdefault(ident, {"id": ident, "full_name": name, "gain": self.gain})
 
 
 class GitHubClient:
@@ -149,6 +193,23 @@ class GitHubClient:
             raise DiscoveryError("github_invalid_repository", "GitHub 未返回有效的 Star 数。", "已保留原值，稍后重试。")
         return count
 
+    def trending(self):
+        if self.requests >= self.max_requests:
+            raise DiscoveryError("request_budget", "本批已达到请求上限。", "请稍后重试。", status=429)
+        self.requests += 1
+        # Never send an API token to the public website.
+        response = self.http.request("https://github.com/trending?since=daily",
+                                     headers={"Accept": "text/html", "Accept-Language": "en"},
+                                     retries=1, allow_redirects=False)
+        parser = DailyTrending()
+        if response.status == 200:
+            parser.feed(response.text())
+            parser.close()
+        if not parser.items:
+            raise DiscoveryError("trending_unavailable", "GitHub 飙升日榜没有返回可核对的增量。",
+                                 "稍后重新运行更新，原有数据已保留。", status=502)
+        return sorted(parser.items.values(), key=lambda item: -item["gain"])
+
     def search(self, queries, max_repos, known=None, now=None):
         recent = ((now or utcnow()) - timedelta(days=90)).date().isoformat()
         seen = {name.lower() for name in (known or [])}
@@ -244,10 +305,14 @@ class GitHubClient:
 
 
 def repository_snapshot(metadata, checked_at=None):
+    count = metadata.get("stargazers_count")
+    if type(count) is not int or count < 0:
+        raise DiscoveryError("github_invalid_repository", "GitHub 未返回有效的 Star 数。",
+                             "请稍后重新采集，已有记录已保留。", status=502)
     license_info = metadata.get("license")
     license_name = license_info.get("spdx_id") if isinstance(license_info, dict) else None
     return {"fullName": metadata["full_name"], "url": metadata.get("html_url") or "https://github.com/" + metadata["full_name"],
-            "stars": metadata.get("stargazers_count") or 0, "forks": metadata.get("forks_count") or 0,
+            "stars": count, "forks": metadata.get("forks_count") or 0,
             "language": metadata.get("language"), "createdAt": metadata.get("created_at"),
             "pushedAt": metadata.get("pushed_at"), "updatedAt": metadata.get("updated_at"),
             "license": license_name, "archived": metadata.get("archived") is True, "checkedAt": checked_at or iso()}

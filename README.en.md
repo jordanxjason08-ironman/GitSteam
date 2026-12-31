@@ -45,7 +45,7 @@ https://github.com/user-attachments/assets/c5698c1d-3443-4ebe-b436-f0c2a2a74aaa
 
 Switch between featured projects on the [home page](https://gitsteam.51winwin.com/en/). Open a demo to browse videos, images, GIFs, and audio. If a source blocks embedding, follow the link to the creator's page. Press ⌘K or Ctrl+K to search in English, Chinese, Japanese, Korean or Spanish. Search handles synonyms and common spelling differences.
 
-**How are projects ranked?** The [charts](https://gitsteam.51winwin.com/en/charts) cover projects listed on GitSteam. Popularity uses total GitHub stars at each repository's last check. Newest sorts by repository creation date. The project page shows when the star count was checked. Pinned projects become eligible for a refresh after an hour and other published projects after six hours. Batches can take longer under rate limits. Failed checks preserve the previous count.
+**How are projects ranked?** The [charts](https://gitsteam.51winwin.com/en/charts) cover projects listed on GitSteam. Rising compares GitHub star counts about a day apart. When history is missing, it uses fresh daily gains from GitHub Trending. Most starred uses total GitHub stars at each repository's last check. Newest sorts by repository creation date. The project page shows when the star count was checked. Pinned projects become eligible for a refresh after an hour and other published projects after six hours. Batches can take longer under rate limits. Failed checks preserve the previous count.
 
 **Does saving a star also star the GitHub repository?** Guest stars stay in this browser. If you sign in without enabling sync, stars stay in your GitSteam account and are available across devices. Recent views stay on this device.
 
@@ -131,7 +131,7 @@ Media, release information, and discovery use external sources. GitSteam keeps l
 
 ## How discovery works
 
-By default, the scheduler checks every Thursday at 09:00 Beijing time (UTC+8) for up to 16 new repositories across creative coding, generative art, animation, AI agents, and desktop companions. You can run a check immediately, submit a public GitHub repository URL, change the batch size or priority score, and choose weekly, every 30 days, or manual updates. After a restart, the service checks for missed runs. The management page shows progress, partial results, and failure reasons.
+By default, the scheduler checks every Thursday at 09:00 Beijing time (UTC+8) for up to 16 new repositories across creative coding, generative art, animation, AI agents, and desktop companions. Manual discovery and scheduled batches reserve about a quarter of the slots for GitHub Trending, with unused slots returned to topic searches. Choose Rising in Candidates to see the observation time and daily gain. You can run a check immediately, submit a public GitHub repository URL, change the batch size or priority score, and choose weekly, every 30 days, or manual updates. After a restart, the service checks for missed runs. The management page shows progress, partial results, and failure reasons.
 
 The rule-based score considers audience fit, demos, instructions, maintenance, licensing, and community adoption. Every new project enters the review queue. Projects without a cover appear lower unless they have more than 200 stars. Within each group, higher scores appear first and stars break ties. The default priority score of 70 only highlights projects for review. Only an administrator can publish them.
 
